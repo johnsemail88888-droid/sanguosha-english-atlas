@@ -1,14 +1,16 @@
 // In-match overlays: scoreboard (Tab), big map (M), claim / quick-chat wheel
 // (T), pause menu (Esc).
 import type { MapData } from '../../core/map';
-import type { EntityId, ItemStack, PrivateHeroView, PublicPlayerView, RoleId } from '../../core/types';
+import type { EntityId, ItemStack, PrivateHeroView, PublicPlayerView, RoleId, ViewEntity } from '../../core/types';
 import { ITEMS, ITEM_BY_ID, ROLE_BY_ID } from '../../data';
 import { h, setClass, setText } from '../dom';
 import { getLang, heroName, roleName, t, tx } from '../i18n';
 import { displayName } from '../../game/names';
 import { CLAIMABLE_ROLES, CLAIM_TEXT, QUICKCHAT, ROLE_GLYPH, cardTileVars, roleColor, roleInk } from '../theme';
 import { itemShort } from '../short';
-import { button, heroIcon, kingdomBadge, roleSeal, type PortraitCache } from '../widgets';
+import { button, heroIcon, kingdomBadge, roleSeal, secretMark, type PortraitCache } from '../widgets';
+import { isSecretPlayer } from '../secret';
+import { EMPTY_WHEEL, type WheelContext, type WheelHero } from './story';
 import { gearArt, roleCardPath } from '../cardArt';
 import { artEl, artUrl, roleArt, roleCardBadge, setArt } from '../artIcons';
 import { drawBigMap, type MarkerInput } from './minimap';
@@ -74,10 +76,12 @@ export class Scoreboard {
     ));
   }
 
-  update(players: readonly PublicPlayerView[], me: PrivateHeroView | null, myEntity: EntityId | null): void {
+  /** `entOf`: a hero's entity, whose flags tell a public card from one only you read (密诏) */
+  update(players: readonly PublicPlayerView[], me: PrivateHeroView | null, myEntity: EntityId | null, entOf: (id: EntityId) => ViewEntity | undefined = () => undefined): void {
+    const secret = new Set(players.filter((p) => isSecretPlayer(p, entOf(p.entityId), myEntity)).map((p) => p.entityId));
     // 延迟 only means something with other people on the line: no column in single player / alone with bots (UX-19)
     setClass(this.table, 'no-ping', !hasRemotePlayers(players, myEntity));
-    const key = JSON.stringify([players.map((p) => [p.entityId, p.alive, p.downed, p.role, p.claim, p.kills, p.ping, p.name, p.heroId]), me?.stats, me?.role, me?.knownAllies, getLang()]);
+    const key = JSON.stringify([players.map((p) => [p.entityId, p.alive, p.downed, p.role, p.claim, p.kills, p.ping, p.name, p.heroId]), me?.stats, me?.role, me?.knownAllies, [...secret], getLang()]);
     if (key === this.lastKey) return;
     this.lastKey = key;
     const sorted = [...players].sort((a, b) => a.seat - b.seat);
@@ -97,7 +101,7 @@ export class Scoreboard {
           h('td', { class: 'num' }, String(p.seat + 1)),
           h('td', null, h('span', { class: 'hero-cell' }, this.heroIcon(p), heroName(p.heroId))),
           h('td', null, displayName(p.name, getLang()), p.isBot ? h('span', { class: 'sg-chip bot' }, t('common.bot')) : null, allyChip(p)),
-          h('td', null, role ? h('span', { class: 'role-cell', style: `color:${roleInk(role)}` }, this.roleIcon(p.entityId, role), roleName(role)) : h('span', { class: 'sg-mute' }, t('score.hidden'))),
+          h('td', null, role ? h('span', { class: `role-cell${secret.has(p.entityId) ? ' secret' : ''}`, style: `color:${roleInk(role)}` }, this.roleIcon(p.entityId, role), roleName(role), secret.has(p.entityId) ? secretMark() : null) : h('span', { class: 'sg-mute' }, t('score.hidden'))),
           h('td', null, p.claim ? h('span', { class: 'role-cell claim', style: `color:${roleInk(p.claim)}` }, roleSeal(p.claim, '1.4em', true), roleName(p.claim)) : '—'),
           h('td', { class: 'num' }, String(p.kills)),
           h('td', null, h('span', { class: `st ${status}` }, t(status === 'dead' ? 'score.dead' : status === 'downed' ? 'score.downed' : 'score.alive'))),
@@ -217,67 +221,151 @@ export class BigMap {
 
 export type WheelChoice = { kind: 'claim'; role: RoleId } | { kind: 'quick'; id: string };
 
-export function wheelChoices(): WheelChoice[] {
-  const claims: WheelChoice[] = CLAIMABLE_ROLES.map((role) => ({ kind: 'claim', role }));
-  const quick: WheelChoice[] = QUICKCHAT.slice(0, 5).map((q) => ({ kind: 'quick', id: q.id }));
-  return [...claims, ...quick];
+/**
+ * One entry of the wheel. 'name' (指认 / 担保) speaks at once about the hero under the crosshair;
+ * with nobody there it opens the ring of living heroes ('hero' entries) — a thumb needs no aim.
+ */
+export type WheelEntry = WheelChoice | { kind: 'name'; act: 'accuse' | 'vouch'; aim: WheelHero | null } | { kind: 'deny'; accuser: WheelHero } | { kind: 'hero'; act: 'accuse' | 'vouch'; hero: WheelHero };
+
+/** quick lines kept beside the claims and 指认 / 担保 (nine entries: keys 1–9) */
+const WHEEL_QUICK = ['protectLord', 'focus', 'needPeach', 'followMe'] as const;
+
+export function wheelChoices(ctx: WheelContext = EMPTY_WHEEL): WheelEntry[] {
+  const claims: WheelEntry[] = CLAIMABLE_ROLES.map((role) => ({ kind: 'claim', role }));
+  const quick: WheelEntry[] = WHEEL_QUICK.map((id) => ({ kind: 'quick', id }));
+  return [
+    ...claims,
+    { kind: 'name', act: 'accuse', aim: ctx.aim },
+    { kind: 'name', act: 'vouch', aim: ctx.aim },
+    ...quick,
+    // called a rebel a moment ago: 冤枉！ (key 0)
+    ...(ctx.accuser ? [{ kind: 'deny', accuser: ctx.accuser } as const] : []),
+  ];
 }
 
-export function wheelLabel(c: WheelChoice): string {
-  if (c.kind === 'claim') {
-    const txt = CLAIM_TEXT[c.role];
-    return txt ? tx(txt.zh, txt.en) : roleName(c.role);
+/** The ring of heroes a line can name. */
+export function heroChoices(act: 'accuse' | 'vouch', ctx: WheelContext): WheelEntry[] {
+  return ctx.heroes.map((hero) => ({ kind: 'hero', act, hero }));
+}
+
+export function wheelLabel(c: WheelEntry): string {
+  switch (c.kind) {
+    case 'claim': {
+      const txt = CLAIM_TEXT[c.role];
+      return txt ? tx(txt.zh, txt.en) : roleName(c.role);
+    }
+    case 'name': {
+      const name = c.aim ? heroName(c.aim.heroId) : '';
+      if (c.act === 'accuse') return name ? tx('指认{name}', 'Accuse {name}', { name }) : tx('指认反贼…', 'Accuse…');
+      return name ? tx('担保{name}', 'Vouch for {name}', { name }) : tx('担保忠臣…', 'Vouch for…');
+    }
+    case 'deny':
+      return tx('冤枉！不是我！', 'Not true!');
+    case 'hero':
+      return heroName(c.hero.heroId);
+    default: {
+      const q = QUICKCHAT.find((x) => x.id === c.id);
+      return q ? tx(q.zh, q.en) : c.id;
+    }
   }
-  const q = QUICKCHAT.find((x) => x.id === c.id);
-  return q ? tx(q.zh, q.en) : c.id;
+}
+
+/** What an entry sends (null: it opens the ring of heroes instead). Always by seat: exactly the hero the label named. */
+export function wheelAction(c: WheelEntry): WheelChoice | null {
+  switch (c.kind) {
+    case 'claim':
+    case 'quick':
+      return c;
+    case 'name':
+      return c.aim ? { kind: 'quick', id: `${c.act}:${c.aim.seat}` } : null;
+    case 'deny':
+      return { kind: 'quick', id: `deny:${c.accuser.seat}` };
+    case 'hero':
+      return { kind: 'quick', id: `${c.act}:${c.hero.seat}` };
+  }
 }
 
 export class Wheel {
   readonly el: HTMLElement;
-  private choices: WheelChoice[] = wheelChoices();
+  private choices: WheelEntry[] = wheelChoices();
+  private ctx: WheelContext = EMPTY_WHEEL;
+  /** the second ring: whom to accuse / vouch for */
+  private naming: 'accuse' | 'vouch' | null = null;
 
   constructor(
     private readonly onPick: (c: WheelChoice) => void,
     private readonly onClose: () => void,
     private readonly isTouch: () => boolean = () => false,
+    private readonly portraits: PortraitCache | null = null,
   ) {
     this.el = h('div', { class: 'hud-wheel', role: 'dialog' });
     this.render();
   }
 
+  /** The wheel opens: who is under the crosshair, who accused you. */
+  open(ctx: WheelContext): void {
+    this.ctx = ctx;
+    this.naming = null;
+    this.render();
+  }
+
   render(): void {
+    this.choices = this.naming ? heroChoices(this.naming, this.ctx) : wheelChoices(this.ctx);
     const n = this.choices.length;
     const items = this.choices.map((c, i) => {
       const ang = (i / n) * Math.PI * 2 - Math.PI / 2;
       const b = h('button', {
-        class: `wh-item ${c.kind}`,
+        class: `wh-item ${c.kind}${c.kind === 'name' || c.kind === 'hero' ? ` ${c.act}` : ''}`,
         type: 'button',
         style: `--x:${(Math.cos(ang) * 50).toFixed(2)}%;--y:${(Math.sin(ang) * 50).toFixed(2)}%`,
         data: { index: i },
       },
-        h('span', { class: 'num' }, String(i + 1)),
-        c.kind === 'claim' ? h('span', { class: 'glyph', style: `--seal:${roleColor(c.role)}` }, ROLE_GLYPH[c.role]) : null,
+        h('span', { class: 'num' }, String((i + 1) % 10)),
+        this.glyph(c),
         h('span', { class: 'lbl' }, wheelLabel(c)),
       );
       b.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        this.onPick(c);
+        this.choose(c);
       });
       return b;
     });
-    const close = h('button', { class: 'wh-center', type: 'button', aria: { label: t('common.close') } }, h('span', { class: 'x' }, '✕'), h('span', { class: 'lbl' }, t('wheel.title')));
+    const back = this.naming !== null;
+    const title = this.naming === 'accuse' ? tx('谁是反贼？', 'Who is the Rebel?') : this.naming === 'vouch' ? tx('为谁担保？', 'Vouch for whom?') : t('wheel.title');
+    const close = h('button', { class: `wh-center${back ? ' back' : ''}`, type: 'button', aria: { label: t(back ? 'common.back' : 'common.close') } }, h('span', { class: 'x' }, back ? '↩' : '✕'), h('span', { class: 'lbl' }, title));
     close.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      this.onClose();
+      if (this.naming) {
+        this.naming = null;
+        this.render();
+      } else this.onClose();
     });
-    this.el.replaceChildren(h('div', { class: 'wh-ring' }, close, ...items), h('div', { class: 'wh-hint' }, t(this.isTouch() ? 'wheel.hintTouch' : 'wheel.hint')));
+    this.el.replaceChildren(h('div', { class: `wh-ring${n > 9 ? ' many' : ''}` }, close, ...items), h('div', { class: 'wh-hint' }, t(this.isTouch() ? 'wheel.hintTouch' : 'wheel.hint')));
   }
 
-  /** number key 1..n → choice */
+  private glyph(c: WheelEntry): HTMLElement | null {
+    if (c.kind === 'claim') return h('span', { class: 'glyph', style: `--seal:${roleColor(c.role)}` }, ROLE_GLYPH[c.role]);
+    const hero = c.kind === 'hero' ? c.hero : c.kind === 'name' ? c.aim : null;
+    if (hero && this.portraits?.hasArt(hero.heroId)) return this.portraits.avatar(hero.heroId, 'wh-ava');
+    if (c.kind === 'name') return h('span', { class: 'glyph ring', style: `--seal:${roleColor(c.act === 'accuse' ? 'rebel' : 'loyalist')}` }, c.act === 'accuse' ? '指' : '保');
+    if (c.kind === 'deny') return h('span', { class: 'glyph ring', style: '--seal:#d9b13b' }, '冤');
+    return null;
+  }
+
+  private choose(c: WheelEntry): void {
+    const out = wheelAction(c);
+    if (out) this.onPick(out);
+    else if (c.kind === 'name' && this.ctx.heroes.length) {
+      this.naming = c.act;
+      this.render();
+    }
+  }
+
+  /** number key 1..9, 0 → choice */
   pickIndex(i: number): boolean {
     const c = this.choices[i];
     if (!c) return false;
-    this.onPick(c);
+    this.choose(c);
     return true;
   }
 }

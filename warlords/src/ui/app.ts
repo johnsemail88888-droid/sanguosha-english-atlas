@@ -98,6 +98,8 @@ export interface GameHandle {
   cycleZoom?(dir: number): boolean;
   /** Optional: the renderer's aim aids this frame (range, impact diamond, blocked shot, 方天 locks — render/aimAids.ts). */
   aimAids?(): Readonly<AimAidsView> | null;
+  /** Optional: the unit under the crosshair (what aimTargetId of the last frame said), for 指认 on the T wheel. */
+  aimTarget?(): number | null;
   /** Optional: every predicted local shot (the crosshair's bloom); returns the unsubscribe. */
   onLocalFire?(cb: (weaponId: string) => void): () => void;
 }

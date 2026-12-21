@@ -38,6 +38,11 @@ export function roleSeal(role: RoleId, size?: string, claim = false): HTMLElemen
   return seal(ROLE_GLYPH[role] ?? '?', { color: claim ? roleInk(role) : roleColor(role), size, claim, title: roleName(role) });
 }
 
+/** 密: a role only you know (密诏). Beside its seal wherever a secret role is shown. */
+export function secretMark(): HTMLElement {
+  return h('span', { class: 'sg-secret', title: tx('只有你知道', 'Only you know') }, tx('密', 'secret'));
+}
+
 export function kingdomBadge(k: Kingdom | undefined, size?: string): HTMLElement {
   const el = h('span', { class: 'sg-kd', title: k ?? '' }, h('span', null, k ? KINGDOM_GLYPH[k] ?? '?' : '?'));
   el.style.setProperty('--kc', kingdomColor(k));

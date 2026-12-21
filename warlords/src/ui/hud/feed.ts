@@ -98,6 +98,13 @@ export class KillFeed {
     while (this.entries.length > this.max) this.entries.shift()?.el.remove();
   }
 
+  /** Any other row (指认 / 担保 / 密诏: hud/story.ts builds it), shown until `until`. */
+  pushRow(el: HTMLElement, until: number): void {
+    this.el.appendChild(el);
+    this.entries.push({ el, until });
+    while (this.entries.length > this.max) this.entries.shift()?.el.remove();
+  }
+
   update(now: number): void {
     if (!this.entries.length) return;
     while (this.entries.length && this.entries[0].until < now) {
@@ -260,7 +267,7 @@ function pickupIcon(id: string): HTMLElement | null {
 export interface HudChatLine {
   from: string;
   text: string;
-  kind?: 'chat' | 'quick' | 'system' | 'claim';
+  kind?: 'chat' | 'quick' | 'system' | 'claim' | 'accuse' | 'vouch' | 'deny' | 'edict';
   color?: string;
   /** a line that is updated in place: a later line with the same key replaces its text */
   key?: string;

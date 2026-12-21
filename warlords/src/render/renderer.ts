@@ -409,6 +409,10 @@ export class GameRenderer {
         fx: this.fx,
         entities: this.entities,
         localId,
+        heroOf: (id) => {
+          const e = this.view.get(id);
+          return e?.kind === 'hero' ? e.sub : undefined;
+        },
         consumePredictedShot: (weaponId) => this.firePredictor.confirmHostShot(this.time, weaponId),
         lang: settings.get().lang,
         time: this.time,
@@ -744,6 +748,11 @@ export class GameRenderer {
   setSkillAim(slot: AbilitySlot | null): PreviewStatus {
     this.skillAimSlot = slot;
     return this.skillPreview.status;
+  }
+
+  /** The unit under the crosshair at the last pick (指认 on the T wheel names him). */
+  aimTarget(): EntityId | null {
+    return this.lastPick?.aimTargetId ?? null;
   }
 
   /**
