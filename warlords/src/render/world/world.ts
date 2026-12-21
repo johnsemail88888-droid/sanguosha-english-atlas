@@ -31,6 +31,7 @@ import { buildNature, natureStyle } from './nature';
 import { buildBanners } from './banners';
 import type { FireSource } from './fires';
 import { makePropCtx, type PropCtx } from './propkit';
+import { bakePropAo, solidBoxes, type SolidBox } from './aoScene';
 import { CamOccluderSink, type BoxCollider } from '../camera/camOccluders';
 
 const CHUNK = 64;
@@ -146,7 +147,9 @@ export function buildPropGeometry(
   opaque.push(m);
   cloth.push(m);
   glow.push(m);
-  fn(makePropCtx(opaque, cloth, glow, p, map, occ));
+  const ctx = makePropCtx(opaque, cloth, glow, p, map, occ);
+  fn(ctx);
+  bakePropAo(ctx, 0, 0, solidBoxes(map));
   return { opaque: opaque.build(), cloth: cloth.build(), glow: glow.build() };
 }
 
@@ -154,7 +157,9 @@ export function buildWorld(map: MapData, opts: WorldBuildOptions = {}): WorldBui
   const art = opts.art !== false;
   const group = new THREE.Group();
   group.name = 'world';
-  const chunks = new Map<string, Chunk>();
+  // props by the mesh they end up in (chunk key / swap key, in order of first appearance)
+  const chunks = new Map<string, MapProp[]>();
+  const swaps = new Map<SwapKey, MapProp[]>();
   const half = map.size / 2;
   const fires: FireSource[] = [];
   const occ = new CamOccluderSink();
@@ -165,53 +170,59 @@ export function buildWorld(map: MapData, opts: WorldBuildOptions = {}): WorldBui
   // so it carries the surface channel like the opaque one
   // lanterns / embers of every chunk: a few hundred triangles, one draw for the map
   const glowAll = new GeoBuilder();
-  const newChunk = (glow: GeoBuilder = glowAll): Chunk => ({ opaque: new GeoBuilder({ extraName: 'aSurf' }), cloth: new GeoBuilder({ extraName: 'aSurf' }), glow });
-  const swaps = new Map<SwapKey, Chunk>();
-  const swapOf = (k: SwapKey): Chunk => {
-    let ch = swaps.get(k);
-    // a swap keeps its own glow: it is retired with the stand-ins
-    if (!ch) swaps.set(k, (ch = newChunk(new GeoBuilder())));
-    return ch;
-  };
-  const chunkOf = (x: number, z: number): Chunk => {
-    const cx = Math.floor((x + half) / CHUNK);
-    const cz = Math.floor((z + half) / CHUNK);
-    const key = `${cx},${cz}`;
-    let ch = chunks.get(key);
-    if (!ch) {
-      ch = newChunk();
-      chunks.set(key, ch);
+  for (const p of map.props) {
+    if (p.type === 'brazier') fires.push({ pos: new THREE.Vector3(p.x, p.y + p.sy + 0.05, p.z), size: Math.max(0.6, p.sx * 0.9) });
+    if (natureStyle(p) || !BUILDERS[p.type]) continue;
+    const sk = swappable(p, listing, art);
+    if (sk) {
+      const l = swaps.get(sk);
+      if (l) l.push(p);
+      else swaps.set(sk, [p]);
+    } else {
+      const key = `${Math.floor((p.x + half) / CHUNK)},${Math.floor((p.z + half) / CHUNK)}`;
+      const l = chunks.get(key);
+      if (l) l.push(p);
+      else chunks.set(key, [p]);
     }
-    return ch;
+  }
+  // one pair of builders serves chunk after chunk (each mesh copies its slice out),
+  // with the solid boxes the baked occlusion sees of the neighbours; dropped below
+  let scratch: { opaque: GeoBuilder; cloth: GeoBuilder; solids: SolidBox[] } | null = {
+    opaque: new GeoBuilder({ extraName: 'aSurf', capacity: 32768 }),
+    cloth: new GeoBuilder({ extraName: 'aSurf', capacity: 16384 }),
+    solids: solidBoxes(map),
   };
-  // (极速: the coarser props — core/geo.ts withBuildDetail)
-  withBuildDetail(opts.detail === 'low', () => {
-    for (const p of map.props) {
-      if (p.type === 'brazier') fires.push({ pos: new THREE.Vector3(p.x, p.y + p.sy + 0.05, p.z), size: Math.max(0.6, p.sx * 0.9) });
-      if (natureStyle(p)) continue;
-      const fn = BUILDERS[p.type];
-      if (!fn) continue;
-      const sk = swappable(p, listing, art);
-      const ch = sk ? swapOf(sk) : chunkOf(p.x, p.z);
-      const m = trs(p.x, p.y, p.z, 0, p.rot, 0);
-      ch.opaque.push(m);
-      ch.cloth.push(m);
-      ch.glow.push(m);
-      ch.opaque.extra = 0; // every prop starts plain; builders pick their surfaces
-      ch.cloth.extra = 0;
-      try {
-        fn(makePropCtx(ch.opaque, ch.cloth, ch.glow, p, map, occ));
-        built++;
-      } catch (err) {
-        failed++;
-        if (failed <= 3) console.warn('[render] prop build failed', p.type, err);
-      } finally {
-        ch.opaque.pop();
-        ch.cloth.pop();
-        ch.glow.pop();
+  const buildProps = (list: readonly MapProp[], glow: GeoBuilder, shade = true): Chunk => {
+    const { opaque, cloth, solids } = scratch as NonNullable<typeof scratch>;
+    const ch: Chunk = { opaque: opaque.reset(), cloth: cloth.reset(), glow };
+    // (极速: the coarser props — core/geo.ts withBuildDetail)
+    withBuildDetail(opts.detail === 'low', () => {
+      for (const p of list) {
+        const m = trs(p.x, p.y, p.z, 0, p.rot, 0);
+        ch.opaque.push(m);
+        ch.cloth.push(m);
+        ch.glow.push(m);
+        ch.opaque.extra = 0; // every prop starts plain; builders pick their surfaces
+        ch.cloth.extra = 0;
+        const o0 = ch.opaque.vertexCount;
+        const c0 = ch.cloth.vertexCount;
+        try {
+          const ctx = makePropCtx(ch.opaque, ch.cloth, ch.glow, p, map, occ);
+          (BUILDERS[p.type] as Builder)(ctx);
+          if (shade) bakePropAo(ctx, o0, c0, solids);
+          built++;
+        } catch (err) {
+          failed++;
+          if (failed <= 3) console.warn('[render] prop build failed', p.type, err);
+        } finally {
+          ch.opaque.pop();
+          ch.cloth.pop();
+          ch.glow.pop();
+        }
       }
-    }
-  });
+    });
+    return ch;
+  };
   let triangles = 0;
   const geos: THREE.BufferGeometry[] = [];
   const opaqueMeshes: THREE.Mesh[] = [];
@@ -237,7 +248,7 @@ export function buildWorld(map: MapData, opts: WorldBuildOptions = {}): WorldBui
     add(ch.cloth, worldMaterialDouble(), 'cloth', true);
     if (ch.glow !== glowAll) add(ch.glow, glowMaterial(), 'glow', false);
   };
-  for (const [key, ch] of chunks) buildChunk(key, ch, null);
+  for (const [key, props] of chunks) buildChunk(key, buildProps(props, glowAll), null);
   if (!glowAll.isEmpty()) {
     const g = glowAll.build();
     geos.push(g);
@@ -247,13 +258,15 @@ export function buildWorld(map: MapData, opts: WorldBuildOptions = {}): WorldBui
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
   }
-  for (const [k, ch] of swaps) {
+  for (const [k, props] of swaps) {
     const list: THREE.Mesh[] = [];
-    buildChunk(`swap_${k}`, ch, list);
+    // (a swap keeps its own glow: it is retired with the stand-ins — which is
+    // also why they are not worth baking)
+    buildChunk(`swap_${k}`, buildProps(props, new GeoBuilder(), false), list);
     swapMeshes.set(k, list);
   }
-  // the builders' scratch buffers are copied into the geometries: drop them now
   // (dispose() below shares this scope — anything left here lives as long as it)
+  scratch = null;
   const chunkCount = chunks.size;
   chunks.clear();
   swaps.clear();
