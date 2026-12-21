@@ -36,7 +36,7 @@ import type {
 } from '../core/types';
 import { BTN_ADS, BTN_FIRE, BTN_FIRST_PERSON, DENY_CHAT, SIM_DT, emptyInput } from '../core/types';
 import type { AccuseWhy, GameMode } from '../core/types';
-import { LORD_HP_BONUS, LORD_SQUAD_BONUS, ROLE_BY_ID, isPassiveAbility } from '../data';
+import { LORD_SQUAD_BONUS, ROLE_BY_ID, isPassiveAbility } from '../data';
 import { aimProfile, stepAdsT } from '../data/weaponFeel';
 import { adsMoveMul, raiseFromSprint } from './handling';
 import type { AbilityDef, HeroDef, WeaponDef } from '../data/types';
@@ -474,7 +474,7 @@ export class World implements SimExt, SimHost {
         base = { x: base.x + Math.cos(a) * 4, y: base.y, z: base.z + Math.sin(a) * 4 };
       }
       const pos = findFreeSpot(this.cw, base, CHAR_RADIUS, CHAR_HEIGHT, 16);
-      const maxHp = def.maxHp + (isLordLike ? LORD_HP_BONUS[this.settings.playerCount] : 0);
+      const maxHp = def.maxHp + (isLordLike ? 100 : 0);
       const yaw = Math.atan2(pos.x, pos.z); // face the map center
       const e = this.createEntity('hero', pos, { radius: CHAR_RADIUS, height: CHAR_HEIGHT, hp: maxHp, kingdom: def.kingdom, yaw });
       const abilities: AbilityEntry[] = def.abilities
@@ -1018,7 +1018,7 @@ export class World implements SimExt, SimHost {
     rt.actions = [];
 
     // 休整: left alone for a while, he gets back to half his HP
-    if (!h.downed && e.hp < e.maxHp * REST_CAP && now - (e.lastDamagedAt ?? -REST_AFTER) >= REST_AFTER) e.hp = Math.min(e.maxHp * REST_CAP, e.hp + REST_RATE * dt);
+    if (!h.downed && e.hp < e.maxHp * REST_CAP && e.lastDamagedAt !== undefined && now - e.lastDamagedAt >= REST_AFTER) e.hp = Math.min(e.maxHp * REST_CAP, e.hp + REST_RATE * dt);
 
     // charges / dodge recharge
     this.rechargeAbilities(e, rt);

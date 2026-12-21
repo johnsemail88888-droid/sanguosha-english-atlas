@@ -232,6 +232,7 @@ export class RoleStrategy {
   private wanderGoal: Vec3 | null = null;
   private wanderUntil = 0;
   private claimed = 0;
+  private shoutCheckAt = 0;
   private nextClaimAt: number;
   /** playing a dropped human's seat: no claims / identity quick-chat in his name */
   private standIn = false;
@@ -1532,6 +1533,18 @@ export class RoleStrategy {
       this.commsStarted = true;
       // a bot that took over a dropped player's seat counts the player's public claim as its own
       if (h.claim) this.claimed = 1;
+    }
+    // 「别打，我是反贼！」 — shot by a stranger who may well be a fellow rebel: say so before it is a civil war
+    if (v.role === 'rebel' && !this.standIn && this.rebelClaim !== 'bluff' && h.claim === null && now > 60 && now >= this.shoutCheckAt) {
+      this.shoutCheckAt = now + 0.4;
+      for (const x of sim.heroes()) {
+        if (x === self || !x.hero || x.hero.dead || wearsCrown(sim, x) || x.hero.claim === 'loyalist' || roleKnownTo(sim, self, x) !== undefined) continue;
+        if (v.obs.recentDamage(sim, x.id, self.id) < PROVOKE_DMG || v.beliefs.lordSideness(sim, self, x) > 0.55) continue;
+        f.actions.push({ a: 'claim', role: 'rebel' });
+        this.claimed++;
+        this.nextClaimAt = now + 60;
+        break;
+      }
     }
     // claims (跳身份) — when and whether is a per-bot temperament, so the timing of a 忠 claim
     // says little about the role behind it (rebels fake it, loyalists / traitors vary)
