@@ -257,7 +257,7 @@ export function buildWorld(map: MapData, opts: WorldBuildOptions = {}): WorldBui
   const chunkCount = chunks.size;
   chunks.clear();
   swaps.clear();
-  const nature = buildNature(map.props);
+  const nature = buildNature(map.props, { painted: art, waterLevel: map.waterLevel });
   group.add(nature.group);
   const banners = buildBanners(map.props);
   if (banners.mesh) group.add(banners.mesh);

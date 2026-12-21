@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { disposeWorldArt } from './worldArt';
 import { disposeStructureMaterial } from './structureMaterial';
+import { disposeFoliageMaterials } from './foliageMaterial';
 import { applySkyArtFog, skyArtFogKey } from './skyArtFog';
 
 /** Uniforms shared by every animated shader (updated once per frame by the renderer). */
@@ -206,5 +207,6 @@ export function disposeSharedMaterials(): void {
   worldLite = worldLiteDouble = foliageLite = null;
   glowMat = null;
   disposeStructureMaterial();
+  disposeFoliageMaterials();
   disposeWorldArt();
 }
