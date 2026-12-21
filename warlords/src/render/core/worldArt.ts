@@ -28,6 +28,11 @@ export type GroundLayer = (typeof GROUND_LAYERS)[number];
 export type StructLayer = (typeof STRUCT_LAYERS)[number];
 
 export const texFile = (name: string): string => `assets/tex/${name}.webp`;
+/**
+ * Brush-painted mountain spurs (披麻皴), tone only: the ground set carries them in the ALPHA of
+ * its cliff layer, so the far ranges cost no extra layer. Without the file the alpha stays 1.
+ */
+export const RIDGE_FILE = 'assets/tex/ridge.webp';
 export const SKY_FILE = 'assets/env/sky.webp';
 
 /** sRGB multiplier applied to dirt when it stands in for a missing mud texture (darker, wetter, greyer). */
@@ -142,6 +147,8 @@ export interface TexArraySet {
   uniform: { value: THREE.DataArrayTexture };
   /** linear-space average colour per layer (texture normalisation) */
   avg: THREE.Color[];
+  /** mean of the squared alpha of the cliff layer (the ridge painting's tone; 1 without it) */
+  ridgeAvg: number;
   ready: Promise<void>;
 }
 
@@ -312,12 +319,26 @@ async function decodeInto(file: string, size: number, tint: readonly [number, nu
   }
 }
 
-function buildSet(names: readonly string[], plan: readonly LayerPlan[], size: number, anisotropy: number): TexArraySet {
+/** Write a grey painting into the alpha channel of a layer (raw sRGB tone; the shader squares it). Returns the mean square. */
+async function decodeAlpha(file: string, size: number, out: Uint8Array, layer: number): Promise<number> {
+  const px = new Uint8Array(size * size * 4);
+  await decodeInto(file, size, [1, 1, 1], px, 0, new THREE.Color());
+  const o = layer * size * size * 4;
+  let sum = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    out[o + i + 3] = px[i + 1];
+    sum += (px[i + 1] / 255) ** 2;
+  }
+  return sum / (size * size);
+}
+
+function buildSet(names: readonly string[], plan: readonly LayerPlan[], size: number, anisotropy: number, ridge?: string): TexArraySet {
   const has = plan.map((l) => !!l.file);
   const avg = names.map((n) => new THREE.Color(PLACEHOLDER[n] ?? '#808080'));
   const uniform = { value: makePlaceholder(names) };
   const data = new Uint8Array(size * size * 4 * names.length);
-  const ready = (async () => {
+  const set: TexArraySet = { names, has, uniform, avg, ridgeAvg: 1, ready: Promise.resolve() };
+  set.ready = (async () => {
     // decode one image at a time (bounded memory, keeps the main thread responsive)
     for (let i = 0; i < plan.length; i++) {
       const l = plan[i];
@@ -331,12 +352,20 @@ function buildSet(names: readonly string[], plan: readonly LayerPlan[], size: nu
       await new Promise<void>((r) => setTimeout(r, 0));
     }
     if (!has.some(Boolean)) return;
+    const cliff = names.indexOf('cliff');
+    if (ridge && cliff >= 0) {
+      try {
+        set.ridgeAvg = await decodeAlpha(ridge, size, data, cliff);
+      } catch (err) {
+        console.warn('[render] world texture failed', ridge, err);
+      }
+    }
     const tex = new THREE.DataArrayTexture(data, size, size, names.length);
     configureArray(tex, anisotropy);
     tex.needsUpdate = true;
     uniform.value = tex;
   })();
-  return { names, has, uniform, avg, ready };
+  return set;
 }
 
 /**
@@ -354,7 +383,7 @@ export function requestGroundSet(cb: (set: TexArraySet) => void): void {
       if (!groundPlanUsable(plan)) return;
       // the ground is seen at grazing angles: full anisotropy (low tier: cheap filtering)
       const q = worldArtQuality();
-      groundSet = buildSet(GROUND_LAYERS, plan, texSizesFor(q).ground, q === 'low' || q === 'potato' ? 2 : 8);
+      groundSet = buildSet(GROUND_LAYERS, plan, texSizesFor(q).ground, q === 'low' || q === 'potato' ? 2 : 8, files.has(RIDGE_FILE) ? RIDGE_FILE : undefined);
     }
     cb(groundSet);
   });

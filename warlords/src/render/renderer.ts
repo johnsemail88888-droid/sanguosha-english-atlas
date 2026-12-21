@@ -426,7 +426,7 @@ export class GameRenderer {
     const focus = localEnt ? _v.set(localEnt.x, localEnt.y, localEnt.z) : _v.copy(this.camera.position);
     this.lights.follow(focus);
     this.fires.update(d, this.camera.position, this.time);
-    this.grass.update(this.camera.position);
+    this.grass.update(this.camera.position, this.camera);
     this.zone.update(view.zone(), this.camera.position, d);
     this.fx.update(d);
     this.damagePulse = Math.max(0, this.damagePulse - d * 1.6);

@@ -24,11 +24,13 @@ import { sharedUniforms } from '../core/materials';
 import { SKY_FILE, SKY_RAD_PER_IMAGE, requestSkyArt, setSkySunElevation, withWorldArtListing } from '../core/worldArt';
 import {
   activateSkyArtFog,
+  applySkyArtFog,
   buildPaintedFogLut,
   disposeSkyArtFog,
   makeSkyFogLutTexture,
   setSkyArtFogGain,
   setSkyArtFogLut,
+  skyArtFogKey,
   skyArtFogUniforms,
 } from '../core/skyArtFog';
 
@@ -286,18 +288,37 @@ export function createSkyLayer(mapSize: number, sunDir: THREE.Vector3): SkyLayer
   };
   group.add(skyMesh);
 
-  // Mountain rings: far = pale, near = darker ink. Colours pre-blended toward haze.
+  // Mountain rings: far = pale, near = darker ink. Their feet melt into the sky's own colour
+  // behind them (the fog LUT), so range stands behind range in bands of mist.
   const layers: { r: number; h: number; color: string; seed: number; seg: number }[] = [
-    { r: 3600, h: 520, color: SKY.mountainFar, seed: 3, seg: 220 },
-    { r: 2500, h: 380, color: SKY.mountainMid, seed: 7, seg: 200 },
-    { r: 1500 + mapSize * 0.5, h: 210, color: SKY.mountainNear, seed: 11, seg: 180 },
+    { r: 3600, h: 560, color: SKY.mountainFar, seed: 3, seg: 300 },
+    { r: 2500, h: 390, color: SKY.mountainMid, seed: 7, seg: 280 },
+    { r: 1500 + mapSize * 0.5, h: 230, color: SKY.mountainNear, seed: 11, seg: 260 },
   ];
   // (painted far → near over the dome: all at the far plane, no depth writes, renderOrder decides)
   const mtnMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide, depthWrite: false });
   mtnMat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tgl_Position.z = gl_Position.w;');
+    applySkyArtFog(shader, mtnMat);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+attribute float aMist;
+#ifdef SKY_ART_FOG
+uniform sampler2D uFogSkyTex;
+uniform vec4 uFogSkyMap;
+#endif`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+gl_Position.z = gl_Position.w;
+#ifdef SKY_ART_FOG
+{
+  vec3 d = normalize((modelMatrix * vec4(transformed, 1.0)).xyz - cameraPosition);
+  float u = fract(uFogSkyMap.x - atan(d.x, d.z) * 0.15915494);
+  float v = clamp((asin(clamp(d.y, -1.0, 1.0)) + uFogSkyMap.y) * uFogSkyMap.z, 0.0, 1.0);
+  vec3 sky = textureLod(uFogSkyTex, vec2(u, v), 0.0).rgb * uFogSkyMap.w;
+  vColor.rgb = mix(vColor.rgb * 0.55 + sky * vec3(0.10, 0.13, 0.17), sky, aMist);
+}
+#endif`);
   };
-  mtnMat.customProgramCacheKey = () => 'skyMountains';
+  mtnMat.customProgramCacheKey = () => `skyMountains_v2${skyArtFogKey()}`;
   const mountains = new THREE.Group();
   mountains.name = 'skyMountains';
   layers.forEach((L, li) => {
@@ -342,8 +363,6 @@ export function createSkyLayer(mapSize: number, sunDir: THREE.Vector3): SkyLayer
     skyMat.defines = { ...skyMat.defines, SKY_ART: '' };
     skyMat.needsUpdate = true;
     setAnisotropy(art.tex);
-    // distant ridges pick up the painting's horizon haze
-    mtnMat.color.copy(art.horizon).multiplyScalar(1 / Math.max(0.05, (art.horizon.r + art.horizon.g + art.horizon.b) / 3)).lerp(new THREE.Color(1, 1, 1), 0.55);
   });
   return {
     group,
@@ -376,52 +395,61 @@ export function createSkyLayer(mapSize: number, sunDir: THREE.Vector3): SkyLayer
   };
 }
 
-/** One ring of ridge silhouettes: a strip whose top edge follows ridged noise. */
+/**
+ * One ring of ridge silhouettes: slender peaks in uneven groups (千里江山). Three rows of
+ * vertices — foot, flank, crest — carry the ink colour and how deep the mist stands there.
+ */
 function mountainRing(radius: number, height: number, seg: number, seed: number, color: string, layer: number): THREE.BufferGeometry {
   const pos: number[] = [];
   const cols: number[] = [];
+  const mist: number[] = [];
+  const idx: number[] = [];
   const top = col(color);
   const haze = col(SKY.haze);
   const base = mixCol(top, haze, 0.75);
-  const peak = mixCol(top, col('#2a2c2e'), 0.12 + layer * 0.08);
+  const peak = mixCol(mixCol(top, col('#2a2c2e'), 0.12 + layer * 0.08), col('#3c6a78'), 0.35 + layer * 0.1);
+  const peaks = seg / 9;
   const heightAt = (a: number): number => {
-    const x = Math.cos(a) * 3 + seed;
-    const z = Math.sin(a) * 3 + seed * 1.7;
-    const ridge = 1 - Math.abs(valueNoise2(x * 1.3, z * 1.3) * 2 - 1);
-    const n = fbm2(x * 2.4, z * 2.4, 4);
-    return height * (0.25 + 0.55 * ridge * ridge + 0.45 * n);
+    const u = (a / (Math.PI * 2)) * peaks;
+    let best = 0;
+    for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
+      const k = ((i % peaks) + peaks) % peaks;
+      const c = i + 0.2 + 0.6 * valueNoise2(k * 7.7, seed);
+      const w = 0.8 + 0.6 * valueNoise2(k * 3.1 + 9, seed + 5);
+      const t = Math.max(0, 1 - Math.abs(u - c) / w);
+      best = Math.max(best, (0.3 + 0.7 * valueNoise2(k * 5.3 + 2, seed + 11)) * (0.6 * t + 0.4 * t * t * t));
+    }
+    // groups of high ranges with low gaps between them
+    const group = fbm2(Math.cos(a) * 2.2 + seed, Math.sin(a) * 2.2 + seed * 1.7, 2);
+    const jag = fbm2(Math.cos(a) * 26 + seed, Math.sin(a) * 26, 2) - 0.5;
+    return height * (0.10 + (0.25 + 1.0 * group) * best + 0.10 * jag);
   };
   const bottom = -height * 0.6;
-  for (let i = 0; i < seg; i++) {
-    const a0 = (i / seg) * Math.PI * 2;
-    const a1 = ((i + 1) / seg) * Math.PI * 2;
-    const h0 = heightAt(a0);
-    const h1 = heightAt(a1);
-    const p = [
-      [Math.cos(a0) * radius, bottom, Math.sin(a0) * radius],
-      [Math.cos(a1) * radius, bottom, Math.sin(a1) * radius],
-      [Math.cos(a1) * radius, h1, Math.sin(a1) * radius],
-      [Math.cos(a0) * radius, h0, Math.sin(a0) * radius],
+  for (let i = 0; i <= seg; i++) {
+    const a = ((i % seg) / seg) * Math.PI * 2;
+    const h = heightAt(a);
+    const x = Math.cos(a) * radius;
+    const z = Math.sin(a) * radius;
+    const rows: [number, number, number][] = [
+      [bottom, 1, 0],
+      [h * 0.3, 0.97 - layer * 0.05, 0.35],
+      [h, 0.66 - layer * 0.13, Math.min(1, h / height + 0.35)],
     ];
-    const c0 = base;
-    const cTop0 = mixCol(base, peak, Math.min(1, h0 / height));
-    const cTop1 = mixCol(base, peak, Math.min(1, h1 / height));
-    // two triangles, facing the centre (inside of the ring)
-    const tris: [number, THREE.Color][] = [
-      [0, c0],
-      [2, cTop1],
-      [1, c0],
-      [0, c0],
-      [3, cTop0],
-      [2, cTop1],
-    ];
-    for (const [k, c] of tris) {
-      pos.push(p[k][0], p[k][1], p[k][2]);
+    for (const [y, m, k] of rows) {
+      pos.push(x, y, z);
+      const c = mixCol(base, peak, k);
       cols.push(c.r, c.g, c.b);
+      mist.push(m);
     }
+    if (i === seg) break;
+    // facing the centre (inside of the ring)
+    const q = i * 3;
+    for (const r of [q, q + 1]) idx.push(r, r + 4, r + 3, r, r + 1, r + 4);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  g.setAttribute('aMist', new THREE.Float32BufferAttribute(mist, 1));
+  g.setIndex(idx);
   return g;
 }
