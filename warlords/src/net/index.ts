@@ -134,15 +134,23 @@ export async function hostOnlineSession(opts: { name: string; mode: NetMode; onB
   }
 }
 
+/**
+ * The first attempts of an automatic rejoin are given up on after this long (ms) and followed by
+ * another: one that began while the network was still away hangs for many seconds after it is
+ * back. The later ones get the usual time (a link with a second of round trip needs it).
+ */
+const REJOIN_TIMEOUT_MS = 4000;
+const QUICK_REJOINS = 3;
+
 /** Open a client transport to `room` with the current server settings. */
-async function openClientTransport(mode: NetMode, room: string): Promise<Transport> {
+async function openClientTransport(mode: NetMode, room: string, timeoutMs?: number): Promise<Transport> {
   const net = settings.get().net;
   try {
     if (mode === 'ws') {
       const { WsTransport } = await import('./wsTransport');
       const url = await relayUrl();
       if (!url) throw new NetError('noServerConfigured');
-      return await openRelay(url, () => WsTransport.join(url, room));
+      return await openRelay(url, () => WsTransport.join(url, room, timeoutMs === undefined ? {} : { timeoutMs }));
     }
     const { PeerTransport } = await import('./peerTransport');
     return await PeerTransport.join(net, room);
@@ -174,7 +182,7 @@ async function joinRoom(room: string, mode: NetMode, name: string, ownerKey?: st
       transport,
       name,
       roomCode: room,
-      reconnect: () => openClientTransport(mode, room),
+      reconnect: (attempt) => openClientTransport(mode, room, attempt < QUICK_REJOINS ? REJOIN_TIMEOUT_MS : undefined),
       ownerKey,
     });
   } catch (e) {

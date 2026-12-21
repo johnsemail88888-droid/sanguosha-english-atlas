@@ -275,7 +275,11 @@ describe('large corrections', () => {
     let tick = 0;
     const feed = (x: number) => {
       tick += 2;
-      clock.t += 2 * SIM_DT;
+      // (the page draws on while it waits)
+      for (let i = 0; i < 4; i++) {
+        clock.t += SIM_DT / 2;
+        view.update(SIM_DT / 2);
+      }
       view.onSnapshot(snap(tick, [heroEnt(1, x, 0)], { ackSeq: 1_000_000, you: you(1) }));
     };
     feed(0);

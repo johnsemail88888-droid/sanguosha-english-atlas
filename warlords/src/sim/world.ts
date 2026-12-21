@@ -116,9 +116,13 @@ import type { CollisionWorld, MoveMods, MoveState } from './physics';
 import {
   CHAR_HEIGHT,
   CHAR_RADIUS,
+  DODGE_DISTANCE,
+  DODGE_TIME,
   WALK_SPEED,
   brakeForcedEnd,
   buildCollisionWorld,
+  dashTicks,
+  dodgeDirection,
   findFreeSpot,
   findOpenGround,
   forcedMove,
@@ -260,8 +264,6 @@ const MAX_ACTIONS_PER_TICK = 24;
 /** public events kept for SimExt.publicEventsSince (AI-1) */
 export const PUBLIC_EVENT_LOG = 2048;
 const DODGE_RECHARGE = 8;
-const DODGE_DISTANCE = 4.5;
-const DODGE_TIME = 0.35;
 const WEAPON_SWAP_TIME = 0.25;
 const ATTACK_MEMORY = 10;
 /** half-life (s) of the per-pair tally of damage a hero dealt another by his own hand (heroHarm) */
@@ -1165,17 +1167,9 @@ export class World implements SimExt, SimHost {
   private dodge(e: Entity, rt: HeroRuntime, cs: ControlState): void {
     const h = e.hero!;
     if (h.dodgeCharges <= 0 || cs.rooted || cs.frozen || (e.forced && this.time < e.forced.until)) return;
-    const input = rt.input;
-    const sy = Math.sin(input.yaw);
-    const cy = Math.cos(input.yaw);
-    let dx = -sy * input.moveZ + cy * input.moveX;
-    let dz = -cy * input.moveZ - sy * input.moveX;
-    if (Math.hypot(dx, dz) < 0.1) {
-      dx = sy; // backwards
-      dz = cy;
-    }
+    const dir = dodgeDirection(rt.input);
     this.cancelChannel(e.id);
-    this.dash(e.id, { x: dx, y: 0, z: dz }, DODGE_DISTANCE, DODGE_TIME, { invuln: true });
+    this.dash(e.id, { x: dir.x, y: 0, z: dir.z }, DODGE_DISTANCE, DODGE_TIME, { invuln: true });
     h.dodgingUntil = this.time + DODGE_TIME;
     // a roll shakes off the 方天 rockets locked on you (they fly on straight)
     if (this.projHoming.size > 0) breakLocksOn(this, e);
@@ -2171,7 +2165,7 @@ export class World implements SimExt, SimHost {
     if (this.nullifies(e)) return; // an enemy dragging you (pull) is an ability effect
     const l = Math.hypot(dir.x, dir.z);
     if (l < 1e-6 || !(duration > 0) || !Number.isFinite(distance)) return;
-    const n = Math.max(1, Math.ceil(duration / SIM_DT - 1e-6));
+    const n = dashTicks(duration);
     const speed = distance / (n * SIM_DT);
     const start = this.movedThisTick(e) ? this.time + SIM_DT : this.time;
     e.forced = { vel: { x: (dir.x / l) * speed, y: 0, z: (dir.z / l) * speed }, until: start + (n - 0.5) * SIM_DT, invuln: opts?.invuln, dash: true };

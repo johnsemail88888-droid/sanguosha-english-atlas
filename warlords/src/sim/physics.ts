@@ -13,7 +13,7 @@ import type { Collider, MapData } from '../core/map';
 import { terrainHeight } from '../core/map';
 import type { Vec3 } from '../core/math';
 import type { InputFrame } from '../core/types';
-import { BTN_FIRE, BTN_JUMP, BTN_SPRINT } from '../core/types';
+import { BTN_FIRE, BTN_JUMP, BTN_SPRINT, SIM_DT } from '../core/types';
 import { StaticGrid } from './spatial';
 
 // ── Tunables ────────────────────────────────────────────────────────────────
@@ -503,6 +503,22 @@ export function brakeForcedEnd(vel: { x: number; z: number }, maxSpeed: number):
   vel.x *= k;
   vel.z *= k;
 }
+
+/** 闪避 (dodge roll): how far and how long (s). Shared by the host (world.ts dodge) and client prediction. */
+export const DODGE_DISTANCE = 4.5;
+export const DODGE_TIME = 0.35;
+
+/** Horizontal direction of a dodge pressed with this input: where the keys point, backwards without any. */
+export function dodgeDirection(input: { moveX: number; moveZ: number; yaw: number }): { x: number; z: number } {
+  const sy = Math.sin(input.yaw);
+  const cy = Math.cos(input.yaw);
+  const x = -sy * input.moveZ + cy * input.moveX;
+  const z = -cy * input.moveZ - sy * input.moveX;
+  return Math.hypot(x, z) < 0.1 ? { x: sy, z: cy } : { x, z };
+}
+
+/** Whole ticks of forced movement a dash of `duration` seconds lasts (world.ts dash). */
+export const dashTicks = (duration: number): number => Math.max(1, Math.ceil(duration / SIM_DT - 1e-6));
 
 /** Forced movement (dash / knockback): move with the given horizontal velocity, sliding along walls. */
 export function forcedMove(
