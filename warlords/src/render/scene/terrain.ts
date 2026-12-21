@@ -187,31 +187,37 @@ vec3 gCliff(vec3 p, vec3 n, vec3 dpx, vec3 dpy, bool lq) {
   if (tb < 0.01) c = gCliffSide(k0, p, dpx, dpy, warpV, detW, blur, soften, lq);
   else if (tb > 0.99) c = gCliffSide(k1, p, dpx, dpy, warpV, detW, blur, soften, lq);
   else c = mix(gCliffSide(k0, p, dpx, dpy, warpV, detW, blur, soften, lq), gCliffSide(k1, p, dpx, dpy, warpV, detW, blur, soften, lq), tb);
-  // far faces (the great corner peaks): calmer rock modelled by long vertical
-  // ribs and gullies down the fall line (披麻皴), never horizontal bands
-  float farT = smoothstep(110.0, 320.0, dist);
-  if (farT > 0.0) {
-    // two perpendicular directions, so the ribs vary along a face of any heading
-    float hc2 = p.z * 0.8 - p.x * 0.6;
-    float rb = 0.5 * (gNoise(vec2(hc * 0.055 + warpV * 0.05 + 1.3, p.y * 0.009)) + gNoise(vec2(hc2 * 0.055 + 4.1, p.y * 0.009 + 2.7)));
-    float rib = smoothstep(0.38, 0.68, rb);
-    c = mix(c, mix(c, uCliffAvg, 0.5), farT);
-    // lit ribs with scrub on their crests (苔点), shaded gullies between
-    c *= 1.0 + farT * (0.26 * rib - 0.1);
-    c = mix(c, c * vec3(0.86, 1.05, 0.8), rib * farT * 0.4 * smoothstep(0.3, 0.7, gNoise(p.xz * 0.02 + p.y * 0.015)));
-  }
+  // 千里江山: with height and distance the photo-like rock gives way to mineral
+  // pigments laid in washes — ochre at the foot, malachite on the flanks, azurite
+  // toward the crests — with the rock painting left only as soft ink strokes
+  // (披麻皴) running down the fall line. No textured curtain on a far face.
+  float cAvg = max(dot(uCliffAvg, vec3(0.333)), 0.02);
+  float ink = clamp(dot(c, vec3(0.333)) / cAvg, 0.35, 1.6);
+  float hc2 = p.z * 0.8 - p.x * 0.6;
+  float broad = gNoise(vec2(hc * 0.021 + 1.7, p.y * 0.02)) * 0.6 + gNoise(vec2(hc2 * 0.034 + 4.1, p.y * 0.03 + 2.7)) * 0.4;
+  float rise = clamp((p.y - 5.0 + (broad - 0.5) * 34.0) / 78.0, 0.0, 1.0);
+  float wash = clamp(smoothstep(22.0, 95.0, dist) * 0.72 + smoothstep(12.0, 48.0, p.y) * 0.5, 0.0, 0.94);
+  const vec3 OCHRE = vec3(0.30, 0.205, 0.115);
+  const vec3 MALACHITE = vec3(0.105, 0.245, 0.165);
+  const vec3 AZURITE = vec3(0.060, 0.170, 0.270);
+  vec3 pig = mix(OCHRE, MALACHITE, smoothstep(0.02, 0.38, rise));
+  pig = mix(pig, AZURITE, smoothstep(0.42, 0.95, rise));
+  // ribs and gullies: vertical tonal bands along the face, light crests over ink-dark folds
+  float rb = 0.5 * (gNoise(vec2(hc * 0.055 + warpV * 0.05 + 1.3, p.y * 0.009)) + gNoise(vec2(hc2 * 0.055 + 4.1, p.y * 0.009 + 2.7)));
+  float rib = smoothstep(0.34, 0.70, rb);
+  float strokes = mix(1.0, ink, mix(0.55, 0.16, smoothstep(60.0, 240.0, dist)));
+  pig *= strokes * (0.68 + 0.62 * rib);
+  c = mix(c, pig, wash);
   // 赤壁: the landmark's cliffs are red sandstone
   float red = uRedRock.w * (1.0 - smoothstep(uRedRock.z * 0.6, uRedRock.z, length(p.xz - uRedRock.xy)));
-  c *= mix(vec3(1.0), vec3(1.45, 0.86, 0.66), red);
-  // green-and-blue landscape (青绿山水): moss and scrub on the faces that tilt
-  // up, cooler and sparser with distance — shaded by the rock under it
+  c = mix(c, vec3(0.36, 0.135, 0.075) * strokes * (0.72 + 0.5 * rib), red * 0.75);
+  // scrub on the faces that tilt up: grass near the foot, a pale malachite cap wash on the
+  // heights (石绿点染) — soft-edged, never a camouflage pattern
   float mn = gNoise(p.xz * 0.045 + p.y * 0.03) * 0.65 + gNoise(p.xz * 0.21 + p.y * 0.13) * 0.35 - 0.5;
-  float moss = smoothstep(0.46, 0.53, n.y + mn * 0.55);
-  moss *= 0.85 - 0.3 * smoothstep(60.0, 300.0, dist);
-  float rock = dot(c, vec3(0.333)) / max(dot(uCliffAvg, vec3(0.333)), 0.02);
-  vec3 mossC = uGrassTexAvg * vec3(0.8, 0.88, 0.74) * (0.97 + 0.5 * mn) * clamp(rock, 0.45, 1.3);
-  mossC = mix(vec3(dot(mossC, vec3(0.3, 0.59, 0.11))), mossC, 0.75);
-  return mix(c, mossC, moss);
+  float moss = smoothstep(0.40, 0.66, n.y + mn * mix(0.5, 0.2, wash)) * mix(0.85, 0.62, wash);
+  float rock = clamp(ink, 0.55, 1.25);
+  vec3 mossC = mix(uGrassTexAvg * vec3(0.8, 0.88, 0.74), vec3(0.20, 0.36, 0.20), wash) * (0.97 + 0.4 * mn) * mix(rock, 1.0, wash * 0.7);
+  return mix(c, mossC, moss * (1.0 - red * 0.5));
 }
 vec3 gLayer(float layer, vec3 p, vec3 n, vec3 dpx, vec3 dpy, float orient, float road, bool lq) {
   if (layer > 1.5 && layer < 2.5) return gCliff(p, n, dpx, dpy, lq);
@@ -374,7 +380,7 @@ diffuseColor.rgb *= 0.93 + 0.14 * tNoise(vWorldPosT.xz * 0.35);`
 #endif${ART_FRAGMENT}`,
       );
   };
-  m.customProgramCacheKey = () => `terrain_v3${lite ? '_lite' : ''}${skyArtFogKey()}`;
+  m.customProgramCacheKey = () => `terrain_v4${lite ? '_lite' : ''}${skyArtFogKey()}`;
 }
 
 /** Switch the (shared) terrain material to its textured variant / sample count. */
