@@ -170,7 +170,7 @@ export const HUD_CSS = /* css */ `
 .hud-dmg .n.blocked { color: #9ad0ff; font-size: ${fs(16, 11)}; }
 .hud-dmg .n.heal { color: #7fe09a; }
 .hud-dmgdir { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
-.hud-dmgdir i { position: absolute; left: 0; top: 0; width: ${u(260)}; height: ${u(260)}; border-radius: 50%; border: ${u(7)} solid transparent; border-top-color: rgba(255, 40, 20, 0.9); opacity: 0; transform: translate(-50%, -50%); filter: blur(0.6px); }
+.hud-dmgdir i { position: absolute; left: 0; top: 0; width: ${u(260)}; height: ${u(260)}; border-radius: 50%; border: calc(${u(7)} * var(--arc, 1)) solid transparent; border-top-color: rgba(255, 40, 20, 0.9); opacity: 0; transform: translate(-50%, -50%); filter: blur(0.6px); }
 
 /* ── scope / sights: styles/aim.ts ─────────────────────── */
 

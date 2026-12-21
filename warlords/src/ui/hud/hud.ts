@@ -18,10 +18,11 @@ import { mountTouchControls, shouldUseTouch, type TouchControls } from '../touch
 import { button, keyCap } from '../widgets';
 import { controlsFor, touchControlCells } from '../screens/help';
 import { AbilityBar, SquadPanel, TopBar, VitalsPanel, WeaponPanel } from './panels';
-import { ChannelBar, DamageDirection, DuelBar, InteractPromptView, KillStamp, SquadFocusWarning, ZoneWarning } from './combat';
-import { Crosshair, HitMarker, LootCompare, SightOverlay, WeaponCard, aimViewOf, hitDamageKind } from './aim';
+import { ChannelBar, CrossWords, DamageDirection, DuelBar, InteractPromptView, KillStamp, SquadFocusWarning, ZoneWarning } from './combat';
+import { Crosshair, HitMarker, LootCompare, SightOverlay, WeaponCard, aimViewOf } from './aim';
 import { AimMarks } from './aimMarks';
 import { DamageNumbers } from './damageNumbers';
+import { HitFeel } from './hitFeel';
 import { DeathCard, DownedPanel, KnockStamp, ReviveMarkers, ReviveRing, SpectatePanel, killerSnapshot } from './fallen';
 import { DamageLog, HelpCalls, MARKER_RANGE, bledOut, downedMarkers, knownFriends, type DownedMarker } from './deathlog';
 import { Announcer, ChatBox, KillFeed, PickupStrip, type FeedParty } from './feed';
@@ -80,6 +81,9 @@ export class Hud {
   /** what you look through while aiming (scope lens, red dot, iron sights, the bow's draw) — ./aim.ts */
   private readonly sight = new SightOverlay();
   private readonly hitMark = new HitMarker();
+  private readonly words = new CrossWords();
+  /** which marker / number / word / arc / stamp a combat event brings up — ./hitFeel.ts */
+  private readonly feel: HitFeel;
   /** holdover ladder, impact diamond, blocked shot, 方天 lock brackets / warning — ./aimMarks.ts */
   private readonly marks = new AimMarks();
   /** the stat card of a weapon that just came into your hands */
@@ -237,6 +241,7 @@ export class Hud {
     };
     this.crosshair = new Crosshair(() => settings.get().fov);
     this.dmg = new DamageNumbers(this.handle.worldToScreen ? (p) => this.handle.worldToScreen?.(p) ?? null : undefined);
+    this.feel = new HitFeel({ view: () => this.view, mark: this.hitMark, numbers: this.dmg, arcs: this.dmgDir, words: this.words, stamp: this.killStamp });
     this.interact = new InteractPromptView(() => this.handle.input.pushAction({ a: 'interact' }));
     this.deathCard = new DeathCard(ctx.portraits, () => this.deathCard.hide(), () => this.confirmLeave());
     this.spectate = new SpectatePanel((dir) => this.cycleSpectate(dir), (id) => this.nameOf(id), ctx.portraits, () => this.deathCard.reopen(), () => this.confirmLeave());
@@ -313,6 +318,7 @@ export class Hud {
       this.crosshair.el,
       this.marks.el,
       this.hitMark.el,
+      this.words.el,
       this.skillAim.el,
       this.skillFeed.el,
       this.selfCc.el,
@@ -761,25 +767,10 @@ export class Hud {
     }
     for (const ev of evs) {
       try {
+        // the crosshair marker, damage numbers, arcs, words and the kill stamp
+        this.feel.onEvent(ev, myId, now);
         switch (ev.t) {
           case 'hit': {
-            const mine = ev.src !== undefined && ev.src === myId;
-            const bySquad = ev.src !== undefined && squad.has(ev.src);
-            if ((mine || bySquad) && ev.target !== myId) {
-              // numbers float over the target's head (damageNumbers.ts puts them to its right), never on the aim point
-              const tv = this.view.get(ev.target);
-              const at = tv ? { x: tv.x, y: tv.y + 2.2, z: tv.z } : ev.pos;
-              // a dodge / 八卦: grey 「闪」 (merged numbers per target: ./damageNumbers.ts)
-              if (ev.blocked === 'dodge') this.dmg.hit(ev.target, 0, 'dodge', at, now, mine);
-              else if (ev.blocked) this.dmg.spawn(t(`hud.blocked.${ev.blocked}`), 'blocked', at, now);
-              // (a knock / kill shows the whole shot, not just the HP that was left: ev.full)
-              else if (ev.amount > 0) this.dmg.hit(ev.target, ev.full ?? ev.amount, hitDamageKind(ev, mine), at, now, mine);
-              if (mine && !ev.blocked && ev.amount > 0) this.hitMark.hit(ev.head ? 'head' : 'hit');
-            }
-            if (ev.target === myId && ev.src !== undefined && ev.src !== myId && ev.amount > 0) {
-              const src = this.view.get(ev.src);
-              if (src) this.dmgDir.add({ x: src.x, y: src.y, z: src.z }, now);
-            }
             // the death recap: what hit you, with what, how hard
             if (myId !== null && ev.target === myId && ev.amount > 0 && !ev.blocked) {
               const cause = ev.src !== undefined && ev.src !== myId ? this.causes.causeOf(myId, ev.src, now) : null;
@@ -809,13 +800,14 @@ export class Hud {
             const aboutMe = ev.target === myId;
             const mine = ev.src !== undefined && ev.src === myId;
             const victim = entityLabel(this.view, ev.target, lang);
-            if (mine && !aboutMe) this.hitMark.hit('down');
             if ((aboutMe || mine) && victim?.kind === 'hero') {
               this.feed.push(this.party(ev.src, lang), this.toParty(victim), { downed: true, mine, aboutMe, now, cause: this.causes.causeOf(ev.target, ev.src, now) });
             }
             // 击倒 (amber) — not the 斩 kill stamp: he can still be revived
             if (mine && !aboutMe && victim?.kind === 'hero') {
-              this.knockStamp.show(heroName(victim.heroId));
+              // (a 斩 stamp still up: one more line on it, never a second stamp over it)
+              if (this.killStamp.up(now)) this.killStamp.note(tx('击倒 {name}', 'Knocked {name}', { name: heroName(victim.heroId) }), now);
+              else this.knockStamp.show(heroName(victim.heroId));
             }
             if (aboutMe) {
               this.myDownedBy = ev.src;
@@ -916,11 +908,8 @@ export class Hud {
     this.feed.push(killer, victim, { mine, aboutMe, now, cause });
     this.helpCalls.forget(ev.target);
     this.knockedByMe.delete(ev.target);
-    if (mine && !aboutMe) {
-      // 击杀 (a kill for good) — the amber 击倒 stamp only said he was down
-      this.killStamp.show(`${tx('击杀 ', 'Eliminated ')}${heroName(victim.heroId)}${victim.role ? tx(`（${roleName(victim.role)}）`, ` (${roleName(victim.role)})`) : ''}`, victim.heroId);
-      this.hitMark.hit('kill');
-    }
+    // (his 斩 stamp is up — ./hitFeel.ts: the 击倒 one under it goes)
+    if (mine && !aboutMe) for (const a of this.knockStamp.el.getAnimations?.() ?? []) a.cancel();
     if (aboutMe) {
       // kept as a reference: the name is rendered (and re-rendered) in the current language
       this.spectate.killer = killer && ev.killer !== undefined ? { entityId: ev.killer } : { zone: true };

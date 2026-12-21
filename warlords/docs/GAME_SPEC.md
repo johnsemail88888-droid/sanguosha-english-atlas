@@ -424,6 +424,10 @@ Procedural WebAudio (no files needed): per-weapon-class gunshots (noise bursts +
 explosions, fire crackle, thunder, sword swings, footsteps, UI clicks, heartbeat when downed, zone
 warning horn, war drums (战鼓) + pentatonic guzheng/erhu-like synth music for menus & battle,
 intensity rising with zone phase. 3D positional audio for world events. Master/music/sfx volume.
+Combat cues only you hear: hit tick (climbs on consecutive hits of one target), headshot bell, armor /
+shield tick, shield break, knock confirm, kill confirm (climbs with the streak), assist bell — each in
+its own throttle group (`src/audio/voices.ts`), so none is dropped next to another. Hits of your
+soldiers / turrets / summons (`hit.squad`) make none of them.
 
 ## 14. UI screens (`src/ui/`)
 
@@ -436,6 +440,11 @@ minimap + zone, kill feed with role reveals, announcements, damage numbers, hit 
 per weapon, downed overlay, spectate bar), Scoreboard (Tab), Big map (M), Pause/settings (Esc),
 Game over, 武将图鉴 gallery (3D model turntable + skills), 玩法说明 (rules + controls), Settings
 (language, sensitivity, FOV, volume, graphics quality, server config). Mobile touch overlay.
+
+Combat feel (`src/ui/hud/hitFeel.ts`, `src/game/killMoments.ts`): kill moments under the 斩 stamp —
+双杀 / 三杀 / 四杀 / 无双 (each kill within 12 s of the last), 首杀, 复仇, 终结 (2+ kills in this life),
+助攻 (≥ 40 damage of your own in the last 10 s). They use your own hits and public events only and
+never hint at a hidden role or a bounty.
 
 ## 15. Testing requirements
 
