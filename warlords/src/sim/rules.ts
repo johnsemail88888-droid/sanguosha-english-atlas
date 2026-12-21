@@ -42,6 +42,14 @@ export const RECALL_TIME = 5;
 export const RECALL_HP = 150;
 /** spawn protection after a 招魂 (s) */
 const RECALL_INVULN = 2;
+/**
+ * 休整: a standing hero left alone for REST_AFTER s slowly recovers — REST_RATE HP a second, and only up
+ * to REST_CAP of his max HP. A 桃 (or a healer) is still the only way back to full; but nobody has to
+ * spend the rest of the match hiding on his last 50 HP.
+ */
+export const REST_AFTER = 10;
+export const REST_RATE = 4;
+export const REST_CAP = 0.5;
 export const REVIVE_TIME = 1.5;
 export const REVIVE_HP = 100;
 export const SQUAD_DISBAND_TIME = 20;

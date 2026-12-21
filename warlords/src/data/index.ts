@@ -12,7 +12,7 @@ export {
 export { WEAPONS, WEAPON_BY_ID, LOOTABLE_WEAPON_IDS, weaponShotDamage, weaponDps, timeToKill } from './weapons';
 export { ITEMS, ITEM_BY_ID, ARMORS, ARMOR_BY_ID, MOUNTS, MOUNT_BY_ID, BULLET_EVASION_CAP } from './items';
 export { TROOPS, TROOP_BY_ID, KINGDOM_TROOP, BARBARIAN_TROOP_IDS } from './troops';
-export { ROLES, ROLE_BY_ID, ROLE_DISTRIBUTION } from './roles';
+export { ROLES, ROLE_BY_ID, ROLE_DISTRIBUTION, LORD_HP_BONUS, LORD_SQUAD_BONUS } from './roles';
 export { STATUS_HINTS, STATUS_HINT_BY_ID } from './statuses';
 export {
   LOOT_TABLES,

@@ -88,7 +88,7 @@ const PUSH_WAIT = 10;
 /** …one that has not fought yet waits for company this long (s) before going in alone */
 const PUSH_WAIT_ALONE = 40;
 /** a rebel under this HP fraction at push time heals up first… */
-const PUSH_MIN_HP = 0.55;
+const PUSH_MIN_HP = 0.48;
 /** …for at most this long (s) */
 const PUSH_HEAL_WAIT = 45;
 /** opportunistic strikes on the lord (weak / caught without escort) only this close (s) to the planned push */
@@ -118,11 +118,13 @@ const PRESSURE_FULL = zonePhaseStart(5) - 10;
 const EDICT_REACH = 150;
 /** …and fights whoever stands this close (m) to the crate */
 const EDICT_RING = 24;
+/** before the push a rebel this close (m) to the lord breaks off (his guard's reach) */
+const LORD_GUNS = 42;
 /** share of the bots of a role that go for any one drop */
-export const EDICT_SHARE = { rebel: 0.7, loyalist: 0.5, other: 0.75 };
+export const EDICT_SHARE = { rebel: 0.7, loyalist: 0.38, other: 0.75 };
 /** the rebels' shared push time: lootPhase + PUSH_AFTER_LOOT + up to PUSH_SPREAD (seeded by the table)… */
-const PUSH_AFTER_LOOT = 295;
-const PUSH_SPREAD = 110;
+const PUSH_AFTER_LOOT = 205;
+const PUSH_SPREAD = 85;
 /** …plus up to this many seconds of each rebel's own */
 const PUSH_JITTER = 20;
 /** 内奸: how far from the lord it shadows him (m) — close enough to step in when he is in danger */
@@ -133,6 +135,11 @@ const CROWN_WEIGHT = 1.4;
 const LORD_WARY = 70;
 /** loyalists hunt a revealed rebel seen this close to the lord (m; a suspect: 55 m) */
 const HUNT_RADIUS = 75;
+/** …this much further out once a loyalist has not been shot at for RESTLESS_AFTER s */
+const RESTLESS_REACH = 45;
+const RESTLESS_AFTER = 40;
+/** …and no further than this (m) from his palace / the next circle's centre before the endgame */
+const LORD_POST_R = 34;
 /** the lord keeps with the believed-loyal heroes this close to him (a loyalist off hunting is not followed) */
 const LORD_FRIEND_R = 45;
 /** rebels' claim temperaments (COMBAT-4): share that bluff 忠 / that 跳反 early (the rest keep quiet until the push) */
@@ -870,7 +877,7 @@ export class RoleStrategy {
             if (ls >= 0.6 && evMag >= 0.8 && healthy && v.seesNow(x) && xd < 45 && v.hpFrac(x) <= self.hp / self.maxHp && this.isolated(v, x)) hst = Math.max(hst, 0.92);
             // an airdrop / bronze crate is fought over with anyone who is not a likely fellow rebel
             if (rb < 0.35 && this.contesting(v, x, true)) hst = Math.max(hst, CONTEST);
-            if (h.claim !== 'rebel' && rb < 0.52 && this.edictRival(v, x)) hst = Math.max(hst, CONTEST);
+            if (h.claim !== 'rebel' && rb < 0.52 && (h.claim === 'loyalist' || ls >= 0.47) && this.edictRival(v, x)) hst = Math.max(hst, CONTEST);
             if (this.challenge(v, x, ls, rb, tr)) hst = Math.max(hst, this.challengeLevel());
           }
         }
@@ -1116,6 +1123,9 @@ export class RoleStrategy {
     const { now, self } = v;
     const lord = this.crownRef(v);
     const lp = lord ? v.posOf(lord, 15) : undefined;
+    // a skirmish must not end under the lord's guns: before the push a rebel lets go of whoever runs home to
+    // him — unless he is being shot at himself (turning his back on them only gets him killed)
+    if (lp && hyp(lp, self.pos) < LORD_GUNS && now > 60 && now - v.lastHurtAt > 2.5 && !this.pushing(v) && !this.staging(v) && !this.probing(v) && pressure(now) < 0.5) return this.rallyPoint(v, lord!, 75);
     const breakingOff = (this.probeState === 'done' && now - this.probeEndAt < PROBE_COOLDOWN && this.probeEndAt > 0) || now < this.regroupUntil;
     if (!breakingOff || !lp || this.pushing(v)) return null;
     // only while still close to the lord's group; further out, the normal plan resumes
@@ -1161,6 +1171,18 @@ export class RoleStrategy {
     return this.braceGoal;
   }
 
+  /** 主公: `p`, or the nearest point to it within LORD_POST_R of his ground (the palace, or the next circle once it leaves it). */
+  private nearPost(v: BotView, p: Vec3): Vec3 {
+    const z = ext(v.sim).zoneView();
+    const home = v.sim.map.lordSpawn;
+    const inNext = hyp(home, z.targetCenter) <= z.targetRadius * 0.8;
+    const post = inNext ? home : z.targetCenter;
+    const r = inNext ? LORD_POST_R : Math.max(8, z.targetRadius * 0.5);
+    const d = hyp(p, post);
+    if (d <= r || pressure(v.now) >= 0.5) return p;
+    return { x: post.x + ((p.x - post.x) / d) * r, y: p.y, z: post.z + ((p.z - post.z) / d) * r };
+  }
+
   /** Where to be when nothing urgent is happening. */
   objective(v: BotView): Objective {
     const { sim, self, now } = v;
@@ -1196,7 +1218,8 @@ export class RoleStrategy {
         const brace = this.lordBrace(v, friends);
         if (brace) return brace;
         if (friends.length > 0) {
-          const c = centroidOf(friends);
+          // he keeps his ground: friends chasing somebody across the map do not lead him away from it
+          const c = this.nearPost(v, centroidOf(friends));
           if (hyp(c, self.pos) > 14) return { mode: 'guard', goal: clampZone(c), arrive: 6, sprint: false };
           return this.wander(v, c, 7, 'guard', 5);
         }
@@ -1328,15 +1351,17 @@ export class RoleStrategy {
   private suspectNear(v: BotView, lp: Vec3): Vec3 | undefined {
     const { sim, self } = v;
     if (self.hp < self.maxHp * 0.6) return undefined;
+    // nothing has happened for a while: go and look for them instead of standing around the lord
+    const restless = v.now > this.prof.lootPhase + 90 && v.now - v.lastHurtAt > RESTLESS_AFTER ? RESTLESS_REACH : 0;
     let best: Vec3 | undefined;
     let bs = -Infinity;
     for (const e of sim.heroes()) {
       if (e === self || !e.hero || e.hero.dead || e.hero.downed || wearsCrown(sim, e)) continue;
-      const p = v.posOf(e, 12);
+      const p = v.posOf(e, restless > 0 ? 30 : 12);
       if (!p) continue;
       const hst = v.hostility(e);
       const rb = v.beliefs.rebelness(sim, self, e);
-      if (hyp(p, lp) > (rb >= 0.85 && hst >= 0.85 ? HUNT_RADIUS : 55)) continue;
+      if (hyp(p, lp) > (rb >= 0.85 && hst >= 0.85 ? HUNT_RADIUS : 55) + restless) continue;
       if (hst < 0.8 || rb < 0.6) continue;
       const s = hst * 10 - hyp(p, self.pos) / 10 - v.hpFrac(e) * 3;
       if (s > bs) {

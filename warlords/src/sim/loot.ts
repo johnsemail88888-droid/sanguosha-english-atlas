@@ -13,8 +13,8 @@ import type { LootDrop } from '../data/loot';
 import type { Rarity } from '../data/types';
 import { lootKindOf } from './defs';
 
-export const AIRDROP_FIRST = 120;
-export const AIRDROP_INTERVAL = 100;
+export const AIRDROP_FIRST = 100;
+export const AIRDROP_INTERVAL = 90;
 export const AIRDROP_FALL_TIME = 12;
 /** 密诏 (data/items.ts): one in every airdrop */
 export const EDICT_ITEM = 'mizhao';

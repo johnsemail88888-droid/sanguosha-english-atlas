@@ -36,7 +36,7 @@ import type {
 } from '../core/types';
 import { BTN_ADS, BTN_FIRE, BTN_FIRST_PERSON, DENY_CHAT, SIM_DT, emptyInput } from '../core/types';
 import type { AccuseWhy, GameMode } from '../core/types';
-import { ROLE_BY_ID, isPassiveAbility } from '../data';
+import { LORD_HP_BONUS, LORD_SQUAD_BONUS, ROLE_BY_ID, isPassiveAbility } from '../data';
 import { aimProfile, stepAdsT } from '../data/weaponFeel';
 import { adsMoveMul, raiseFromSprint } from './handling';
 import type { AbilityDef, HeroDef, WeaponDef } from '../data/types';
@@ -136,6 +136,9 @@ import {
   pickBountyTarget,
   reviveHero,
   tickDowned,
+  REST_AFTER,
+  REST_CAP,
+  REST_RATE,
 } from './rules';
 import { MatchLog } from './recap';
 import { ViewCache, buildSnapshot } from './snapshot';
@@ -282,6 +285,8 @@ export const HELP_CALL_GAP = 3;
 const AIRDROP_RADIUS = 1.0;
 /** airdrops stay this far from the map edge */
 const AIRDROP_EDGE_MARGIN = 25;
+/** …and at least this far (m) from a living crown, while the circle is larger than that */
+const AIRDROP_CROWN_GAP = 58;
 /** A* searches started per tick (more are refused; callers retry later) */
 const PATH_BUDGET_PER_TICK = 1;
 /** A* node expansions per search (caps the worst single search at ~1–2 ms) */
@@ -469,7 +474,7 @@ export class World implements SimExt, SimHost {
         base = { x: base.x + Math.cos(a) * 4, y: base.y, z: base.z + Math.sin(a) * 4 };
       }
       const pos = findFreeSpot(this.cw, base, CHAR_RADIUS, CHAR_HEIGHT, 16);
-      const maxHp = def.maxHp + (isLordLike ? 100 : 0);
+      const maxHp = def.maxHp + (isLordLike ? LORD_HP_BONUS[this.settings.playerCount] : 0);
       const yaw = Math.atan2(pos.x, pos.z); // face the map center
       const e = this.createEntity('hero', pos, { radius: CHAR_RADIUS, height: CHAR_HEIGHT, hp: maxHp, kingdom: def.kingdom, yaw });
       const abilities: AbilityEntry[] = def.abilities
@@ -1012,6 +1017,9 @@ export class World implements SimExt, SimHost {
     }
     rt.actions = [];
 
+    // 休整: left alone for a while, he gets back to half his HP
+    if (!h.downed && e.hp < e.maxHp * REST_CAP && now - (e.lastDamagedAt ?? -REST_AFTER) >= REST_AFTER) e.hp = Math.min(e.maxHp * REST_CAP, e.hp + REST_RATE * dt);
+
     // charges / dodge recharge
     this.rechargeAbilities(e, rt);
     const maxDodge = BASE_DODGE_CHARGES + rt.mods.extraDodgeCharges;
@@ -1513,7 +1521,11 @@ export class World implements SimExt, SimHost {
         }
       : undefined;
     const o = { radius: AIRDROP_RADIUS + 0.2, margin };
-    const spot = findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, { ...o, accept: reachable }) ?? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, o);
+    // away from the crowns while the circle leaves room: the race for the 密诏 is run without the lord's guard
+    const crowns = radius > AIRDROP_CROWN_GAP ? this.heroList().filter((e) => !e.hero!.dead && this.knownRole(e) === 'lord') : [];
+    const clear = (p: Vec3): boolean => (!reachable || reachable(p)) && !crowns.some((c) => Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < AIRDROP_CROWN_GAP);
+    const far = crowns.length > 0 ? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, { ...o, accept: clear }) : null;
+    const spot = far ?? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, { ...o, accept: reachable }) ?? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, o);
     if (spot) return spot;
     warnOnce('airdrop-spot', 'no open ground for an airdrop; dropping at the nearest free spot');
     return findFreeSpot(this.cw, { x: cx, y: groundAt(this.cw, cx, cz), z: cz }, AIRDROP_RADIUS, 1.2, 30);
@@ -2417,7 +2429,7 @@ export class World implements SimExt, SimHost {
     const rt = this.heroRts.get(heroId);
     if (!e?.hero || !rt) return 0;
     // 影武者 also gets the lord's +2 so the disguise holds (its tell is the missing lord skill)
-    const lordBonus = e.hero.role === 'lord' || e.hero.role === 'double' ? 2 : 0;
+    const lordBonus = e.hero.role === 'lord' || e.hero.role === 'double' ? LORD_SQUAD_BONUS[this.settings.playerCount] : 0;
     return Math.max(0, Math.round(this.settings.troopsPerHero + rt.def.troopBonus + lordBonus + rt.mods.squadBonus));
   }
 

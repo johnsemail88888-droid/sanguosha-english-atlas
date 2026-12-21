@@ -186,7 +186,8 @@ export class Talker {
     const mine = ownRole(v.self);
     const { sim, self, beliefs } = v;
     if (LORD_SIDE.has(mine)) {
-      const x = this.pickKnown(v, (e) => (roleKnownTo(sim, self, e) !== undefined ? (LORD_SIDE.has(roleKnownTo(sim, self, e)!) ? 0 : 1) : beliefs.rebelness(sim, self, e) + beliefs.p(sim, self, e, 'traitor') * 0.6), 0.7);
+      // (nobody needs to be told about a rebel who said so himself)
+      const x = this.pickKnown(v, (e) => (e.hero!.claim === 'rebel' ? 0 : roleKnownTo(sim, self, e) !== undefined ? (LORD_SIDE.has(roleKnownTo(sim, self, e)!) ? 0 : 1) : beliefs.rebelness(sim, self, e) + beliefs.p(sim, self, e, 'traitor') * 0.6), 0.7);
       return x ? { id: ACCUSE_CHAT, target: x.id } : undefined;
     }
     if (mine === 'rebel' && this.schemer < 0.6) {

@@ -122,7 +122,7 @@ export class ItemUser {
       }
       case 'mizhao': {
         // 密诏: read the hero this seat is least sure about, in plain sight and not mid-burst
-        if (v.underFire > 0.15) return null;
+        if (v.underFire > 0.35) return null;
         let best: Entity | undefined;
         let bs = 0.12;
         for (const e of sim.heroes()) {
