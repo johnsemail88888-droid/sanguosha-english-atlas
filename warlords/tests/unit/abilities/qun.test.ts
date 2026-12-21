@@ -918,10 +918,10 @@ describe('袁绍 Yuan Shao', () => {
     const c = arena(['guanyu', 'yuanshao', 'lubu', 'diaochan', 'huatuo'], STD5);
     expect(c.at(1).maxHp).toBe(400);
     expect(c.w.modifiers(c.at(1).id).squadBonus).toBe(0);
-    // squads: lord 袁绍 = 4 + 名门 1 + lord 2 + 血裔 1; a loyalist 袁绍 = 4 + 1
+    // squads: lord 袁绍 (5 seats) = 4 + 名门 1 + 血裔 1; a loyalist 袁绍 = 4 + 1
     const d = makeWorld(STD5, { heroes: ['yuanshao', 'yuanshao', 'guanyu', 'dummy', 'dummy'], squads: true, onWarn: () => {} });
     const base = defaultSettings().troopsPerHero;
-    expect(hero(d, 0).hero!.squad).toHaveLength(base + 1 + 2 + 1);
+    expect(hero(d, 0).hero!.squad).toHaveLength(base + 1 + 1);
     expect(hero(d, 1).hero!.squad).toHaveLength(base + 1);
   });
 });

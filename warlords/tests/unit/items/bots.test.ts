@@ -287,6 +287,7 @@ const CASES: Case[] = [
   },
   { id: 'shandian', scene: (w, a, b) => ({ ...aimB(w, a, b), at: feet(b) }) },
   { id: 'zhengbing', scene: (w, a) => calm(w, a) },
+  { id: 'mizhao', scene: (w, a, b) => aimB(w, a, b) },
 ];
 
 describe('hint ⇒ usable', () => {

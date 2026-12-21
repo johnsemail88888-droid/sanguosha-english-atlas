@@ -105,6 +105,7 @@ export function reviveHero(w: World, e: Entity, hp: number, byId: EntityId | und
   h.downedTotal = undefined;
   h.rescue = undefined;
   e.hp = Math.max(1, Math.min(e.maxHp, hp));
+  e.lastDamagedAt = w.time; // 休整 starts counting when he is back on his feet
   w.emit(squad ? { t: 'revived', target: e.id, by: byId, squad: true } : { t: 'revived', target: e.id, by: byId });
   if (byId !== undefined && byId !== e.id) {
     const by = w.get(byId);

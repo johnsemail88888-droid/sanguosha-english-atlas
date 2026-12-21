@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Entity, RoleId } from '../../../src/core/types';
 import { emptyInput } from '../../../src/core/types';
 import { wedgeSlot } from '../../../src/sim/ai/troopBrain';
-import { HERO_BY_ID } from '../../../src/data';
+import { HERO_BY_ID, LORD_SQUAD_BONUS } from '../../../src/data';
 import type { World } from '../../../src/sim/world';
 import { hero, makeWorld, place, stepN } from './helpers';
 
@@ -14,11 +14,17 @@ function spread(w: World, roles: RoleId[]): void {
 }
 
 describe('squads (带兵)', () => {
-  it('spawn troopsPerHero + troopBonus (+2 for the lord) of the hero troop type', () => {
+  it('spawn troopsPerHero + troopBonus (+2 for the lord at 6 and 8 seats) of the hero troop type', () => {
     const heroes = ['guanyu', 'guanyu', 'guanyu', 'guanyu', 'guanyu'];
     const w = makeWorld(STD5, { squads: true, heroes });
     const bonus = HERO_BY_ID.guanyu.troopBonus;
-    expect(hero(w, 0).hero!.squad.length).toBe(4 + bonus + 2);
+    expect(hero(w, 0).hero!.squad.length).toBe(4 + bonus);
+    for (const n of [5, 6, 7, 8] as const) {
+      const roles: RoleId[] = ['lord', 'loyalist', 'rebel', 'rebel', 'traitor', 'rebel', 'loyalist', 'rebel'];
+      const t = makeWorld(roles.slice(0, n), { squads: true, heroes: Array(n).fill('guanyu') });
+      expect(hero(t, 0).hero!.squad.length, `${n} seats`).toBe(4 + bonus + LORD_SQUAD_BONUS[n]);
+      expect(LORD_SQUAD_BONUS[n]).toBe(n % 2 === 0 ? 2 : 0);
+    }
     expect(hero(w, 1).hero!.squad.length).toBe(4 + bonus);
     const t = w.get(hero(w, 1).hero!.squad[0])!;
     expect(t.troop!.troopType).toBe(HERO_BY_ID.guanyu.troopType);

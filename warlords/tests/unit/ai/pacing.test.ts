@@ -50,23 +50,23 @@ type Strat = { strategy: { pushAt: number } };
 const pushAt = (b: HeroBot): number => (b as unknown as Strat).strategy.pushAt;
 
 describe('rebel push timing', () => {
-  it('all rebels of a table plan the same late push (lootPhase + 295..405 s, + a few seconds each)', () => {
+  it('all rebels of a table plan the same push (lootPhase + 205..290 s, + a few seconds each)', () => {
     const heroes = ['caocao', 'guanyu', 'zhangfei', 'lubu', 'machao', 'zhaoyun', 'huangzhong', 'xuchu'];
     const { w, bot } = world(STD8, [3, 4, 5, 6], heroes);
     STD8.forEach((_, i) => place(w, hero(w, i), i * 12 - 50, 60));
     w.step();
     const n = DIFFICULTY_PROFILES.normal;
     const team = teamPushAt(w, n);
-    expect(team).toBeGreaterThanOrEqual(n.lootPhase + 295);
-    expect(team).toBeLessThanOrEqual(n.lootPhase + 405);
+    expect(team).toBeGreaterThanOrEqual(n.lootPhase + 205);
+    expect(team).toBeLessThanOrEqual(n.lootPhase + 290);
     const times = [3, 4, 5, 6].map((s) => pushAt(bot(s)));
     for (const t of times) {
       expect(t).toBeGreaterThanOrEqual(team);
       expect(t).toBeLessThanOrEqual(team + 20);
     }
-    // the decisive push comes late in the match (≥ 6:50 on normal): the early minutes belong to the
-    // skirmishes between rebels who admitted it and the loyalists who hunt them (COMBAT-3)
-    expect(Math.min(...times)).toBeGreaterThanOrEqual(400);
+    // the decisive push waits for the second half of the match: the early minutes belong to the
+    // skirmishes around the airdrops and between rebels who admitted it and the loyalists (COMBAT-3)
+    expect(Math.min(...times)).toBeGreaterThanOrEqual(300);
   });
 
   it('the shared time differs from table to table (seeded by seats and heroes)', () => {
