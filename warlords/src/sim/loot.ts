@@ -16,6 +16,8 @@ import { lootKindOf } from './defs';
 export const AIRDROP_FIRST = 120;
 export const AIRDROP_INTERVAL = 100;
 export const AIRDROP_FALL_TIME = 12;
+/** 密诏 (data/items.ts): one in every airdrop */
+export const EDICT_ITEM = 'mizhao';
 export const AIRDROP_HEIGHT = 120;
 
 export const RARITY_WEIGHT: Record<Rarity, number> = { common: 60, rare: 28, epic: 10, legendary: 2 };
@@ -40,7 +42,7 @@ let pool: PoolEntry[] | null = null;
 function fallbackPool(): PoolEntry[] {
   if (pool) return pool;
   pool = [
-    ...ITEMS.map((d) => ({ kind: 'item' as const, id: d.id, rarity: d.rarity })),
+    ...ITEMS.filter((d) => d.id !== EDICT_ITEM).map((d) => ({ kind: 'item' as const, id: d.id, rarity: d.rarity })),
     ...WEAPONS.filter((d) => d.lootable).map((d) => ({ kind: 'weapon' as const, id: d.id, rarity: d.rarity })),
     ...ARMORS.map((d) => ({ kind: 'armor' as const, id: d.id, rarity: d.rarity })),
     ...MOUNTS.map((d) => ({ kind: 'mount' as const, id: d.id, rarity: d.rarity })),
@@ -93,9 +95,15 @@ export function rollGround(rng: Rng): LootRoll[] {
 
 export function rollAirdrop(rng: Rng): LootRoll[] {
   const out = convert(rng, rollAirdropLoot(rng));
-  if (out.some((r) => r.weaponId)) return out;
+  if (out.some((r) => r.weaponId)) return withEdict(out);
   const w = rollFromPool(rng, ['weapon'], 'epic');
   if (w) out.push(w);
+  return withEdict(out);
+}
+
+/** Every airdrop holds one 密诏 — the reason to fight for it (it is in no other table). */
+function withEdict(out: LootRoll[]): LootRoll[] {
+  out.push({ itemId: EDICT_ITEM, count: 1 });
   return out;
 }
 

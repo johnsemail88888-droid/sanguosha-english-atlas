@@ -114,6 +114,12 @@ const SKIRMISH_CROWN_GAP = 50;
 /** end-game pressure ramps from the start of the 100 → 55 m shrink to the last circle's wait */
 const PRESSURE_FROM = zonePhaseStart(3) + 70;
 const PRESSURE_FULL = zonePhaseStart(5) - 10;
+/** 密诏 airdrops: a bot goes for one this far away (m)… */
+const EDICT_REACH = 150;
+/** …and fights whoever stands this close (m) to the crate */
+const EDICT_RING = 24;
+/** share of the bots of a role that go for any one drop */
+export const EDICT_SHARE = { rebel: 0.7, loyalist: 0.5, other: 0.75 };
 /** the rebels' shared push time: lootPhase + PUSH_AFTER_LOOT + up to PUSH_SPREAD (seeded by the table)… */
 const PUSH_AFTER_LOOT = 295;
 const PUSH_SPREAD = 110;
@@ -264,6 +270,10 @@ export class RoleStrategy {
   /** mid-game: the hero this bot is out to pick a (hit-and-run) fight with, away from the crowns */
   private skirmishTarget: EntityId | undefined;
   private skirmishPickAt = -99;
+  /** 密诏 drops: who goes for which (drawn once per drop), the one this bot is after */
+  private readonly edictPlan = new Map<EntityId, boolean>();
+  private edictId: EntityId | undefined;
+  private edictLookAt = -99;
   /** 主公 bracing against a gathering (lordBrace), cached */
   private braceAt = -99;
   private braceGoal: Objective | null = null;
@@ -827,6 +837,8 @@ export class RoleStrategy {
         // (only on a strong read: most strangers are rebels to a loyalist, so the table's base
         // rate — 4 of 6 in 8p — is no reason to shoot the one who might be the other loyalist)
         if (ls < 0.4 && rb + tr >= 0.8 && h.claim !== 'loyalist' && this.contesting(v, x, true)) hst = Math.max(hst, CONTEST);
+        // …and the 密诏 even less so: a stranger who will not say 忠 is fought off
+        if (ls < 0.36 && h.claim !== 'loyalist' && this.edictRival(v, x)) hst = Math.max(hst, CONTEST);
         // a 忠-claimer never seen hurting the lord side is a fellow loyalist until proven otherwise
         if (beliefs.cleanLoyalClaim(x) && crownDmg < DEFEND_DMG) hst = Math.min(hst, provoked ? 0.45 : 0.3);
         if (crownDmg < DEFEND_DMG) hst = this.traitorHunch(v, x, hst, rebelsLeft);
@@ -858,6 +870,7 @@ export class RoleStrategy {
             if (ls >= 0.6 && evMag >= 0.8 && healthy && v.seesNow(x) && xd < 45 && v.hpFrac(x) <= self.hp / self.maxHp && this.isolated(v, x)) hst = Math.max(hst, 0.92);
             // an airdrop / bronze crate is fought over with anyone who is not a likely fellow rebel
             if (rb < 0.35 && this.contesting(v, x, true)) hst = Math.max(hst, CONTEST);
+            if (h.claim !== 'rebel' && rb < 0.52 && this.edictRival(v, x)) hst = Math.max(hst, CONTEST);
             if (this.challenge(v, x, ls, rb, tr)) hst = Math.max(hst, this.challengeLevel());
           }
         }
@@ -897,7 +910,7 @@ export class RoleStrategy {
           if (bal < 0.85 && busyWithRebels && ls >= 0.4 && ready) hst = Math.max(hst, 0.9);
           if (this.challenge(v, x, ls, rb, tr)) hst = Math.max(hst, Math.min(cap, this.challengeLevel()));
           // loot fights over airdrops / bronze crates: the 内奸 takes what it can
-          if (this.contesting(v, x)) hst = Math.max(hst, CONTEST);
+          if (this.contesting(v, x) || this.edictRival(v, x)) hst = Math.max(hst, CONTEST);
           // the lord is going down: save him from whoever is hitting him (rebels would win) — and
           // while the rebels are not the weaker side, stand by him from the start of their push
           // (a lord who falls to a full-strength rebel push is the 内奸's defeat too)
@@ -1040,8 +1053,55 @@ export class RoleStrategy {
     }
   }
 
+  /**
+   * 密诏: the airdrop this bot fights for (they are announced and on everybody's map), or undefined.
+   * Rebels, the 内奸 and one loyalist in two go for each drop — the middle of the match is a race
+   * for the edict instead of two camps waiting for the push. Who goes is drawn per bot and drop.
+   */
+  edictDrop(v: BotView): Entity | undefined {
+    const { sim, self, now } = v;
+    if (v.role === 'lord' || v.role === 'double' || v.role === 'opportunist') return undefined;
+    if (self.hero!.items.some((s) => s?.id === 'mizhao')) return undefined;
+    if (v.role === 'rebel' && (this.pushing(v) || this.staging(v) || now < this.regroupUntil)) return undefined;
+    // hurt: heal first (a fight for the edict is no place for the half dead)
+    if (self.hp < self.maxHp * (this.edictId !== undefined ? 0.35 : 0.6)) return undefined;
+    if (now - this.edictLookAt < 0.5) {
+      const cur = this.edictId !== undefined ? sim.get(this.edictId) : undefined;
+      return cur?.alive && cur.crate && !cur.crate.opened ? cur : undefined;
+    }
+    this.edictLookAt = now;
+    const z = ext(sim).zoneView();
+    let best: Entity | undefined;
+    let bd = EDICT_REACH;
+    for (const e of sim.queryRadius(self.pos, EDICT_REACH, { kinds: ['airdrop'] })) {
+      if (!e.crate || e.crate.opened || hyp(e.pos, z.center) > z.radius - 3) continue;
+      let go = this.edictPlan.get(e.id);
+      if (go === undefined) {
+        const share = v.role === 'loyalist' ? EDICT_SHARE.loyalist : v.role === 'rebel' ? EDICT_SHARE.rebel : EDICT_SHARE.other;
+        go = this.rng.next() < share;
+        this.edictPlan.set(e.id, go);
+      }
+      if (!go) continue;
+      const d = hyp(e.pos, self.pos);
+      if (d < bd) {
+        bd = d;
+        best = e;
+      }
+    }
+    this.edictId = best?.id;
+    return best;
+  }
+
+  /** Is this bot fighting for a 密诏 drop with `x` right there (seen, within EDICT_RING of the crate)? */
+  private edictRival(v: BotView, x: Entity): boolean {
+    const drop = this.edictDrop(v);
+    if (!drop || !v.seesNow(x) || wearsCrown(v.sim, x) || x.hero?.downed || v.hpFrac(x) < SKIRMISH_FLOOR) return false;
+    return hyp(x.pos, drop.pos) < EDICT_RING && hyp(v.self.pos, drop.pos) < EDICT_RING + 15 && hyp(x.pos, v.self.pos) < 45;
+  }
+
   /** How far this bot travels for an announced airdrop. */
   airdropRadius(v: BotView, lootRadius: number): number {
+    if (this.edictDrop(v)) return EDICT_REACH;
     if (v.role === 'loyalist' || v.role === 'lord' || v.role === 'double') return Math.min(lootRadius + 15, 40);
     if (v.role === 'rebel' && (this.pushing(v) || this.staging(v))) return 0;
     return 90;
@@ -1110,6 +1170,13 @@ export class RoleStrategy {
     const zg = v.zoneGoal();
     const zone = ext(sim).zoneView();
     const clampZone = (p: Vec3): Vec3 => clampIntoZone(sim, p, now);
+    // 密诏 on its way down (or lying there): be at the spot
+    const edict = zg ? undefined : this.edictDrop(v);
+    if (edict) {
+      const d = hyp(edict.pos, self.pos);
+      const g = sim.groundHeight(edict.pos.x, edict.pos.z);
+      return { mode: 'hunt', goal: { x: edict.pos.x, y: g, z: edict.pos.z }, arrive: edict.onGround ? 2 : 9, sprint: d > 25 };
+    }
     switch (v.role) {
       case 'lord': {
         if (now < this.campUntil && !zg) {

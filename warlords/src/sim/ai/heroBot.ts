@@ -32,6 +32,7 @@ import { findCover } from './cover';
 import { difficultyProfile } from './difficulty';
 import type { DifficultyProfile } from './difficulty';
 import { lootValue, needsInteract } from './gear';
+import { Talker } from './talk';
 import { ItemUser } from './itemUse';
 import { ownBountyTarget, ownRole, roleKnownTo, wearsCrown } from './knowledge';
 import { Navigator } from './navigator';
@@ -119,6 +120,7 @@ export class HeroBot implements BotBrain, BotView {
   private readonly nav: Navigator;
   private readonly abilities = new AbilityUser();
   private readonly items = new ItemUser();
+  private readonly talker: Talker;
   private strategy: RoleStrategy | null = null;
   private beliefsObj: Beliefs | null = null;
   readonly sight = new Sight();
@@ -221,6 +223,7 @@ export class HeroBot implements BotBrain, BotView {
     this.aimer = new Aimer(this.prof, this.rng);
     this.nav = new Navigator(this.rng);
     this.nextAbilityAt = 1 + this.rng.next() * 2;
+    this.talker = new Talker(new Rng(seed ^ 0x51ed27));
   }
 
   /** set by takeOver(): this brain replaced a dropped player mid-match at this time */
@@ -264,6 +267,7 @@ export class HeroBot implements BotBrain, BotView {
     const heard = this.witness.consume(sim, self.id, world, this.sight);
     this.beliefs.update(sim, self, heard, this.witness, this.sight);
     this.hearChats(heard);
+    this.talker.hear(this, heard);
     this.trackHp();
     const aw = this.x.activeWeapon(self.id);
     this.weapon = aw?.def;
@@ -294,8 +298,18 @@ export class HeroBot implements BotBrain, BotView {
     if (!busy && !this.cast && !f.actions.some((a) => a.a === 'ability')) this.maybeItem(f);
     this.squad(f);
     this.strategy.comms(this, f);
+    // (a stand-in for a dropped player says nothing in his name)
+    if (this.takenOverAt < 0) this.talker.speak(this, f);
     this.countActions(f);
     return f;
+  }
+
+  /** BotBrain.lastWords: 遗言. */
+  lastWords(sim: SimApi, self: Entity): { id: string; target: EntityId } | undefined {
+    if (!this.strategy || !this.sim || this.takenOverAt >= 0) return undefined;
+    this.sim = sim;
+    this.self = self;
+    return this.talker.lastWords(this);
   }
 
   private countActions(f: InputFrame): void {

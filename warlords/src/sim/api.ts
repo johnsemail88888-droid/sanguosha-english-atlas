@@ -301,4 +301,6 @@ export interface BotBrain {
    * dropped player's hero), before its first think(). The hero keeps its public claim.
    */
   takeOver?(sim: SimApi, self: Entity): void;
+  /** optional: 遗言 — the hero this bot names right after its hero died (id: 'accuse' | 'vouch') */
+  lastWords?(sim: SimApi, self: Entity): { id: string; target: EntityId } | undefined;
 }

@@ -115,8 +115,9 @@ export function roleVisibleTo(w: World, viewer: Entity | undefined, target: Enti
   if (w.result() || h.roleRevealed || h.dead) return h.role;
   if (viewer && viewer.id === target.id) return h.role;
   if (h.role === 'lord') return 'lord';
-  if (h.role === 'double') return viewer?.hero?.role === 'lord' ? 'double' : 'lord';
-  return undefined;
+  if (h.role === 'double') return viewer?.hero?.role === 'lord' ? 'double' : (viewer?.hero?.intel?.[target.id] ?? 'lord');
+  // read in a 密诏: only this viewer sees it (no VF_REVEALED — the HUD shows it as his own secret)
+  return viewer?.hero?.intel?.[target.id];
 }
 
 function subOf(e: Entity): string {

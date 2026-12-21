@@ -2,6 +2,7 @@
 // and penalties, bounty targets, win conditions, MVP.
 import type { Entity, EntityId, Faction, GameResult, RoleId } from '../core/types';
 import { ROLE_BY_ID } from '../data';
+import { buildRecap } from './recap';
 import { clearStatuses } from './status';
 import type { World } from './world';
 
@@ -272,6 +273,7 @@ export function recallHero(w: World, e: Entity, byId: EntityId | undefined): boo
   rt.recalled = true;
   rt.knocks = 0;
   rt.deathAt = undefined;
+  rt.willSpent = undefined;
   rt.downedBy = undefined;
   rt.downedBySource = undefined;
   h.dead = false;
@@ -504,7 +506,7 @@ export function buildResult(w: World, partial: Omit<GameResult, 'roles' | 'mvp' 
       mvp = id;
     }
   }
-  return { ...partial, roles, mvp, durationSec: Math.round(w.time * 10) / 10 };
+  return { ...partial, roles, mvp, durationSec: Math.round(w.time * 10) / 10, recap: buildRecap(w, w.matchLog, partial.winners) };
 }
 
 export function checkWin(w: World): GameResult | null {
