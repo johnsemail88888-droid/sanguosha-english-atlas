@@ -408,15 +408,16 @@ export const HUD_CSS = /* css */ `
 .bm-legend .drop { background: #f2c14e; border: 1px solid #5a3a08; }
 .bm-legend .zone { border: 2px solid #ff7840; border-radius: 50%; }
 .bm-legend .next { border: 2px dashed #fff; border-radius: 50%; }
-.hud-wheel { position: relative; width: min(74vmin, 34em); aspect-ratio: 1; animation: sg-pop 0.15s ease-out; }
-.wh-ring { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, rgba(20, 12, 6, 0.9) 0 27%, rgba(20, 12, 6, 0.62) 28% 69%, transparent 70%); border: 2px solid rgba(214, 173, 82, 0.5); }
+/* an ellipse: up to ten entries side by side, wide where the screen is wide */
+.hud-wheel { position: relative; width: min(96vw, 104vmin, 44em); aspect-ratio: 1.4; animation: sg-pop 0.15s ease-out; }
+.wh-ring { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(ellipse, rgba(20, 12, 6, 0.9) 0 27%, rgba(20, 12, 6, 0.62) 28% 69%, transparent 70%); border: 2px solid rgba(214, 173, 82, 0.5); }
 .wh-item { position: absolute; left: calc(50% + var(--x) * 0.74); top: calc(50% + var(--y) * 0.74); transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 0.15em; min-width: 7.2em; padding: 0.4em 0.7em; background: rgba(34, 22, 12, 0.94); border: 1px solid var(--gold-lo); border-radius: 6px; color: var(--paper); cursor: pointer; font-size: 0.95em; line-height: 1.25; }
 .wh-item:hover, .wh-item:focus-visible { border-color: var(--gold-hi); background: #6a1e12; }
 .wh-item .num { font-size: 0.7em; opacity: 0.6; }
 .wh-item .glyph { display: inline-grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: 16%; background: var(--seal); color: #fff; font-family: var(--font-display); font-weight: 900; }
 .wh-item .lbl { font-family: var(--font-display); font-weight: 700; white-space: nowrap; }
 .wh-item.claim .lbl { color: #ffe2b0; }
-.wh-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 30%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #7a2616, #2a0c06); border: 2px solid var(--gold); color: var(--gold-hi); font-family: var(--font-display); font-size: 0.85em; font-weight: 700; padding: 0.6em; cursor: pointer; line-height: 1.3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2em; }
+.wh-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); height: 32%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #7a2616, #2a0c06); border: 2px solid var(--gold); color: var(--gold-hi); font-family: var(--font-display); font-size: 0.85em; font-weight: 700; padding: 0.6em; cursor: pointer; line-height: 1.3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2em; }
 .wh-center .x { display: none; font-size: 1.8em; line-height: 1; font-family: var(--font-body); }
 .sg-hud.touch .wh-center .x { display: block; }
 .wh-hint { position: absolute; bottom: -2.2em; left: 0; right: 0; text-align: center; font-size: 0.8em; opacity: 0.8; }
@@ -495,7 +496,6 @@ export const HUD_CSS = /* css */ `
 .hud-guide .gd-list li { display: flex; align-items: center; gap: 0.5em; font-size: 0.92em; line-height: 1.3; }
 .hud-guide .keys { flex: none; min-width: 3.6em; display: inline-flex; gap: 0.2em; }
 .hud-guide .tb-cap { display: inline-grid; place-items: center; min-width: 1.9em; height: 1.9em; padding: 0 0.3em; border-radius: 1em; background: #2a1a10; color: #f5dc98; font-weight: 800; font-size: 0.85em; }
-.hud-guide .gd-claim { margin: 0.6em 0 0.3em; font-size: 0.86em; line-height: 1.4; }
 .hud-guide .gd-actions { display: flex; justify-content: flex-end; gap: 0.5em; }
 /* touch (PLATFORM-10): top-centre / right. Never over the stick (it follows the thumb anywhere in the left 42 %),
    随 / 标 or the right-hand buttons: right of the crosshair when there is room, under the weapon panel (over the
@@ -513,12 +513,10 @@ export const HUD_CSS = /* css */ `
 .sg-hud.touch .hud-guide .gd-list li { font-size: 1em; }
 .sg-hud.touch .hud-guide .keys { min-width: 2.4em; }
 .sg-hud.touch .hud-guide .tb-cap { height: 1.7em; }
-.sg-hud.touch .hud-guide .gd-claim { margin: 0.35em 0 0.25em; font-size: 0.95em; line-height: 1.3; }
 /* fitGuideCard(): still clipped → tighter type (10 px floor), then wider — from the stick zone's edge, over the crosshair */
 .sg-hud.touch .hud-guide.fit-tight { font-size: 10px; padding: 0.4em 0.65em 0.35em; }
 .sg-hud.touch .hud-guide.fit-tight .gd-list { gap: 0; }
 .sg-hud.touch .hud-guide.fit-tight .gd-list li { line-height: 1.22; }
-.sg-hud.touch .hud-guide.fit-tight .gd-claim { margin: 0.25em 0 0.1em; font-size: 1em; line-height: 1.25; }
 .sg-hud.touch .hud-guide.fit-tight .sg-btn { font-size: 10px; padding: 0.2em 0.55em; letter-spacing: 0; }
 .sg-hud.touch .hud-guide.fit-tight h3 { font-size: 1.15em; }
 /* fitGuideCard() measures right after switching a step: nothing on the card may transition (the reduced-motion
@@ -536,7 +534,7 @@ export const HUD_CSS = /* css */ `
 /* touch: the card cannot be scrolled (touches pass through it) — its buttons come first */
 /* low specificity on purpose: the "covered by a menu / panel" rules above still hide it */
 :where(.sg-hud.touch) .hud-guide { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; column-gap: 0.6em; }
-.sg-hud.touch .hud-guide :is(.gd-list, .gd-claim) { flex: 1 0 100%; min-width: 0; }
+.sg-hud.touch .hud-guide .gd-list { flex: 1 0 100%; min-width: 0; }
 /* the title and the two buttons share the first line when it is wide enough (room kept for ✕) */
 .sg-hud.touch .hud-guide h3 { order: -2; margin: 0 0 0.3em; }
 .sg-hud.touch .hud-guide .gd-actions { order: -1; justify-content: flex-start; margin: 0 2em 0.3em 0; }
@@ -554,7 +552,7 @@ export const HUD_CSS = /* css */ `
 /* the claim wheel keeps clear of the zone banner and clock */
 @media (max-height: 520px) {
   .hud-overlay-slot.wheel { padding-top: 58px; padding-bottom: 26px; }
-  .hud-wheel { width: min(calc(100vh - 96px), 30em); }
+  .hud-wheel { width: min(calc((100vh - 96px) * 1.7), 94vw, 42em); aspect-ratio: 1.7; }
   .wh-item { min-width: 6em; padding: 0.25em 0.5em; font-size: 0.85em; }
   .wh-hint { bottom: -1.9em; }
   .sg-hud[data-overlay="wheel"] .hud-feed { visibility: hidden; }

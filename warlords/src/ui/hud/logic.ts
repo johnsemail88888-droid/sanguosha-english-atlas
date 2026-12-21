@@ -12,6 +12,7 @@ import { VF_AIRBORNE, VF_DEAD, VF_DOWNED, VF_OPENED, VF_SOUL } from '../../core/
 import type { AbilityDef, HeroDef, WeaponClass } from '../../data/types';
 import { ABILITY_BY_ID, ARMOR_BY_ID, HERO_BY_ID, ITEM_BY_ID, MOUNT_BY_ID, TROOP_BY_ID, WEAPON_BY_ID, isPassiveAbility } from '../../data';
 import { displayName } from '../../game/names';
+import { publicRole } from '../secret';
 import { pickupSlot } from '../../data/weaponFeel';
 
 // ── HP ───────────────────────────────────────────────────────────────────────
@@ -350,12 +351,16 @@ export function entityLabel(view: NameLookup, id: EntityId | undefined, lang: 'z
   if (id === undefined || id === null) return null;
   const p = view.players().find((x) => x.entityId === id);
   const e = view.get(id);
-  if (p) return { name: displayName(p.name, lang), heroId: p.heroId, kingdom: p.kingdom, role: p.role ?? e?.role, kind: 'hero' };
+  // (the role everybody knows: one this player only read in a 密诏 never shows in the feed)
+  if (p) {
+    const role = e ? publicRole(e) : undefined;
+    return { name: displayName(p.name, lang), heroId: p.heroId, kingdom: p.kingdom, role: role ?? (!p.alive || p.role === 'lord' ? p.role : undefined), kind: 'hero' };
+  }
   if (!e) return null;
   const pick = (zh: string, en: string): string => (lang === 'en' ? en : zh);
   switch (e.kind) {
     case 'hero':
-      return { name: e.name ? displayName(e.name, lang) : e.sub, heroId: e.sub, kingdom: e.kingdom, role: e.role, kind: 'hero' };
+      return { name: e.name ? displayName(e.name, lang) : e.sub, heroId: e.sub, kingdom: e.kingdom, role: publicRole(e), kind: 'hero' };
     case 'troop':
     case 'npc': {
       const def = TROOP_BY_ID[e.sub];

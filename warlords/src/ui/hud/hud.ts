@@ -33,6 +33,7 @@ import { UiKeyDeduper, cycleSpectate, deniedText, entityLabel } from './logic';
 import { KillCauses } from './killcause';
 import { LinkStatus, silentSecs } from './connstatus';
 import { prewarmWeapons } from '../artIcons';
+import { StoryHud } from './story';
 import type { HudFrame } from './types';
 import { trackViewport } from './viewport';
 import { gpuWarnDismissed, gpuWarning, isMac, perfLines } from '../perfcheck';
@@ -128,6 +129,8 @@ export class Hud {
   private readonly scoreboard: Scoreboard;
   private readonly bigmap: BigMap;
   private readonly wheel: Wheel;
+  /** 指认 / 密诏 / 遗言 / the objective line (hud/story.ts) */
+  private readonly story: StoryHud;
   private readonly pause: PauseMenu;
   private readonly controlsBox: HTMLElement;
   private readonly minimapCanvas: HTMLCanvasElement;
@@ -244,7 +247,7 @@ export class Hud {
     this.feel = new HitFeel({ view: () => this.view, mark: this.hitMark, numbers: this.dmg, arcs: this.dmgDir, words: this.words, stamp: this.killStamp });
     this.interact = new InteractPromptView(() => this.handle.input.pushAction({ a: 'interact' }));
     this.deathCard = new DeathCard(ctx.portraits, () => this.deathCard.hide(), () => this.confirmLeave());
-    this.spectate = new SpectatePanel((dir) => this.cycleSpectate(dir), (id) => this.nameOf(id), ctx.portraits, () => this.deathCard.reopen(), () => this.confirmLeave());
+    this.spectate = new SpectatePanel((dir) => this.cycleSpectate(dir), (id) => this.nameOf(id), ctx.portraits, () => this.deathCard.reopen(), () => this.confirmLeave(), () => this.ctx.sessionKind === 'online');
     this.rvMarks = new ReviveMarkers(this.handle.worldToScreen ? (p) => this.handle.worldToScreen?.(p) ?? null : undefined, (id) => this.nameOf(id));
     this.rvRing = new ReviveRing((id) => this.nameOf(id));
     this.chat = new ChatBox(
@@ -252,11 +255,24 @@ export class Hud {
       () => this.closeOverlay('chat'),
       () => this.isTouch(),
     );
+    this.story = new StoryHud({
+      view: () => this.view,
+      mode: () => this.session.lobby?.settings.mode,
+      isTouch: () => this.isTouch(),
+      aimTarget: () => this.handle.aimTarget?.() ?? null,
+      send: (id) => this.handle.input.pushAction({ a: 'quickchat', id }),
+      sfx: (n) => this.ctx.sfx(n),
+      portraits: ctx.portraits,
+      feed: this.feed,
+      chat: this.chat,
+      announcer: this.announcer,
+    });
     this.bigmap = new BigMap(this.view.map, () => this.closeOverlay('map'));
     this.wheel = new Wheel(
       (c) => this.pickWheel(c),
       () => this.closeOverlay('wheel'),
       () => this.isTouch(),
+      ctx.portraits,
     );
     const online = (): boolean => this.ctx.sessionKind === 'online';
     this.pause = new PauseMenu(
@@ -329,6 +345,7 @@ export class Hud {
       this.minimapWrap,
       this.feed.el,
       this.announcer.el,
+      this.story.edict.el,
       this.zoneWarn.el,
       this.duel.el,
       this.channel.el,
@@ -468,6 +485,7 @@ export class Hud {
     this.rvMarks.relabel();
     this.rvRing.relabel();
     this.deathCard.relabel();
+    this.story.relabel();
     this.zoneWarn.relabel();
     this.duel.relabel();
     this.scoreboard.relabel();
@@ -573,6 +591,8 @@ export class Hud {
     this.lootCmp.update(f, prompt, scoped || aim.blend > 0.3);
     this.channel.update(f);
     this.updateFallen(f, now);
+    this.story.update(f);
+    this.top.setObjective(this.story.objective);
     this.zoneWarn.update(f);
     this.focusWarn.update(f, now, (id) => {
       const c = id !== undefined ? this.view.get(id) : undefined;
@@ -615,7 +635,7 @@ export class Hud {
     if (this.overlay === 'map') this.bigmap.draw(this.markerInput(f), now);
     if ((this.scoreboardHeld || this.scoreboardToggled) && now - this.lastScore > 0.25) {
       this.lastScore = now;
-      this.scoreboard.update(f.players, f.me, this.view.localId());
+      this.scoreboard.update(f.players, f.me, this.view.localId(), (id) => this.view.get(id));
     }
     this.handleDeath(f, now);
   }
@@ -633,6 +653,9 @@ export class Hud {
     const dying = !!f.me?.dead && (now < this.deathCamUntil || this.pendingSpectate !== undefined);
     this.spectate.update(f, this.deathCard.isOpen, this.deathCard.hasRecap, dying);
     this.deathCard.updateSoul(f.me?.dead ? f.me.soul : undefined);
+    // 遗言 / 押宝: on the death card while it is open, else in the spectate panel
+    const slot = this.deathCard.isOpen ? this.deathCard.slot : this.spectate.slot;
+    if (this.story.will.el.parentElement !== slot) slot.appendChild(this.story.will.el);
   }
 
   /** The held / hovered skill's tooltip and hint, first-ready tips, closing cast results, control effects on you. */
@@ -769,6 +792,8 @@ export class Hud {
       try {
         // the crosshair marker, damage numbers, arcs, words and the kill stamp
         this.feel.onEvent(ev, myId, now);
+        // 指认 / 密诏 / 遗言: who says what about whom
+        if (this.story.onEvent(ev, now)) continue;
         switch (ev.t) {
           case 'hit': {
             // the death recap: what hit you, with what, how hard
@@ -1073,9 +1098,10 @@ export class Hud {
         ev.stopPropagation();
         this.swallowed.add(ev.code);
       };
-      if (this.overlay === 'wheel' && /^(Digit|Numpad)[1-9]$/.test(ev.code)) {
+      if (this.overlay === 'wheel' && /^(Digit|Numpad)[0-9]$/.test(ev.code)) {
         consume();
-        this.wheel.pickIndex(Number(ev.code.slice(-1)) - 1);
+        // 1–9, then 0 for the tenth
+        this.wheel.pickIndex((Number(ev.code.slice(-1)) + 9) % 10);
         return;
       }
       // V while dead: watch from his eye / over his shoulder
@@ -1242,6 +1268,7 @@ export class Hud {
     this.overlay = o;
     this.el.dataset.overlay = o;
     if (o === 'chat') this.chat.setOpen(true);
+    if (o === 'wheel') this.wheel.open(this.story.wheelContext(performance.now() / 1000));
     if (o === 'controls') this.renderControls();
     // every menu needs a free cursor: the pause menu too (its buttons are unclickable
     // under pointer lock). The pointerlockchange that follows finds the menu already
@@ -1312,7 +1339,7 @@ export class Hud {
     setClass(this.el, 'show-score', on);
     if (on) {
       const f = this.readFrame(performance.now() / 1000, 0);
-      this.scoreboard.update(f.players, f.me, this.view.localId());
+      this.scoreboard.update(f.players, f.me, this.view.localId(), (id) => this.view.get(id));
     }
   }
 
@@ -1396,13 +1423,18 @@ export class Hud {
   }
 
   private showGuide(): void {
+    // (it speaks to your role: a guest's first snapshot may still be on its way)
+    if (!this.view.local()) {
+      this.guidePending = true;
+      return;
+    }
     // touch: the card is fitted (it cannot scroll) by frame()
     const card = createGuideCard(this.isTouch(), () => {
       if (this.guide === card) this.guide = null;
       delete this.el.dataset.guide;
       if (this.guideTimer !== null) clearTimeout(this.guideTimer);
       this.guideTimer = null;
-    });
+    }, this.view.local()?.role, { players: this.view.players(), mode: this.session.lobby?.settings.mode });
     this.guide = card;
     this.guideFit = '';
     this.guideRefits = 0;

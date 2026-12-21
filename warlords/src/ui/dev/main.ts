@@ -9,6 +9,7 @@
 //   &real=1 (single player runs the real HostSession + sim; the 3D view stays a painted backdrop)
 //   &input=real (the in-match GameHandle uses the real InputController from src/game/input.ts)
 //   &locked=0 (start without the simulated pointer lock → "click to play")
+//   &aim=104 (the entity under the crosshair: 指认 / 担保 on the T wheel name him; 100–107 are the other seats)
 //   &persist=1 (let settings changed here persist; by default the harness never writes them)
 //   &art=0 (pretend no painted art ships: the procedural look of the single-file build)
 //   &single=1 (roles / heroSelect / loading / gameOver as a single-player session: 返回 button, 再来一局)
@@ -51,7 +52,7 @@ settings.update({
 
 const deps = createMockDeps(
   { role, state, freePick: params.get('freePick') === '1', double: params.get('double') === '1' },
-  { realInput: params.get('input') === 'real', locked: params.get('locked') !== '0', loadReady: params.get('awaitHost') === '1' },
+  { realInput: params.get('input') === 'real', locked: params.get('locked') !== '0', loadReady: params.get('awaitHost') === '1', aimAt: Number(params.get('aim')) || undefined },
 );
 // loaded on demand: the harness itself never pulls in three.js
 if (params.get('portraits') === 'real') deps.renderHeroPortrait = async (id, size) => (await import('../../render/portrait')).renderHeroPortrait(id, size);

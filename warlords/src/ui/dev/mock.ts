@@ -3,6 +3,7 @@
 // view + GameHandle live in harness.ts) so unit tests can drive them in Node.
 import type { MapData } from '../../core/map';
 import type {
+  AccuseWhy,
   EntityId,
   GameEvent,
   GameResult,
@@ -12,10 +13,13 @@ import type {
   LobbySeat,
   LobbyState,
   MatchPhase,
+  MatchRecap,
   MatchSettings,
   PlayerId,
   PrivateHeroView,
   PublicPlayerView,
+  RecapHero,
+  RecapMoment,
   RoleDealView,
   RoleId,
   StatusId,
@@ -107,7 +111,8 @@ export class MockView implements ViewSource {
   private readonly me: PrivateHeroView;
   private readonly playerList: PublicPlayerView[] = [];
   private readonly zoneV: ZoneView;
-  private readonly timers = { hit: 0.2, squad: 0.9, hurt: 2.5, kill: 5, ann: 9, claim: 6, quick: 4, chat: 11, heal: 7 };
+  private readonly timers = { hit: 0.2, squad: 0.9, hurt: 2.5, kill: 5, ann: 9, claim: 6, quick: 4, chat: 11, heal: 7, accuse: 2.5, edict: 7 };
+  private sayIdx = 0;
   private killIdx = 0;
   private resultV: GameResult | null = null;
   private readonly heroIds: string[];
@@ -495,10 +500,39 @@ export class MockView implements ViewSource {
       tm.quick = r.range(7, 10);
       this.events.push({ t: 'quickchat', who: 104, id: r.pick(['protectLord', 'needPeach', 'followMe', 'focus']) });
     }
+    if (tm.accuse <= 0) {
+      // 指认 / 担保 / 喊冤, about you, about the Lord, and between others
+      tm.accuse = r.range(7, 10);
+      const lines: GameEvent[] = [
+        { t: 'quickchat', who: 104, id: 'accuse', target: this.myId, why: 'hitLord' },
+        { t: 'quickchat', who: 107, id: 'accuse', target: 106, why: 'killedLoyal' },
+        { t: 'quickchat', who: 106, id: 'deny', target: 107 },
+        { t: 'quickchat', who: 100, id: 'vouch', target: 104, why: 'edict' },
+        { t: 'edict', who: 107, target: 104 },
+        { t: 'quickchat', who: 101, id: 'vouch', target: this.myId, why: 'foughtRebel' },
+        { t: 'quickchat', who: 104, id: 'accuse', target: 101, why: 'hunch' },
+      ];
+      this.events.push(lines[this.sayIdx++ % lines.length]);
+    }
+    if (tm.edict <= 0 && !me.dead) {
+      tm.edict = 40;
+      this.readEdict(106, 'rebel');
+    }
     if (tm.chat <= 0) {
       tm.chat = r.range(12, 16);
       this.events.push({ t: 'chat', from: MOCK_NAMES[6], text: r.pick(['谁是内奸？', '别打我，我是忠臣！', 'gg', '桃给我一个']) });
     }
+  }
+
+  /** You read `target`'s card (密诏): the private reveal, and from then on his role is your secret (no VF_REVEALED). */
+  readEdict(target: EntityId, role: RoleId): void {
+    const e = this.ents.get(target);
+    const p = this.playerList.find((x) => x.entityId === target);
+    if (!e || !p) return;
+    e.role = role;
+    p.role = role;
+    this.events.push({ t: 'edict', who: this.myId, target });
+    this.events.push({ t: 'edict', who: this.myId, target, role, privateTo: this.myId });
   }
 
   entities(): readonly ViewEntity[] {
@@ -541,6 +575,65 @@ export class MockView implements ViewSource {
   emit(ev: GameEvent): void {
     this.events.push(ev);
   }
+}
+
+/** A match's story with every kind of moment and every award (seat order: ids[0] is the lord). */
+export function mockRecap(ids: readonly EntityId[], roles: Readonly<Record<EntityId, RoleId>>): MatchRecap {
+  const at = (i: number): EntityId => ids[i % ids.length];
+  const lordSide = (id: EntityId): boolean => roles[id] === 'lord' || roles[id] === 'loyalist' || roles[id] === 'double';
+  const say = (t: number, k: 'accuse' | 'vouch', who: EntityId, on: EntityId, why?: AccuseWhy): RecapMoment => ({ t, k, who, on, ...(why ? { why } : null), ...((k === 'accuse') === lordSide(on) ? { lie: true as const } : null) });
+  const claim = (t: number, who: EntityId, role: RoleId): RecapMoment => ({ t, k: 'claim', who, role, ...(roles[who] !== role ? { lie: true as const } : null) });
+  const moments: RecapMoment[] = [
+    claim(62, at(4), 'loyalist'),
+    claim(75, at(3), 'loyalist'),
+    { t: 118, k: 'down', who: at(1), on: at(3) },
+    say(126, 'accuse', at(3), at(1), 'hitLoyal'),
+    { t: 141, k: 'edict', who: at(6), on: at(4), role: roles[at(4)] },
+    say(146, 'vouch', at(6), at(4), 'edict'),
+    say(163, 'accuse', at(4), at(2), 'hunch'),
+    { t: 190, k: 'kill', who: at(2), on: at(1) },
+    say(197, 'accuse', at(1), at(4), 'will'),
+    claim(210, at(5), 'rebel'),
+    say(233, 'accuse', at(2), at(5), 'hitLord'),
+    { t: 262, k: 'kill', who: at(0), on: at(3) },
+    { t: 262, k: 'misfire', who: at(0) },
+    { t: 288, k: 'recall', who: at(2), on: at(3) },
+    { t: 340, k: 'kill', who: at(2), on: at(5) },
+    say(355, 'vouch', at(0), at(2), 'savedLord'),
+    { t: 402, k: 'kill', who: at(3), on: at(7) },
+    say(420, 'accuse', at(6), at(3), 'hunch'),
+    { t: 455, k: 'kill', who: at(2), on: at(4) },
+    { t: 520, k: 'kill', who: at(6), on: at(6) },
+  ];
+  const died = new Map(moments.filter((m) => m.k === 'kill').map((m) => [m.on!, m]));
+  const heroes = ids.map((id, i): RecapHero => {
+    const d = id === at(3) ? undefined : died.get(id);
+    return {
+      id,
+      damage: [1430, 620, 2240, 980, 1310, 540, 760, 450][i % 8],
+      healing: [120, 0, 180, 640, 0, 0, 90, 0][i % 8],
+      rescues: [0, 0, 1, 3, 0, 0, 0, 0][i % 8],
+      kills: moments.filter((m) => m.k === 'kill' && m.who === id && m.on !== id).length,
+      downs: [1, 2, 3, 2, 2, 1, 1, 1][i % 8],
+      friendly: i === 0 ? 320 : 0,
+      ...(d ? { diedAt: d.t, ...(d.who !== id ? { killedBy: d.who } : null) } : null),
+    };
+  });
+  return {
+    moments,
+    heroes,
+    awards: [
+      { id: 'bestLiar', who: at(4), n: 393 },
+      { id: 'detective', who: at(2), n: 2 },
+      { id: 'framed', who: at(3), n: 2 },
+      { id: 'bodyguard', who: at(2), n: 860 },
+      { id: 'topDamage', who: at(2), n: 2240 },
+      { id: 'medic', who: at(3), n: 3 },
+      { id: 'nemesis', who: at(0), on: at(5), n: 310 },
+      { id: 'misfire', who: at(0), n: 320 },
+      { id: 'comeback', who: at(2), n: 3 },
+    ],
+  };
 }
 
 // ── Mock GameSession ─────────────────────────────────────────────────────────
@@ -905,6 +998,7 @@ export class MockSession implements GameSession {
       reasonEn: winner === 'lord' ? 'Every Rebel and the Traitor has fallen — the Lord unites the realm!' : winner === 'rebel' ? 'The Lord has fallen — the Rebels overthrow the court!' : 'The Traitor stands alone at the end.',
       durationSec: 548,
     };
+    if (view) this.result.recap = mockRecap(view.players().map((p) => p.entityId), roles);
     view?.setResult(this.result);
     this.emit('gameOver', this.result);
     this.setPhase('gameOver');

@@ -244,10 +244,11 @@ function rulesTab(): HTMLElement {
       ),
     ),
     section(tx('跳身份', 'Claims'),
-      para('按 T 可公开宣称身份（我是忠臣 / 反贼 / 内奸）或快捷喊话。宣称会显示在名牌与战况中——谎言是允许的，AI 也会撒谎。', 'Press T to publicly claim a role (Loyalist / Rebel / Traitor) or send quick chat. Claims show on nameplates and the scoreboard — lies are allowed, and bots lie too.'),
+      para('按 T 可公开宣称身份（我是忠臣 / 反贼 / 内奸）或快捷喊话。宣称会显示在名牌与战况中——谎言是允许的，AI 也会撒谎。同一个轮盘还能指认反贼、担保忠臣：准星对着谁就说谁，没对准就从名单里挑。', 'Press T to publicly claim a role (Loyalist / Rebel / Traitor) or send quick chat. Claims show on nameplates and the scoreboard — lies are allowed, and bots lie too. The same wheel accuses a Rebel or vouches for a Loyalist: the hero under your crosshair, or one you pick from the ring.'),
+      para('阵亡后 40 秒内可以留一句遗言，指认或担保一个还活着的人。', 'For 40 s after you die you may leave last words: accuse or vouch for one living hero.'),
     ),
     section(tx('锦囊与空投', 'Loot & airdrops'),
-      para('木锦囊（1–2 件）遍布各地，铜锦囊（2–3 件，含稀有武器）位于营地和重要建筑。2:00 起每 100 秒会有天降锦囊，12 秒后落地，内含传说级武器。', 'Wooden chests (1–2 items) are everywhere; bronze chests (2–3 items incl. rare weapons) sit in camps and key buildings. From 2:00 an airdrop falls every 100 s, landing after 12 s with a legendary weapon.'),
+      para('木锦囊（1–2 件）遍布各地，铜锦囊（2–3 件，含稀有武器）位于营地和重要建筑。2:00 起每 100 秒会有天降锦囊，12 秒后落地，内含传说级武器和一道「密诏」：对准一人使用，只有你会看到他的真实身份，所有人都会知道你查了谁。', 'Wooden chests (1–2 items) are everywhere; bronze chests (2–3 items incl. rare weapons) sit in camps and key buildings. From 2:00 an airdrop falls every 100 s, landing after 12 s with a legendary weapon and a Secret Edict: use it on a hero and only you learn their true role, while everyone sees whom you read.'),
     ),
   );
 }
