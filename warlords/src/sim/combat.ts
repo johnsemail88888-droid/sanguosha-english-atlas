@@ -94,8 +94,8 @@ export function troopFocusDamage(heat: { value: number; at: number }, now: numbe
   return out;
 }
 
-/** lag compensation window */
-export const LAG_COMP_MAX_TICKS = 8;
+/** lag compensation window (0.4 s: a far player's round trip + how far in the past he sees the others) */
+export const LAG_COMP_MAX_TICKS = 12;
 const MAX_SHOTS_PER_TICK = 4;
 const BURST_RESET = 0.35;
 

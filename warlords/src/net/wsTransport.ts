@@ -6,12 +6,18 @@
 //    → {op:'join', v, code}             ← {op:'joined', code, id, hostId}
 //    → {op:'resume', v, code, secret}   ← {op:'resumed', code, id, hostId, peers}  (host, after a drop)
 //    → {op:'ping'}                      ← {op:'pong', host?}
+//    → {op:'lane', v, code, id, lane}   ← {op:'laned'}    (guest: a second socket, …/ws?lane=1)
 //    → {op:'kick', id}          (host)  ← {op:'peerJoin', id} / {op:'peerLeave', id} (host)
 //                                       ← {op:'hostLeft'} / {op:'error', code, message}
 //  data = binary frames: [flags u8][idLen u8][peer id ascii][payload]
 //    flags bit0 = payload is binary (else UTF-8 text), bit1 = unreliable
 //    sender writes the destination id ('*' = all clients, host only);
 //    the relay rewrites it to the sender's id on delivery.
+//
+// Lanes: a lost packet stops everything behind it on its TCP connection for a round trip or
+// more. A guest whose relay offers it ('lane' in 'joined') opens a second connection: the
+// relay alternates the snapshots between the two, inputs go out on both (the host drops the
+// second copy) — a stall on one no longer stops the picture. Reliable messages stay on the first.
 //
 // Resilience: both sides ping the relay (a relay that stops answering means a dead
 // socket, closed at once); a guest whose relay answers never gives up on a silent
@@ -67,7 +73,8 @@ export { resolveWsUrl } from './relayKey';
 
 type Control =
   | { op: 'created'; code: string; id: string; hostId: string; secret?: string }
-  | { op: 'joined'; code: string; id: string; hostId: string; serverHosted?: boolean }
+  | { op: 'joined'; code: string; id: string; hostId: string; serverHosted?: boolean; lane?: string }
+  | { op: 'laned' }
   | { op: 'resumed'; code: string; id: string; hostId: string; peers?: string[] }
   | { op: 'peerJoin'; id: string }
   | { op: 'peerLeave'; id: string }
@@ -108,8 +115,23 @@ export const RELAY_PING_MS = 5000;
  * answered within this long (ms of responsive time): the relay would say 'hostLeft'.
  */
 export const RELAY_WATCH_MS = 12_000;
-/** A relay that answers pings but has been silent this long (responsive ms): the socket is dead. */
-export const RELAY_DEAD_MS = 20_000;
+/** Nothing from the relay for this long (responsive ms): ask it (a ping a second until it answers). */
+export const RELAY_QUIET_MS = 1500;
+/**
+ * A relay that answers pings but has been silent this long (responsive ms): the socket is dead —
+ * the phone went from Wi-Fi to mobile data, the router restarted. A connection that is merely
+ * lossy answers one of three pings by then; a needless rejoin costs a guest a third of a second
+ * (his seat and his view are kept), waiting for a dead socket cost him 20 s of the match.
+ */
+export const RELAY_DEAD_MS = 4500;
+/** The same for a host's socket: its resume holds up everybody, so it waits a little longer. */
+export const HOST_RELAY_DEAD_MS = 8000;
+/** Close code of a socket given up on (not one of the relay's "on purpose" codes: 1000, 1001, 1005). */
+const DEAD_LINK_CODE = 4010;
+/** How often the socket's silence is looked at (ms). */
+const WATCH_MS = 500;
+/** After the browser reports a new network ('online'): how long the old socket gets to answer (ms). */
+const ONLINE_CHECK_MS = 1500;
 /**
  * Host: how long it tries to get its room back after its relay socket dropped
  * (responsive ms) — no longer than the relay's HOST_GRACE_MS (120 s), so the room is still
@@ -137,12 +159,18 @@ export const RESUME_QUEUE_FRAMES = 10_000;
 export const RESUME_FLUSH_FRAMES = 500;
 export const RESUME_FLUSH_MS = 250;
 
+/** Pause before a guest's lane (second socket) is opened again after it closed or was refused (ms; doubles up to the max). */
+export const LANE_RETRY_MS = 4000;
+const LANE_RETRY_MAX_MS = 120_000;
+
 export interface WsConnectOptions {
   timeoutMs?: number;
   /** WebSocket constructor override (tests) */
   WebSocketImpl?: typeof WebSocket;
   /** relay liveness ping period (ms, default RELAY_PING_MS; tests) */
   pingMs?: number;
+  /** silence after which the socket counts as dead (ms, default RELAY_DEAD_MS / HOST_RELAY_DEAD_MS; tests) */
+  deadMs?: number;
   /** host: how long to try to get the room back after a drop (ms, default RESUME_WINDOW_MS; tests) */
   resumeWindowMs?: number;
 }
@@ -162,6 +190,7 @@ export class WsTransport extends BaseTransport {
   private readonly Impl: typeof WebSocket;
   private readonly timeoutMs: number;
   private readonly pingMs: number;
+  private readonly deadMs: number;
   private readonly resumeWindowMs: number;
   /** host: the room's secret from 'created' (resume after a drop); '' with a relay that has none */
   private secret = '';
@@ -178,10 +207,18 @@ export class WsTransport extends BaseTransport {
   /** silence of the relay in responsive time (any message resets it) */
   private relayClock: ResponsiveClock;
   private relaySilentMs = 0;
+  private sincePingMs = 0;
   /** the relay answered a ping once: it supports them (older relays do not) */
   private relayPings = false;
   /** guest: the relay's last word on whether the host is connected */
   private hostConnected = true;
+  /** guest: the second socket (lanes), usable once the relay said 'laned' */
+  private lane: SocketLike | null = null;
+  private laneOpen = false;
+  private laneSilentMs = 0;
+  private laneKey = '';
+  private laneRetryMs = LANE_RETRY_MS;
+  private laneTimer: ReturnType<typeof setTimeout> | null = null;
   /** host: connected client ids */
   private readonly peerIds = new Set<PeerId>();
   /** diagnostics (tests / debug overlay) */
@@ -195,8 +232,9 @@ export class WsTransport extends BaseTransport {
     this.Impl = Impl;
     this.timeoutMs = opts.timeoutMs ?? 8000;
     this.pingMs = Math.max(10, opts.pingMs ?? RELAY_PING_MS);
+    this.deadMs = opts.deadMs ?? (isHost ? HOST_RELAY_DEAD_MS : RELAY_DEAD_MS);
     this.resumeWindowMs = Math.max(0, opts.resumeWindowMs ?? RESUME_WINDOW_MS);
-    this.relayClock = new ResponsiveClock(maxStepFor(this.pingMs));
+    this.relayClock = new ResponsiveClock(maxStepFor(this.watchMs));
   }
 
   /** Create a room on the relay (optionally requesting a specific code). */
@@ -248,6 +286,7 @@ export class WsTransport extends BaseTransport {
         } else {
           t.wire(ws);
           t.startPings();
+          if (t.laneKey) t.openLane();
           resolve(t);
         }
       };
@@ -263,7 +302,10 @@ export class WsTransport extends BaseTransport {
           t.hostId = msg.hostId;
           t.roomCode = msg.code;
           if (msg.op === 'created' && typeof msg.secret === 'string') t.secret = msg.secret;
-          if (msg.op === 'joined') t.serverHosted = msg.serverHosted === true;
+          if (msg.op === 'joined') {
+            t.serverHosted = msg.serverHosted === true;
+            if (typeof msg.lane === 'string') t.laneKey = msg.lane;
+          }
           settle(null);
         } else if (msg.op === 'error') {
           settle(relayErrorToNet(msg.code));
@@ -292,10 +334,85 @@ export class WsTransport extends BaseTransport {
     };
   }
 
+  /** Guest: open the second socket. Whatever goes wrong with it, the first one carries on alone. */
+  private openLane(): void {
+    if (this.closed || this.lane) return;
+    let ws: SocketLike;
+    try {
+      ws = new this.Impl(laneUrl(this.url));
+    } catch {
+      return;
+    }
+    ws.binaryType = 'arraybuffer';
+    this.lane = ws;
+    ws.onopen = () => ws.send(JSON.stringify({ op: 'lane', v: RELAY_PROTOCOL_VERSION, code: this.roomCode, id: this.selfId, lane: this.laneKey }));
+    ws.onerror = () => undefined; // 'close' follows
+    ws.onclose = () => {
+      if (ws === this.lane) this.laneGone();
+    };
+    ws.onmessage = (ev: MessageEvent) => {
+      if (ws !== this.lane || this.closed) return;
+      this.laneSilentMs = 0;
+      if (typeof ev.data === 'string') {
+        if (parseControl(ev.data)?.op === 'laned') {
+          this.laneOpen = true;
+          this.laneRetryMs = LANE_RETRY_MS;
+        }
+      } else if (ev.data instanceof ArrayBuffer) this.onFrame(new Uint8Array(ev.data));
+    };
+  }
+
+  /** The lane closed (or was given up on): another one after a pause. */
+  private laneGone(): void {
+    this.lane = null;
+    this.laneOpen = false;
+    this.laneSilentMs = 0;
+    if (this.closed) return;
+    this.laneTimer = setTimeout(() => this.openLane(), this.laneRetryMs);
+    this.laneRetryMs = Math.min(LANE_RETRY_MAX_MS, this.laneRetryMs * 2);
+  }
+
+  /** The lane stopped answering while the first socket lives: its half of the snapshots would be lost. */
+  private dropLane(): void {
+    const ws = this.lane;
+    if (!ws) return;
+    ws.onopen = ws.onclose = ws.onmessage = null;
+    try {
+      ws.close(DEAD_LINK_CODE, 'dead link');
+    } catch {
+      /* ignore */
+    }
+    this.laneGone();
+  }
+
+  /** Guest: snapshots and inputs have two connections (diagnostics). */
+  get twoLanes(): boolean {
+    return this.laneOpen;
+  }
+
   private startPings(): void {
     if (this.pingTimer) return;
     this.relayClock.reset();
-    this.pingTimer = setInterval(() => this.pingRelay(), this.pingMs);
+    this.pingTimer = setInterval(() => this.watchRelay(), this.watchMs);
+    globalThis.addEventListener?.('online', this.onOnline);
+  }
+
+  private get watchMs(): number {
+    return Math.min(this.pingMs, WATCH_MS);
+  }
+
+
+  /** The device is on a network again, maybe another one: the socket has ONLINE_CHECK_MS to prove it still works. */
+  private readonly onOnline = (): void => {
+    if (this.closed || this.resuming || !this.relayPings) return;
+    this.relaySilentMs = Math.max(this.relaySilentMs, this.deadMs - ONLINE_CHECK_MS);
+    this.pingNow();
+  };
+
+  private pingNow(): void {
+    this.sincePingMs = 0;
+    if (this.ws.readyState === 1) this.ws.send('{"op":"ping"}');
+    if (this.laneOpen && this.lane?.readyState === 1) this.lane.send('{"op":"ping"}');
   }
 
   /**
@@ -303,23 +420,30 @@ export class WsTransport extends BaseTransport {
    * silent (in responsive time) means a dead socket the browser has not noticed — close
    * it now (a guest rejoins, the host resumes its room).
    */
-  private pingRelay(): void {
+  private watchRelay(): void {
     const step = this.relayClock.tick();
     if (this.closed || this.resuming) return;
     this.relaySilentMs += step;
-    if (this.relayPings && !this.relayClock.stalled && this.relaySilentMs > RELAY_DEAD_MS) {
+    if (this.relayPings && !this.relayClock.stalled && this.relaySilentMs > this.deadMs) {
       console.warn('[net] the relay stopped answering: dropping the socket');
       const ws = this.ws;
       ws.onclose = ws.onmessage = null;
       try {
-        ws.close();
+        // (a code of our own: a plain close means "left on purpose", and if this one still gets
+        // through a relay ends a host's room at once instead of waiting for its resume)
+        ws.close(DEAD_LINK_CODE, 'dead link');
       } catch {
         /* ignore */
       }
       this.onSocketClosed();
       return;
     }
-    if (this.ws.readyState === 1) this.ws.send('{"op":"ping"}');
+    this.sincePingMs += step;
+    // (half a watch period of slack: the timer's own jitter must not skip a turn)
+    if (this.laneOpen) this.laneSilentMs += step;
+    if (this.laneSilentMs > this.deadMs && !this.relayClock.stalled) this.dropLane();
+    const due = Math.max(this.relaySilentMs, this.laneSilentMs) >= RELAY_QUIET_MS ? Math.min(1000, this.pingMs) : this.pingMs;
+    if (this.sincePingMs >= due - this.watchMs / 2) this.pingNow();
   }
 
   private onControl(msg: Control): void {
@@ -439,7 +563,9 @@ export class WsTransport extends BaseTransport {
         if (err || !value) {
           ws.onopen = ws.onclose = ws.onmessage = ws.onerror = null;
           try {
-            ws.close();
+            // (not a plain close: its 'resume' may reach the relay late, after another attempt's,
+            // and this goodbye would then end the room)
+            ws.close(DEAD_LINK_CODE, 'gave up');
           } catch {
             /* ignore */
           }
@@ -493,6 +619,7 @@ export class WsTransport extends BaseTransport {
     if (got.secret !== undefined) this.secret = got.secret;
     this.wire(got.ws);
     this.relaySilentMs = 0;
+    this.sincePingMs = 0;
     this.relayClock.reset();
     this.stats.resumed++;
     const here = new Set(got.peers);
@@ -578,11 +705,18 @@ export class WsTransport extends BaseTransport {
       return;
     }
     if (this.ws.readyState !== 1) return;
-    if (channel === 'unreliable' && this.ws.bufferedAmount > this.unreliableBacklog) {
-      this.stats.unreliableDropped++;
-      return; // superseded by the next snapshot / input
+    const frame = encodeRelayFrame(this.isHost ? to : this.hostId, data, channel);
+    if (channel === 'unreliable') {
+      // (on the second lane too: whichever copy comes first counts)
+      const lane = this.laneOpen ? this.lane : null;
+      const both = lane !== null && lane.readyState === 1 && lane.bufferedAmount <= this.unreliableBacklog;
+      if (both) lane.send(frame);
+      if (this.ws.bufferedAmount > this.unreliableBacklog) {
+        if (!both) this.stats.unreliableDropped++;
+        return; // superseded by the next snapshot / input
+      }
     }
-    this.ws.send(encodeRelayFrame(this.isHost ? to : this.hostId, data, channel));
+    this.ws.send(frame);
   }
 
   private keep(frame: string | Uint8Array<ArrayBuffer>): void {
@@ -609,17 +743,30 @@ export class WsTransport extends BaseTransport {
   protected doClose(): void {
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = null;
+    globalThis.removeEventListener?.('online', this.onOnline);
     if (this.drainTimer) clearTimeout(this.drainTimer);
     this.drainTimer = null;
     this.pending = [];
     this.pendingBytes = 0;
     this.linkHandlers.clear();
+    if (this.laneTimer) clearTimeout(this.laneTimer);
+    this.laneTimer = null;
+    try {
+      this.lane?.close(1000, 'bye');
+    } catch {
+      /* ignore */
+    }
     try {
       this.ws.close(1000, 'bye');
     } catch {
       /* ignore */
     }
   }
+}
+
+/** The relay's URL for a lane socket (its parameters, the access key among them, kept). */
+function laneUrl(url: string): string {
+  return `${url}${url.includes('?') ? '&' : '?'}lane=1`;
 }
 
 function frameSize(frame: string | Uint8Array<ArrayBuffer>): number {
