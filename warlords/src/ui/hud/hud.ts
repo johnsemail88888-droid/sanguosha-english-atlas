@@ -10,7 +10,7 @@ import { settings } from '../../game/settings';
 import type { ViewSource } from '../../render/view';
 import type { GameHandle, PerfInfo, UiKey } from '../app';
 import type { UiCtx } from '../ctx';
-import { Bag, h, isTextInput, setClass, setText } from '../dom';
+import { Bag, h, isTextInput, onTap, setClass, setText } from '../dom';
 import { getLang, heroName, roleName, t, tx } from '../i18n';
 import { CLAIM_TEXT, quickChatText, roleColor } from '../theme';
 import { touchLabel, type TouchKey } from '../short';
@@ -283,7 +283,7 @@ export class Hud {
     this.minimapCanvas.height = 256;
     this.regionEl = h('div', { class: 'mm-region' });
     this.minimapWrap = h('div', { class: 'hud-minimap' }, h('div', { class: 'mm-ring' }, this.minimapCanvas, h('span', { class: 'mm-n' }, tx('北', 'N'))), this.regionEl);
-    this.bag.listen(this.minimapWrap, 'click', () => this.toggleOverlay('map'));
+    onTap(this.minimapWrap.querySelector<HTMLElement>('.mm-ring')!, () => this.toggleOverlay('map'));
     this.perfRows = h('div', { class: 'rows' });
     // 性能体检 from the panel (clickable while the pointer is free: pause menu, touch)
     const perfOpen = ctx.openPerfCheck ? button(tx('性能体检', 'Performance check'), () => this.ctx.openPerfCheck?.(), { cls: 'small dark pc-open' }) : null;
@@ -588,7 +588,7 @@ export class Hud {
     // downed: the touch interact button calls for help (F)
     if (this.touch) {
       this.touch.setInteract?.(f.me?.downed && !f.me.dead ? 'selfRevive' : prompt?.kind ?? null);
-      this.touch.setLoot?.(nearbyLoot(f.me, f.myEnt, f.ents, viewport().w <= 760 ? 2 : 4));
+      this.touch.setLoot?.(nearbyLoot(f.me, f.myEnt, f.ents, viewport().w <= 760 ? 2 : viewport().h <= 500 ? 3 : 4));
     }
     // touch: the guide is fitted once the HUD is on screen (it is built during loading), and again
     // when what it shares the screen with changes — the size, the Lord's G button appearing
@@ -1518,7 +1518,7 @@ export class Hud {
     const b = (key: TouchKey, title: string, fn: () => void): HTMLElement => {
       const label = touchLabel(key, lang);
       const el = h('button', { class: `tb${label.length > 1 && lang === 'en' ? ' word' : ''}`, type: 'button', title, aria: { label: title }, data: { key } }, label);
-      el.addEventListener('click', (ev) => {
+      onTap(el, (ev) => {
         ev.stopPropagation();
         fn();
       });

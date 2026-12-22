@@ -2,7 +2,7 @@
 // matches (counted in localStorage) with the keys that are easy to miss (Tab,
 // M, T, Shift, Ctrl, F) and what claiming a role (自称忠臣) means. Touch players
 // get the matching on-screen buttons instead of keys.
-import { h } from '../dom';
+import { h, onTap } from '../dom';
 import { t, tx } from '../i18n';
 import { touchLabel, type TouchKey } from '../short';
 import { keyCap } from '../widgets';
@@ -70,12 +70,14 @@ interface GuideLine {
   en: string;
   /** a shorter line for the touch card (it shares a phone screen with the controls) */
   touchZh?: string;
+  /** on touch the line tells of something else, said in the text alone (no button cap) */
+  touchOther?: boolean;
   touchEn?: string;
 }
 
 const LINES: readonly GuideLine[] = [
-  { keys: ['Tab'], touch: 'score', zh: '战况：谁活着、谁跳了什么身份', en: 'Scoreboard: who is alive, who claimed what', touchEn: 'Scoreboard: who lives, who claimed what' },
-  { keys: ['M'], touch: 'map', zh: '战场地图：烽火圈、下一圈、天降锦囊', en: 'Battle map: the zone, the next circle, airdrops', touchZh: '地图：烽火圈、下一圈、天降锦囊', touchEn: 'Map: the zone, next circle, airdrops' },
+  { keys: ['Tab'], touch: 'score', zh: '战况：谁活着、谁跳了什么身份', en: 'Scoreboard: who is alive, who claimed what', touchOther: true, touchZh: '技能：按住瞄准，松手放出，拖到取消就不放', touchEn: 'Skills: hold to aim, let go to cast' },
+  { keys: ['M'], touch: 'map', zh: '战场地图：烽火圈、下一圈、天降锦囊', en: 'Battle map: the zone, the next circle, airdrops', touchOther: true, touchZh: '自动跑：再往上推到小人图标，松手', touchEn: 'Auto-run: push on up to the runner, let go' },
   { keys: ['T'], touch: 'wheel', zh: '跳身份 / 快捷喊话轮盘', en: 'Claim a role / quick-chat wheel', touchEn: 'Claim a role / quick chat' },
   { keys: ['Shift'], zh: '冲刺（触屏：摇杆推到底）', en: 'Sprint (touch: push the stick all the way)', touchZh: '冲刺：摇杆推到底', touchEn: 'Sprint: push the stick all the way' },
   { keys: ['Ctrl'], touch: 'dodge', zh: '闪避翻滚，短暂无敌（2 次充能）', en: 'Dodge roll with brief invulnerability (2 charges)', touchEn: 'Roll: brief invulnerability, 2 charges' },
@@ -86,7 +88,7 @@ const LINES: readonly GuideLine[] = [
 export function guideLines(touch: boolean, lang: 'zh' | 'en'): { touch?: TouchKey; keys: string[]; text: string }[] {
   return LINES.map((l) => ({
     keys: l.keys,
-    touch: l.touch,
+    touch: touch && l.touchOther ? undefined : l.touch,
     text: lang === 'en' ? (touch && l.touchEn) || l.en : (touch && l.touchZh) || l.zh,
   }));
 }
@@ -113,17 +115,17 @@ export function createGuideCard(touch: boolean, onClose: () => void): HTMLElemen
     return l.touch ? [h('span', { class: 'tb-cap' }, touchLabel(l.touch, en ? 'en' : 'zh'))] : [];
   };
   const dismiss = h('button', { class: 'sg-btn small gold', type: 'button' }, t('guide.dismiss'));
-  dismiss.addEventListener('click', (ev) => {
+  onTap(dismiss, (ev) => {
     ev.stopPropagation();
     close(false);
   });
   const never = h('button', { class: 'sg-btn small ghost', type: 'button' }, t('guide.never'));
-  never.addEventListener('click', (ev) => {
+  onTap(never, (ev) => {
     ev.stopPropagation();
     close(true);
   });
   const x = h('button', { class: 'gd-x', type: 'button', aria: { label: t('common.close') } }, '✕');
-  x.addEventListener('click', (ev) => {
+  onTap(x, (ev) => {
     ev.stopPropagation();
     close(false);
   });

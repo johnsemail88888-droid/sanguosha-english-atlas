@@ -26,6 +26,8 @@ export const TOUCH_CSS = /* css */ `
   .sg-hud.touch .mm-region, .sg-touch .tbtn.viewb { display: none; }
   .sg-hud.touch .hud-chat:not(.open) { display: none; }
 }
+/* Safari with its bars up: no room for the place's name between the map and the aim button */
+@media (max-height: 380px) { .sg-hud.touch .mm-region { display: none; } }
 
 /* ── the HUD round the controls (touch) ─────────────────── */
 .sg-hud.touch .hud-top { top: var(--t0); left: calc(${u(16)} + var(--sx)); right: calc(${u(16)} + var(--sx)); }
@@ -63,10 +65,12 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud.touch .hud-sktip { display: none; }
 /* free look: the crosshair is not where the camera points */
 .sg-hud.free-look :is(.hud-xhair, .hud-sight, .hud-interact) { visibility: hidden; }
-/* scoped: 屏息 / 4×⇄8× left of the skill buttons (the pickup list is away while aiming) */
+/* scoped: 4×⇄8× left of the skill buttons (the pickup list is away while aiming) */
 .sg-hud.touch .hud-scopebtn { right: calc(${b(4.7)} + var(--sx)); }
-.sg-hud.touch .hud-breathbtn { bottom: calc(${b(2.6)} + var(--sb)); }
-.sg-hud.touch .hud-zoombtn { bottom: calc(${b(2.6)} + 64px + var(--sb)); }
+/* 屏息 is the left hand's (the right thumb aims meanwhile): it takes the squad order's place while a scope is up */
+.sg-hud.touch .hud-breathbtn { right: auto; left: calc(${b(1.65)} + var(--sx)); bottom: calc(var(--stick-h) + 64px + var(--sb)); width: ${b(0.92)}; height: ${b(0.92)}; font-size: 14px; }
+.sg-hud.touch:has(.hud-breathbtn.on) .sg-touch .order { visibility: hidden; }
+.sg-hud.touch .hud-zoombtn { bottom: calc(${b(2.6)} + var(--sb)); }
 .sg-hud.touch .hud-guide { right: calc(${b(4.7)} + var(--sx)); top: calc(var(--t0) + 50px); max-height: calc(100% - var(--t0) - 50px - ${b(2.35)} - var(--sb)); }
 .sg-hud.touch[data-lord-btn] .hud-guide { right: calc(${b(4.7)} + var(--sx)); }
 .sg-hud.touch { --gl: 42%; }
@@ -85,12 +89,17 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud.touch .hud-guide.fit-lean { left: max(36%, calc(${u(16)} + 235px + var(--sx))); max-height: calc(100% - var(--t0) - 45px - ${b(2.38)} - var(--sb)); }
 
 /* ── in a fight (firing, aiming, hit): what is only read steps back, the thumbs' buttons stay ── */
-.sg-hud.touch :is(.hud-chat, .hud-touchbar, .role-chip, .mm-region, .hud-feed .kf), .sg-touch :is(.order, .mark, .viewb) { transition: opacity 0.25s; }
+.sg-hud.touch :is(.hud-chat, .hud-touchbar, .role-chip, .mm-region, .hud-feed .kf), .sg-touch :is(.order, .viewb, .loot-list) { transition: opacity 0.25s; }
 .sg-hud.touch.fighting :is(.hud-chat:not(.open), .mm-region, .hud-sktips, .hud-pickups, .hud-announce) { opacity: 0; }
 .sg-hud.touch.fighting .hud-feed .kf:nth-last-child(n + 2) { opacity: 0; }
 .sg-hud.touch.fighting:not([data-overlay="wheel"], [data-overlay="chat"], [data-overlay="map"], .show-score) .hud-touchbar { opacity: 0.4; }
 .sg-hud.touch.fighting .role-chip { opacity: 0.5; }
-.sg-hud.touch.fighting .sg-touch :is(.order, .mark, .viewb) { opacity: 0.45; }
+.sg-hud.touch.fighting .sg-touch :is(.order, .viewb) { opacity: 0.45; }
+/* the map sits right over the aim button: in a fight only 图 opens it */
+.sg-hud.touch.fighting .mm-ring { pointer-events: none; }
+/* firing or aiming: the pickup rows beside the crosshair fade and let the thumb through (one tap would swap the gun) */
+.sg-hud.touch.engaged .loot-list { opacity: 0.2; }
+.sg-hud.touch.engaged .sg-touch .lr { pointer-events: none; }
 
 /* ── overlay ───────────────────────────────────────────── */
 .sg-touch { position: absolute; inset: 0; z-index: 5; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -167,6 +176,7 @@ export const TOUCH_CSS = /* css */ `
 
 /* ── pickup list ───────────────────────────────────────── */
 .sg-touch .loot-list { right: ${b(4.45)}; bottom: ${b(2.55)}; width: min(clamp(118px, 21vw, 220px), calc(50vw - var(--sx) - ${b(4.45)} - 34px)); display: flex; flex-direction: column-reverse; gap: 4px; --lrh: max(34px, ${b(0.74)}); height: calc(var(--lrh) * 4 + 12px); }
+@media (max-height: 500px) { .sg-touch .loot-list { height: calc(var(--lrh) * 3 + 8px); } }
 /* (room for a full list whatever lies there: the best row keeps its place, a moved list stays on the screen) */
 /* narrow phones: it would reach the crosshair — over the skill buttons instead */
 @media (max-width: 760px) { .sg-touch .loot-list { right: ${b(3.0)}; bottom: ${b(3.54)}; width: calc(50vw - var(--sx) - ${b(3.0)} - 34px); --lrh: 29px; gap: 3px; height: 61px; } }
@@ -175,7 +185,7 @@ export const TOUCH_CSS = /* css */ `
 @media (max-width: 960px) { .sg-touch .loot-list > .lr { gap: 4px; padding-right: 5px; } .sg-touch .lr > .lr-art.weapon { width: 28px; } .sg-touch .lr.take .lr-v { display: none; } }
 /* a button that opens / revives stands over part of the narrow list: the rows end left of it */
 @media (max-width: 760px) { .sg-hud.can-use .sg-touch .loot-list { right: ${b(4.2)}; width: calc(50vw - var(--sx) - ${b(4.2)} - 34px); } }
-.sg-touch .lr { --rc: #d6ad52; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; flex: none; height: var(--lrh); padding: 0 7px 0 5px; border-radius: 6px; background: linear-gradient(90deg, rgba(18, 12, 7, 0.86), rgba(18, 12, 7, 0.66)); border: 1px solid rgba(214, 173, 82, 0.45); border-left: 3px solid var(--rc); color: #f5ead0; font-size: max(11px, ${b(0.25)}); touch-action: none; }
+.sg-touch .lr { --rc: #d6ad52; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; flex: none; height: var(--lrh); padding: 0 7px 0 5px; border-radius: 6px; background: linear-gradient(90deg, rgba(18, 12, 7, 0.86), rgba(18, 12, 7, 0.66)); border: 1px solid rgba(214, 173, 82, 0.45); border-left: 3px solid var(--rc); color: #f5ead0; font-size: max(11px, ${b(0.22)}); touch-action: none; }
 .sg-touch .lr.down { background: rgba(46, 125, 72, 0.92); }
 .sg-touch .lr-art { width: 24px; }
 .sg-touch .lr-art.weapon { width: 42px; }
@@ -184,7 +194,6 @@ export const TOUCH_CSS = /* css */ `
 .sg-touch .lr-n { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sg-touch .lr-v { font-size: 10px; font-weight: 700; color: #bfe8c8; white-space: nowrap; }
 .sg-touch .lr.swap .lr-v { color: #ffcf6a; }
-.sg-hud:has(:is(.hud-scope, .hud-sight).on) .loot-list { opacity: 0.35; }
 
 /* ── bottom centre: cards, then the two weapons ────────── */
 .sg-touch .tc { --iw: calc(var(--b) * 2.8 + 12px); --gw: calc(var(--b) * 3.3 + 5px); --barw: calc(var(--iw) + var(--gw) + 8px); --bl: max(var(--stick-x) + 62px, min(50% - var(--barw) / 2, 100% - ${b(4.72)} - var(--barw))); }
@@ -236,5 +245,6 @@ export const TOUCH_CSS = /* css */ `
 .sg-tedit .te-bar label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .sg-tedit .te-bar input[type="range"] { width: clamp(80px, 14vw, 130px); }
 .sg-tedit .te-bar .off { opacity: 0.4; pointer-events: none; }
+.gyro-no { margin: 0.2em 0 0; color: #ffb09a; font-size: 0.85em; }
 .sg-tedit .te-map { position: absolute; top: var(--t0); right: calc(${u(16)} + var(--sx)); width: var(--mm); height: var(--mm); border-radius: 50%; border: 2px solid rgba(214, 173, 82, 0.5); display: grid; place-items: center; color: rgba(255, 255, 255, 0.6); font-size: 12px; }
 `;

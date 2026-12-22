@@ -877,10 +877,6 @@ export class InputController implements InputSink {
     const sens = baseSens * adsSensitivityMul(aim.zoom, fov, 1 + (rel - 1) * aim.blend, s.adsCoef);
     const assist = this.updateAssist(renderer, aim, touch, s.aimAssist);
     this.state.applyLook(sens * assist.slow, s.invertY, (dp) => this.aim.absorbPitch(dp));
-    if (assist.yaw !== 0 || assist.pitch !== 0) {
-      this.state.yaw = wrapAngle(this.state.yaw + assist.yaw);
-      this.state.pitch = clamp(this.state.pitch + assist.pitch, -PITCH_CLAMP, PITCH_CLAMP);
-    }
     this.applyGyro(aim, fov, s);
     this.state.firstPerson = this.view === 'first';
     // aimed with a weapon whose breath Shift holds: Shift never sprints then
@@ -907,7 +903,7 @@ export class InputController implements InputSink {
     return f;
   }
 
-  /** The aim assist this frame (touch only, and only with the setting on): slowdown + follow. */
+  /** The aim assist this frame (touch only, and only with the setting on): the look slows on a target. */
   private updateAssist(renderer: InputRendererLike, aim: Readonly<AimSnapshot>, touch: boolean, level: 'off' | 'low' | 'standard'): AssistResult {
     const view = renderer.view;
     const ray = touch && level !== 'off' ? renderer.aimRay?.() : null;
@@ -928,7 +924,6 @@ export class InputController implements InputSink {
       pitch: Math.asin(Math.max(-1, Math.min(1, dir.y))),
       blend: aim.blend,
       scoped: (prof.overlay || prof.sight === 'marksman') && aim.blend > 0.5,
-      active: this.state.hasLook() || this.state.movement().x !== 0 || this.state.movement().z !== 0,
       dt: this.lastDt,
       viewer: { id, role: local?.role, squad: local?.squad?.map((u) => u.id), knownAllies: local?.knownAllies },
       entities: view.entities(),

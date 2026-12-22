@@ -46,11 +46,19 @@ function makeGrain(doc: Document): string {
   return grainUrl;
 }
 
+/**
+ * iPhone Safari counts vh / vmin with its bars hidden, although they cover up to a sixth of the page:
+ * the controls would be sized for a screen that is not there. dvh / dvmin follow what is really shown.
+ */
+export function liveHeight(css: string, supported: boolean): string {
+  return supported ? css.replace(/(\d)(vh|vmin)\b/g, '$1d$2') : css;
+}
+
 export function injectStyles(doc: Document = document): void {
   if (!doc.getElementById(STYLE_ID)) {
     const style = doc.createElement('style');
     style.id = STYLE_ID;
-    style.textContent = BASE_CSS + SCREENS_CSS + HUD_CSS + AIM_CSS + ART_CSS + CARD_ART_CSS + PERF_CSS + SKILLS_CSS + FALLEN_CSS + TOUCH_CSS;
+    style.textContent = liveHeight(BASE_CSS + SCREENS_CSS + HUD_CSS + AIM_CSS + ART_CSS + CARD_ART_CSS + PERF_CSS + SKILLS_CSS + FALLEN_CSS + TOUCH_CSS, !!globalThis.CSS?.supports?.('height', '1dvmin'));
     doc.head.appendChild(style);
   }
 }

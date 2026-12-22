@@ -149,6 +149,15 @@ class Fingers {
     }
     await this.settle();
   }
+  /** a flick: down, across and up with no waiting in between */
+  async swipe(id: number, x: number, y: number, x2: number, y2: number): Promise<void> {
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]): Promise<unknown> => this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const all = [send('touchStart', [{ id, x, y }])];
+    for (let i = 1; i <= 3; i++) all.push(send('touchMove', [{ id, x: x + ((x2 - x) * i) / 3, y: y + ((y2 - y) * i) / 3 }]));
+    await Promise.all(all);
+    await send('touchEnd', []);
+    await this.settle();
+  }
   async up(id: number): Promise<void> {
     // (a touchEnd names the finger that lifts; the others stay down)
     const p = this.at.get(id)!;
@@ -332,6 +341,16 @@ test('run lock, free look, overlays and a lost page let everything go', async ()
   await expect(page.locator('.hud-xhair')).toHaveCSS('visibility', 'hidden');
   await f.up(2);
   await expect(page.locator('.sg-hud.free-look')).toHaveCount(0);
+  // the top row and the map answer a second finger while the first is on the stick
+  await f.down(7, 150, 320);
+  const tbMap = await centre(page, '.hud-touchbar .tb[data-key="map"]');
+  await f.down(8, tbMap.x, tbMap.y);
+  await f.up(8);
+  await expect(page.locator('.sg-hud[data-overlay="map"]')).toHaveCount(1);
+  await f.down(9, tbMap.x, tbMap.y);
+  await f.up(9);
+  await expect(page.locator('.sg-hud[data-overlay="none"]')).toHaveCount(1);
+  await f.up(7);
   // touching the stick stops the run
   await f.down(3, 150, 320);
   await f.up(3);
@@ -387,7 +406,13 @@ test('skills: hold, turn, let go to cast; let go on 取消 to drop', async () =>
   await f.up(1);
   expect(await n()).toBe(before + 1);
   await expect(page.locator('.sg-touch .skill-cancel')).toBeHidden();
+  // a quick swipe that starts on the button only turns the view (the thumb looks round right beside it)
+  const y1 = (await frame(page)).yaw;
+  await f.swipe(4, b.x, b.y, b.x - 90, b.y);
+  expect((await frame(page)).yaw).toBeGreaterThan(y1 + 0.05);
+  expect(await n(), 'a look swipe casts nothing').toBe(before + 1);
   await f.down(2, b.x, b.y);
+  await expect(page.locator('.sg-touch .skill-cancel')).toBeVisible();
   const c = await centre(page, '.sg-touch .skill-cancel');
   await f.move(2, c.x, c.y, 10);
   await expect(page.locator('.sg-touch .skill-cancel.over')).toHaveCount(1);

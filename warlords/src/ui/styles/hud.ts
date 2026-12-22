@@ -60,8 +60,8 @@ export const HUD_CSS = /* css */ `
 @keyframes sg-hud-blink { from { box-shadow: 0 0 0 rgba(255, 120, 60, 0); } to { box-shadow: 0 0 ${u(14)} rgba(255, 120, 60, 0.7); } }
 
 /* ── minimap ───────────────────────────────────────────── */
-.hud-minimap { position: absolute; top: ${u(16)}; right: ${u(16)}; width: ${u(210)}; pointer-events: auto; cursor: pointer; z-index: 8; }
-.mm-ring { position: relative; width: ${u(210)}; height: ${u(210)}; border-radius: 50%; overflow: hidden; background: #2a2016; box-shadow: 0 0 0 ${u(3)} #d6ad52, 0 0 0 ${u(5)} #3a2410, 0 ${u(6)} ${u(16)} rgba(0, 0, 0, 0.6); }
+.hud-minimap { position: absolute; top: ${u(16)}; right: ${u(16)}; width: ${u(210)}; pointer-events: none; z-index: 8; }
+.mm-ring { pointer-events: auto; cursor: pointer; position: relative; width: ${u(210)}; height: ${u(210)}; border-radius: 50%; overflow: hidden; background: #2a2016; box-shadow: 0 0 0 ${u(3)} #d6ad52, 0 0 0 ${u(5)} #3a2410, 0 ${u(6)} ${u(16)} rgba(0, 0, 0, 0.6); }
 .mm-canvas { display: block; width: 100%; height: 100%; }
 .mm-n { position: absolute; top: ${u(3)}; left: 50%; transform: translateX(-50%); font-family: var(--font-display); font-size: ${fs(13, 9)}; font-weight: 800; color: #f5dc98; }
 .mm-region { width: fit-content; max-width: 100%; margin: ${u(9)} auto 0; padding: ${u(1)} ${u(10)}; text-align: center; font-family: var(--font-display); font-size: ${fs(14, 10)}; color: var(--gold-hi); letter-spacing: 0.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(18, 12, 7, 0.72); border: 1px solid var(--hud-line); border-radius: 999px; text-shadow: 0 1px 2px #000, 0 0 3px #000; }

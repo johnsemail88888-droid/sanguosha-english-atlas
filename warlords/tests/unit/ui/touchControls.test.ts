@@ -9,7 +9,8 @@ import { TOUCH_CONTROLS } from '../../../src/ui/screens/help';
 import { aimHintText } from '../../../src/ui/hud/skills';
 import { nearbyLoot } from '../../../src/ui/hud/nearbyLoot';
 import { TOUCH_CONTROLS_IDS, TOUCH_CONTROL_NAMES, keepIn, placeAt } from '../../../src/ui/touchLayout';
-import { ADS_TAP_MS, RUN_LOCK_DIST, adsAfter, leftFireShown, lookGain, TOUCH_LOOK_SCALE, onRunLock, stickVector } from '../../../src/ui/touch';
+import { ADS_TAP_MS, RUN_LOCK_DIST, adsAfter, leftFireShown, lookGain, TOUCH_LOOK_SCALE, onRunLock, stickSpeed, stickVector } from '../../../src/ui/touch';
+import { liveHeight } from '../../../src/ui/styles';
 import { ABILITY_BY_ID } from '../../../src/data';
 
 describe('a stored place on another screen', () => {
@@ -23,13 +24,30 @@ describe('turning with the thumb', () => {
   const deg = (px: number, v: number, aiming = false): number => (px * TOUCH_LOOK_SCALE * lookGain(v, aiming) * LOOK_RAD_PER_PX * 180) / Math.PI;
   it('a slow drag is 1:1, a flick turns further, aimed much less', () => {
     expect(lookGain(0.1, false)).toBe(1);
-    expect(lookGain(3, false)).toBeCloseTo(1.9);
+    expect(lookGain(3, false)).toBeCloseTo(2.6);
     expect(lookGain(3, true)).toBeCloseTo(1.35);
     for (let v = 0; v < 2; v += 0.05) expect(lookGain(v + 0.05, false)).toBeGreaterThanOrEqual(lookGain(v, false));
   });
-  it('a half turn takes under half a phone (956 px wide), a slow correction stays fine', () => {
-    expect(deg(400, 2)).toBeGreaterThan(180);
+  it('a half turn is one swipe of the thumb (≈ 48 mm on an iPhone 17 Pro Max), a slow correction stays fine', () => {
+    expect(deg(290, 2)).toBeGreaterThan(180);
     expect(deg(10, 0.1)).toBeLessThan(3);
+  });
+});
+
+describe('the stick', () => {
+  it('walks at full speed from just over half way, stands still in the dead zone', () => {
+    expect(stickSpeed(0)).toBe(0);
+    expect(stickSpeed(0.08)).toBe(0);
+    expect(stickSpeed(0.3)).toBeGreaterThan(0.4);
+    expect(stickSpeed(0.55)).toBeCloseTo(1, 9);
+    expect(stickSpeed(1)).toBe(1);
+  });
+});
+
+describe('sizes on a phone whose browser bars are up', () => {
+  it('follow the height really shown, where the browser knows it', () => {
+    expect(liveHeight('a{width:13.2vmin;height:calc(100vh - 3vw)}', true)).toBe('a{width:13.2dvmin;height:calc(100dvh - 3vw)}');
+    expect(liveHeight('a{height:100vh}', false)).toBe('a{height:100vh}');
   });
 });
 

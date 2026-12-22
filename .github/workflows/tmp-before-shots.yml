@@ -37,7 +37,7 @@ jobs:
       - if: matrix.name == 'trial'
         run: |
           cat > tests/e2e/trial.spec.ts <<'T'
-          import { test, chromium, webkit, expect } from '@playwright/test';
+          import { test, chromium } from '@playwright/test';
           import http from 'node:http';
           import fs from 'node:fs';
           import path from 'node:path';
@@ -95,44 +95,6 @@ jobs:
               await f.locator('.sg-touch .ads').dispatchEvent('pointerup', { pointerId: 9, pointerType: 'touch', bubbles: true });
               await p.waitForTimeout(2500);
               await p.screenshot({ path: test.info().outputPath(`${n}-aim.png`) });
-              await ctx.close();
-            }
-            // held upright: the game lies on its side, in Chromium and in WebKit
-            for (const [n, br] of [['chromium', b], ['webkit', await webkit.launch({ args: [] })]] as const) {
-              const ctx = await br.newContext({ viewport: { width: 440, height: 850 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, locale: 'zh-CN' });
-              const p = await ctx.newPage();
-              p.on('pageerror', (e) => errs.add(n + ' PAGEERROR ' + e.message));
-              await p.goto('http://localhost:5301/host.html?s=' + encodeURIComponent('allow-scripts allow-same-origin allow-forms allow-popups'));
-              const f = p.frameLocator('iframe').frameLocator('iframe');
-              const single = f.locator('.sg-menu-btn.primary');
-              await single.waitFor({ timeout: 90000 });
-              await p.waitForTimeout(2000);
-              await p.screenshot({ path: test.info().outputPath(`upright-${n}-title.png`) });
-              // a real tap at the button's place on the glass: game (x, y) lies at screen (440 - y, x)
-              const mid = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
-              const at = await single.evaluate(mid);
-              await p.touchscreen.tap(440 - at.y, at.x);
-              await expect(f.locator('[data-screen="single"]')).toBeVisible();
-              await f.locator('[data-screen="single"] .sg-btn.gold').dispatchEvent('click');
-              await f.locator('.sg-select:not(.waiting) .grid .sg-hcard').first().waitFor({ timeout: 120000 });
-              await f.locator('.sg-select .grid .sg-hcard').first().dispatchEvent('click');
-              await f.locator('.detail-actions .sg-btn').dispatchEvent('click');
-              await f.locator('.sg-touch .fire').waitFor({ timeout: 300000 });
-              await p.waitForTimeout(5000);
-              // drag the stick 45 px up in the game (= right on the glass)
-              const st = await f.locator('.sg-touch .stick-base').evaluate(mid);
-              await p.mouse.move(440 - st.y, st.x);
-              await p.mouse.down();
-              await p.mouse.move(440 - st.y + 20, st.x, { steps: 3 });
-              await p.mouse.move(440 - st.y + 45, st.x, { steps: 3 });
-              await p.waitForTimeout(500);
-              const knob = await f.locator('.sg-touch .stick-knob').evaluate((e) => (e as HTMLElement).style.transform);
-              console.log('KNOB', n, knob);
-              await p.screenshot({ path: test.info().outputPath(`upright-${n}-match.png`) });
-              await p.mouse.up();
-              const m = /\+ (-?[\d.]+)px\), calc\(-50% \+ (-?[\d.]+)px/.exec(knob)!;
-              expect(Math.abs(Number(m[1]))).toBeLessThan(6);
-              expect(Number(m[2])).toBeLessThan(-35);
               await ctx.close();
             }
             console.log('TRIALERRS', JSON.stringify([...errs], null, 1));

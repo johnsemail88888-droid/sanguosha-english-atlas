@@ -169,8 +169,8 @@ export function createSettingsPanel(ctx: UiCtx, initialTab: SettingsTab, onClose
         { value: 'low' as const, label: tx('弱', 'Low') },
         { value: 'standard' as const, label: tx('标准', 'Standard') },
       ], st.aimAssist, (v) => upd({ aimAssist: v }), { name: tx('辅助瞄准', 'Aim assist') }),
-      tx('仅触屏：准星在敌人身上时转动放慢，并轻微跟随移动目标（最多 10°/秒）；不会吸附子弹。鼠标永不生效。',
-        'Touch only: the look slows on a target and gently follows a moving one (at most 10°/s); no bullet magnetism. Never with a mouse.')),
+      tx('仅触屏：准星扫到敌人身上时转动放慢，只减速，不会自己动准星，也不会换目标或吸附子弹。鼠标永不生效。',
+        'Touch only: the look slows while the crosshair is on a target. It never moves the crosshair by itself, changes target or bends a shot. Never with a mouse.')),
       field(tx('触屏灵敏度', 'Touch sensitivity'), segmented([
         { value: 'low' as const, label: tx('低', 'Low') },
         { value: 'mid' as const, label: tx('中', 'Medium') },
@@ -193,10 +193,17 @@ export function createSettingsPanel(ctx: UiCtx, initialTab: SettingsTab, onClose
         { value: 'always' as const, label: tx('始终', 'Always') },
       ], st.gyro, (v) => {
         upd({ gyro: v });
-        // iOS asks for motion access on a user gesture: this tap is one
-        if (v !== 'off') void requestGyroPermission();
+        // iOS asks for motion access on a user gesture: this tap is one. No access → back to 关闭, and say so
+        if (v === 'off') return;
+        void requestGyroPermission().then((ok) => {
+          if (ok) return;
+          upd({ gyro: 'off' });
+          renderBody();
+          body.querySelector('.gyro-no')?.classList.remove('sg-hidden');
+        });
       }, { name: tx('陀螺仪瞄准', 'Gyro aiming') }),
       tx('转动手机微调准星（开镜时按倍镜换算）。', 'Turn the phone to fine-tune the aim (scaled with the zoom while aimed).')),
+      h('p', { class: 'gyro-no sg-hidden', role: 'status' }, tx('没有拿到陀螺仪权限，已关掉。在 Safari 里直接打开游戏，弹窗点「允许」。', 'No access to the gyro, so it is off. Open the game itself in Safari and tap Allow.')),
       field(tx('陀螺仪灵敏度', 'Gyro sensitivity'), slider(st.gyroGain, 0.5, 4, 0.1, (v) => upd({ gyroGain: v }), mul, tx('陀螺仪灵敏度', 'Gyro sensitivity'))),
     ];
   };
