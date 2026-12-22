@@ -5,51 +5,14 @@ on:
 permissions:
   contents: read
 jobs:
-  e2e:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: preview, run: npx playwright test tmp-preview }
-          - { name: render, run: npx playwright test tests/e2e/render.spec.ts }
-          - { name: game, run: npx playwright test game-offline }
-    name: ${{ matrix.name }}
-    defaults:
-      run:
-        working-directory: warlords
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ matrix.ref || github.sha }}
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
-      - run: npx playwright install --with-deps chromium
-      - run: npm run build:headless
-      - run: ${{ matrix.run }}
-        env:
-          VITE_OFFICIAL_RELAY: ''
-          VITE_OFFICIAL_WEB: ''
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: vis-${{ matrix.name }}
-          if-no-files-found: ignore
-          path: warlords/test-results/
-  mac:
+  ab:
     runs-on: macos-15
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        tree: [new, main]
-    name: mac-${{ matrix.tree }}
+        copy: [1, 2]
+    name: mac-ab-${{ matrix.copy }}
     defaults:
       run:
         working-directory: warlords
@@ -57,35 +20,24 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - if: matrix.tree == 'main'
-        run: |
-          rm -r src public
-          git checkout origin/main -- src public
       - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - run: npx vite build
+      - name: build both
         env:
           VITE_OFFICIAL_RELAY: ''
           VITE_OFFICIAL_WEB: ''
+        run: |
+          npx vite build --outDir ab-new/dist
+          rm -r src public
+          git checkout origin/main -- src public
+          npx vite build --outDir ab-main/dist
       - run: npx playwright install --with-deps webkit chromium
-      - run: npx playwright test -c playwright.tmpperf.config.ts
-        env:
-          SGWL_E2E_CACHE: .
-          TREE: ${{ matrix.tree }}
-      - if: always() && matrix.tree == 'new'
-        run: npx playwright test -c playwright.mac.config.ts
-        env:
-          SGWL_E2E_CACHE: .
-          SGWL_MAC_MODES: headless
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mac-${{ matrix.tree }}
-          if-no-files-found: ignore
-          path: |
-            warlords/test-results-perf/
-            warlords/test-results-mac/
+      - name: same machine, alternating
+        run: |
+          for t in main new new main; do
+            SGWL_E2E_CACHE=ab-$t TREE=$t npx playwright test -c playwright.tmpperf.config.ts
+          done
