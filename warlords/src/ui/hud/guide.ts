@@ -8,6 +8,7 @@ import { touchLabel, type TouchKey } from '../short';
 import { keyCap } from '../widgets';
 import { isMac } from '../perfcheck';
 import { getLang } from '../i18n';
+import { onTap } from '../dom';
 
 export const GUIDE_KEY = 'sgwl.guide.v1';
 /** matches the card is shown in */
@@ -113,17 +114,17 @@ export function createGuideCard(touch: boolean, onClose: () => void): HTMLElemen
     return l.touch ? [h('span', { class: 'tb-cap' }, touchLabel(l.touch, en ? 'en' : 'zh'))] : [];
   };
   const dismiss = h('button', { class: 'sg-btn small gold', type: 'button' }, t('guide.dismiss'));
-  dismiss.addEventListener('click', (ev) => {
+  onTap(dismiss, (ev) => {
     ev.stopPropagation();
     close(false);
   });
   const never = h('button', { class: 'sg-btn small ghost', type: 'button' }, t('guide.never'));
-  never.addEventListener('click', (ev) => {
+  onTap(never, (ev) => {
     ev.stopPropagation();
     close(true);
   });
   const x = h('button', { class: 'gd-x', type: 'button', aria: { label: t('common.close') } }, '✕');
-  x.addEventListener('click', (ev) => {
+  onTap(x, (ev) => {
     ev.stopPropagation();
     close(false);
   });

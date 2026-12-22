@@ -181,6 +181,8 @@ export class GameRenderer {
   private unsubSettings: () => void;
   // local control (from InputController)
   private look = { yaw: 0, pitch: 0, ads: false, fire: false, fresh: false, fp: false };
+  /** free look (touch): the camera is turned this far away from the aim (radians) */
+  private readonly freeLook = { yaw: 0, pitch: 0 };
   private spectateId: EntityId | null = null;
   /** spectate from the watched hero's eye (V) instead of over his shoulder */
   private spectateFp = false;
@@ -863,6 +865,12 @@ export class GameRenderer {
     this.look.fp = firstPerson;
   }
 
+  /** Free look (touch eye button): turn the camera away from the aim; the crosshair ray, pick() and the hero stay. */
+  setFreeLook(yaw: number, pitch: number): void {
+    this.freeLook.yaw = yaw;
+    this.freeLook.pitch = pitch;
+  }
+
   /** The camera is the local hero's eye this frame (first-person view). */
   get firstPerson(): boolean {
     return this.fp.active;
@@ -1349,8 +1357,8 @@ export class GameRenderer {
       rig.setPose(this.freeCam.pos, this.freeCam.yaw, this.freeCam.pitch);
       rig.setZoom(1, dt);
     } else if (localEnt && !dead) {
-      const yaw = this.look.fresh ? this.look.yaw : localEnt.yaw;
-      let pitch = this.look.fresh ? this.look.pitch : localEnt.pitch;
+      const yaw = (this.look.fresh ? this.look.yaw : localEnt.yaw) + this.freeLook.yaw;
+      let pitch = (this.look.fresh ? this.look.pitch : localEnt.pitch) + this.freeLook.pitch;
       // the aim's eased zoom (each class's ADS time, the scope's steps); without one: the data zoom, smoothed
       const aim = this.aim;
       const zoom = aim ? aim.zoom : this.adsZoom;

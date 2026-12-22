@@ -10,11 +10,13 @@ import { settings } from '../../game/settings';
 import type { ViewSource } from '../../render/view';
 import type { GameHandle, PerfInfo, UiKey } from '../app';
 import type { UiCtx } from '../ctx';
-import { Bag, h, isTextInput, setClass, setText } from '../dom';
+import { Bag, h, isTextInput, onTap, setClass, setText } from '../dom';
 import { getLang, heroName, roleName, t, tx } from '../i18n';
 import { CLAIM_TEXT, quickChatText, roleColor } from '../theme';
 import { touchLabel, type TouchKey } from '../short';
 import { mountTouchControls, shouldUseTouch, type TouchControls } from '../touch';
+import { fillScreenOnTouch } from '../mobileScreen';
+import { nearbyLoot } from './nearbyLoot';
 import { button, keyCap } from '../widgets';
 import { controlsFor, touchControlCells } from '../screens/help';
 import { AbilityBar, SquadPanel, TopBar, VitalsPanel, WeaponPanel } from './panels';
@@ -33,7 +35,7 @@ import { KillCauses } from './killcause';
 import { LinkStatus, silentSecs } from './connstatus';
 import { prewarmWeapons } from '../artIcons';
 import type { HudFrame } from './types';
-import { trackViewport } from './viewport';
+import { trackViewport, viewport } from './viewport';
 import { gpuWarnDismissed, gpuWarning, isMac, perfLines } from '../perfcheck';
 import type { AbilityDef } from '../../data/types';
 import type { SkillAimInfo } from '../../game/input';
@@ -149,6 +151,7 @@ export class Hud {
   private guideFitAt = 0;
   private guideRefits = 0;
   private touch: TouchControls | null = null;
+  private leaveFullScreen: (() => void) | null = null;
   /** portrait phone: the rotate-to-landscape cover is up */
   private rotating = false;
   /** last value sent to session.setPaused (single player only) */
@@ -280,7 +283,7 @@ export class Hud {
     this.minimapCanvas.height = 256;
     this.regionEl = h('div', { class: 'mm-region' });
     this.minimapWrap = h('div', { class: 'hud-minimap' }, h('div', { class: 'mm-ring' }, this.minimapCanvas, h('span', { class: 'mm-n' }, tx('北', 'N'))), this.regionEl);
-    this.bag.listen(this.minimapWrap, 'click', () => this.toggleOverlay('map'));
+    onTap(this.minimapWrap.querySelector<HTMLElement>('.mm-ring')!, () => this.toggleOverlay('map'));
     this.perfRows = h('div', { class: 'rows' });
     // 性能体检 from the panel (clickable while the pointer is free: pause menu, touch)
     const perfOpen = ctx.openPerfCheck ? button(tx('性能体检', 'Performance check'), () => this.ctx.openPerfCheck?.(), { cls: 'small dark pc-open' }) : null;
@@ -402,7 +405,8 @@ export class Hud {
       this.rotating = mq.matches;
       const onRotate = (): void => {
         this.rotating = mq.matches;
-        this.syncPause();
+        // (online nothing pauses: the controls let go, or a locked run goes on behind the cover)
+        this.syncInput();
       };
       mq.addEventListener?.('change', onRotate);
       this.bag.add(() => mq.removeEventListener?.('change', onRotate));
@@ -488,6 +492,8 @@ export class Hud {
     this.bigmap.dispose();
     this.touch?.dispose();
     this.touch = null;
+    this.leaveFullScreen?.();
+    this.leaveFullScreen = null;
     this.hideCardInfo();
     this.closeGuide();
     try {
@@ -580,7 +586,10 @@ export class Hud {
     this.chat.update(now);
     this.touch?.update(f.me);
     // downed: the touch interact button calls for help (F)
-    this.touch?.setInteract?.(f.me?.downed && !f.me.dead ? 'selfRevive' : prompt?.kind ?? null);
+    if (this.touch) {
+      this.touch.setInteract?.(f.me?.downed && !f.me.dead ? 'selfRevive' : prompt?.kind ?? null);
+      this.touch.setLoot?.(nearbyLoot(f.me, f.myEnt, f.ents, viewport().w <= 760 ? 2 : viewport().h <= 500 ? 3 : 4));
+    }
     // touch: the guide is fitted once the HUD is on screen (it is built during loading), and again
     // when what it shares the screen with changes — the size, the Lord's G button appearing
     if (this.guide && this.isTouch() && this.guide.clientHeight > 0) {
@@ -1447,7 +1456,7 @@ export class Hud {
   /** Enable gameplay input only when nothing modal is open. */
   private syncInput(): void {
     this.syncPause();
-    const on = this.active && !this.gameOver && !this.settingsOpen && (this.overlay === 'none' || this.overlay === 'map');
+    const on = this.active && !this.gameOver && !this.settingsOpen && !this.rotating && (this.overlay === 'none' || this.overlay === 'map');
     if (on === this.inputEnabled) return;
     this.inputEnabled = on;
     try {
@@ -1484,6 +1493,12 @@ export class Hud {
       }
     }
     setClass(this.el, 'touch', wantTouch);
+    this.skillAim.touch = wantTouch;
+    if (wantTouch && !this.leaveFullScreen) this.leaveFullScreen = fillScreenOnTouch(this.el);
+    else if (!wantTouch && this.leaveFullScreen) {
+      this.leaveFullScreen();
+      this.leaveFullScreen = null;
+    }
     // settings change often during a match (sensitivity sliders…): rebuild only when needed
     const tk = `${wantTouch}|${getLang()}`;
     if (tk !== this.touchBarKey) {
@@ -1503,7 +1518,7 @@ export class Hud {
     const b = (key: TouchKey, title: string, fn: () => void): HTMLElement => {
       const label = touchLabel(key, lang);
       const el = h('button', { class: `tb${label.length > 1 && lang === 'en' ? ' word' : ''}`, type: 'button', title, aria: { label: title }, data: { key } }, label);
-      el.addEventListener('click', (ev) => {
+      onTap(el, (ev) => {
         ev.stopPropagation();
         fn();
       });

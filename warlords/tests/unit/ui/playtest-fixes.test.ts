@@ -306,7 +306,7 @@ describe('English labels (tasks 14 / 16)', () => {
   });
 
   it('touch buttons and squad orders follow the language', () => {
-    expect(touchLabel('fire', 'zh')).toBe('射');
+    expect(touchLabel('fire', 'zh')).toBe('开火');
     expect(touchLabel('fire', 'en')).toBe('Fire');
     expect(touchLabel('map', 'en')).toBe('Map');
     overrideLang('en');
