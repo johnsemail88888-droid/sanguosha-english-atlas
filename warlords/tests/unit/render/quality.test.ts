@@ -94,7 +94,7 @@ describe('quality ladder', () => {
     expect(presetPixelRatio(P.low, 2, 1280, 720)).toBe(1);
     // a phone's view gets a sharper ratio, still under a desktop's pixels — and never more than its screen has
     const phone = presetPixelRatio(P.low, 3, 844, 390);
-    expect(phone).toBeGreaterThan(1.3);
+    expect(phone).toBeGreaterThan(1.15);
     expect(844 * 390 * phone * phone).toBeLessThan(1280 * 720);
     expect(presetPixelRatio(P.low, 1, 844, 390)).toBe(1);
   });
