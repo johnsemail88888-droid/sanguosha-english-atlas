@@ -39,7 +39,7 @@ def lower(paper):
 <div class="gun pl k" style="left:376px;top:334px;width:66px;height:48px"><img class="g" style="left:4px;top:2px;width:40px;height:30px;mix-blend-mode:screen;filter:brightness(1.7)" src="{GUN('pistol')}"><span class="m num" style="font-size:16px;line-height:20px">12</span></div>
 {items}<div class="hp"><i></i><s style="left:25%"></s><s style="left:50%"></s><s style="left:75%"></s></div><div class="hpn sh num">328</div>'''
 # the table: every player's face, and what they have publicly claimed to be
-SEATS=[(317,'liubei','主','lord',0),(347,'zhangfei','','',0),(377,'sunshangxiang','忠','loyal',0),(407,'huangzhong','','',0),(549,'zhouyu','','',0),(579,'xiahouyuan','反','rebel',0),(609,'guojia','','',0),(639,'zhangliao','','',1)]
+SEATS=[(317,'liubei','主','lord',0),(347,'zhangfei','','',0),(377,'sunshangxiang','忠','loyal',0),(407,'huangzhong','','',0),(549,'zhouyu','','',0),(579,'xiahouyuan','反','rebel',0),(609,'zhugeliang','','',0),(639,'zhangliao','','',1)]
 def roster(): return ''.join(f'<div class="c seat {"dead" if d else ""}" style="left:{x}px;top:27px;width:27px;height:27px"><span><img src="{PORT(h)}"></span>{f"<em class={r}>{c}</em>" if c else ""}</div>' for x,h,c,r,d in SEATS)
 SEAT='''.seat span{position:absolute;inset:0;border-radius:50%;overflow:hidden}.seat img{position:absolute;width:66px;left:-19px;top:-3px}
 .seat em{position:absolute;left:5px;top:20px;width:17px;height:17px;border-radius:3px;font:600 12px/17px "Noto Sans SC";text-align:center;color:#17130f;background:#e0c060}.seat em.rebel{background:#e4604f}.seat em.lord{background:#e8b64a}
@@ -70,7 +70,7 @@ page('A-hud',A,hudA)
 SKL=[('zhaoyun_longdan','龙胆','被动','能连闪 3 次，每次闪避后 2.5 秒内伤害加 40%'),('zhaoyun_qijin','七进七出','冷却 14 秒','无敌冲刺 7 米，穿过的敌人受 40 伤害，可存 3 次'),('zhaoyun_jiuzhu','长坂救主','冷却 24 秒','冲到 20 米内的武将身边，两人各得 120 护盾')]
 CAND=[('zhaoyun','赵云'),('zhouyu','周瑜'),('zhangliao','张辽'),('huangzhong','黄忠'),('diaochan','貂蝉')]
 FACE='''.cd{position:relative;width:52px}.cd span{display:block;width:52px;height:66px;overflow:hidden;position:relative}.cd img{position:absolute;width:118px;left:-33px;top:-6px}.cd p{font:500 13px/20px "Noto Sans SC";text-align:center}.cd.x img{filter:grayscale(1) brightness(.62)}'''
-def cands(): return ''.join(f'<div class="cd {"on" if i==0 else "x" if i==2 else ""}"><span><img src="{PORT(h)}"></span><p>{"已选" if i==2 else n}</p></div>' for i,(h,n) in enumerate(CAND))
+def cands(CAND=CAND): return ''.join(f'<div class="cd {"on" if i==0 else "x" if i==2 else ""}"><span><img src="{PORT(h)}"></span><p>{"已选" if i==2 else n}</p></div>' for i,(h,n) in enumerate(CAND))
 selA=f'''<style>{FACE}
 .row{{display:grid;grid-template-columns:40px 1fr;gap:12px;margin-bottom:11px}}.row .im{{width:40px;height:40px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1.5px var(--gold)}}.row img{{width:112%;margin:-6%}}
 .row h4{{font:600 16px/21px "Noto Serif SC";display:flex;justify-content:space-between}}.row h4 em{{font:500 13px/21px "Noto Sans SC";color:var(--iv2)}}.row p{{font-size:13px;line-height:18px;color:var(--iv2)}}
@@ -114,23 +114,25 @@ hudB=f'''<img class="bg" src="/scene.jpg">
 <div class="fd" style="top:52px">张飞 击倒 张辽</div><div class="fd" style="top:78px">孙尚香 自称 忠臣</div>
 '''+XH+STICK+CTRL+SK+PIPS+lower('on')
 page('B-hud',B,hudB)
-selB=f'''<style>{FACE}
+def bsel(hero,name,field,meta,SKL,gun,CAND,size,top,dx=0): return f'''<style>{FACE}
 .sk2{{display:grid;grid-template-columns:36px 1fr;gap:11px;margin-bottom:11px}}.sk2 .im{{width:36px;height:36px;margin-top:3px;border-radius:50%;overflow:hidden}}.sk2 .im img{{width:112%;margin:-6%}}.sk2 h4{{font:400 23px/25px "Ma Shan Zheng";display:flex;justify-content:space-between;align-items:baseline}}.sk2 em{{font:500 13px/20px "Noto Sans SC";color:#6b6053}}.sk2 p{{font-size:13px;line-height:18px;color:#3d352c}}
 .cd span{{background:var(--ink)}}.cd.on span{{box-shadow:0 0 0 3px var(--pp)}}.cd p{{margin-top:3px;background:rgba(23,19,15,.66)}}.cd.on p{{background:var(--pp);color:var(--ink);margin-left:-3px;margin-right:-3px;}}
 .cd.x::after{{content:"";position:absolute;left:-7px;right:-7px;top:24px;height:15px;rotate:-42deg;background:var(--red);-webkit-mask:url({X}br-strike.png) center/100% 100%}}
 .edge{{position:absolute;top:0;bottom:0;right:0}}</style>
-<div class="a" style="inset:0;background:#7f1a12"></div>
-<div class="a" style="left:128px;top:0;width:520px;height:440px;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 24%)"><img src="{PORT('zhaoyun')}" style="position:absolute;left:0;top:-14px;width:520px"></div>
-<div class="a br" style="left:44px;top:-6px;font-size:212px;line-height:206px;writing-mode:vertical-rl">赵云</div>
+<div class="a" style="inset:0;background:{field}"></div>
+<div class="a" style="left:128px;top:0;width:520px;height:440px;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 24%)"><img src="{PORT(hero)}" style="position:absolute;left:{dx}px;top:-14px;width:520px"></div>
+<div class="a br" style="left:44px;top:{top}px;width:206px;font-size:{size}px;line-height:206px;writing-mode:vertical-rl;white-space:nowrap">{name}</div>
 <div class="edge" style="width:358px;background:#d9ccb3;-webkit-mask:linear-gradient(#000,#000) right/309px 100% no-repeat,url({X}edge-lip.png) left/50px 100% no-repeat"></div>
 <div class="edge paper" style="width:358px;-webkit-mask:linear-gradient(#000,#000) right/309px 100% no-repeat,url({X}edge-top.png) left/50px 100% no-repeat"></div>
 <div class="a" style="left:640px;top:20px;width:254px;color:var(--ink)">
-<div style="display:flex;justify-content:space-between;align-items:baseline;height:32px;margin-bottom:8px"><span style="font-size:13px">蜀，体力 400</span><span class="num" style="font:600 22px/32px 'Noto Sans SC'">18</span></div>'''+''.join(f'<div class="sk2"><div class="im"><img src="{P}icons/abilities/{i}.webp"></div><div><h4>{n}<em>{c}</em></h4><p>{t}</p></div></div>' for i,n,c,t in SKL)+f'''</div>
-<img class="a" src="{X}gun-longdan.png" style="left:640px;top:296px;width:196px;rotate:-4deg">
+<div style="display:flex;justify-content:space-between;align-items:baseline;height:32px;margin-bottom:8px"><span style="font-size:13px">{meta}</span><span class="num" style="font:600 22px/32px 'Noto Sans SC'">18</span></div>'''+''.join(f'<div class="sk2"><div class="im"><img src="{P}icons/abilities/{i}.webp"></div><div><h4>{n}<em>{c}</em></h4><p>{t}</p></div></div>' for i,n,c,t in SKL)+f'''</div>
+<img class="a" src="{X}gun-{gun}.png" style="left:640px;top:296px;width:196px;rotate:-4deg">
 <div class="a" style="right:58px;bottom:21px;width:176px;height:48px;background:var(--red);-webkit-mask:url({X}print-btn.png) center/104% 108%"></div><div class="a br" style="right:58px;bottom:21px;width:176px;height:48px;display:grid;place-items:center;font-size:30px">选定</div>
-<div class="a" style="left:286px;bottom:21px;display:flex;gap:9px">{cands()}</div>'''
-page('B-sel',B,selB)
-OV=[('liubei','刘备','主','主','zhu','zhu',1,0),('zhaoyun','赵云','','忠','','zhong',3,0),('zhangfei','张飞','','忠','','zhong',2,0),('sunshangxiang','孙尚香','忠','反','zhong','fan',2,1),('huangzhong','黄忠','','反','','fan',1,0),('zhouyu','周瑜','忠','内','zhong','nei',1,1),('guojia','郭嘉','','反','','fan',0,0),('zhangliao','张辽','反','反','fan','fan',0,0)]
+<div class="a" style="left:286px;bottom:21px;display:flex;gap:9px">{cands(CAND)}</div>'''
+SSX=[('sunshangxiang_xiaoji','枭姬','被动','掉甲、掉马或残血时，加速 3 秒，弹药全满，得 1 张锦囊'),('sunshangxiang_jieyin','结姻','冷却 16 秒','你和准星处的男武将各回 100 体力'),('sunshangxiang_gongyao','弓腰姬','冷却 14 秒','扇形射出 5 支爆炸箭，每支 30 伤害')]
+page('B-sel',B,bsel('zhaoyun','赵云','#7f1a12','蜀，体力 400',SKL,'longdan',CAND,212,-6))
+page('B-sel2',B,bsel('sunshangxiang','孙尚香','#1f4a3a','吴，体力 300',SSX,'xiaoji',[('sunshangxiang','孙尚香'),('xuchu','许褚'),('liubei','刘备'),('lubu','吕布'),('zhenji','甄姬')],142,4))
+OV=[('liubei','刘备','主','主','zhu','zhu',1,0),('zhaoyun','赵云','','忠','','zhong',3,0),('zhangfei','张飞','','忠','','zhong',2,0),('sunshangxiang','孙尚香','忠','反','zhong','fan',2,1),('huangzhong','黄忠','','反','','fan',1,0),('zhouyu','周瑜','忠','内','zhong','nei',1,1),('zhugeliang','诸葛亮','','反','','fan',0,0),('zhangliao','张辽','反','反','fan','fan',0,0)]
 def slip(h,n,claim,true,cc,tc,k,lie):
     c=f'<div class="seal {cc}" style="width:28px;height:28px;font-size:21px">{claim}</div>' if claim else '<div style="font-size:13px;line-height:28px;color:#8b7f70">没说</div>'
     return f'<div class="sl {"me" if h=="zhaoyun" else ""}"><span class="f"><img src="{PORT(h)}"></span><h5 class="br">{n}</h5><div class="cl {"lie" if lie else ""}">{c}</div><div class="seal {tc}" style="width:38px;height:38px;font-size:30px;margin:7px auto 0">{true}</div><p class="num">{k}</p></div>'
