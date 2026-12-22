@@ -151,8 +151,8 @@ const LORD_FRIEND_R = 45;
  * truthfully: there was nothing left to guess.
  */
 const REBEL_BLUFF = 0.25;
-const REBEL_EARLY = 0.1;
-const REBEL_SHOUT = 0.3;
+const REBEL_EARLY = 0.16;
+const REBEL_SHOUT = 0.35;
 /** a 跟我来 heard this long ago (s) still counts as the push call */
 const CALL_MEMORY = STAGE_TIME + 5;
 
