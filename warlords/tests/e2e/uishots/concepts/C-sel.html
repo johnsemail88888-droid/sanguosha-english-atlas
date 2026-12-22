@@ -4,7 +4,7 @@
 :root{--silk:#f2ebd9;--az:#17485c;--az2:#2b7082;--mal:#3f8d74;--gold:#c79a48;--ink:#17323c}
 body{color:var(--ink)}
 .sh{text-shadow:0 1px 2px rgba(8,30,38,.8),0 0 4px rgba(8,30,38,.5);color:var(--silk)}
-.b{color:var(--az);background:rgba(242,235,217,.80)}
+.b{color:var(--az);background:rgba(242,235,217,.72)}
 .fire{background:var(--az);color:var(--silk);box-shadow:0 0 0 3px var(--silk),0 0 0 4px var(--gold)}.firel{background:rgba(23,72,92,.78);color:var(--silk)}
 .sk{overflow:hidden;background:var(--az);box-shadow:0 0 0 2.5px var(--silk)}.sk img{width:112%;height:112%;filter:grayscale(1) contrast(1.2) brightness(1.3) sepia(1) hue-rotate(135deg) saturate(1.3)}
 .sk.cool{background:var(--az)}.sk.cool img{opacity:.22}.sk b{position:absolute;font:600 22px "Noto Sans SC";color:var(--silk)}
@@ -13,7 +13,7 @@ body{color:var(--ink)}
 .silk{background:var(--silk) url(/concepts/art/silk.jpg) center/600px}
 </style><body>
 <style>.row{margin-bottom:12px}.row h4{font:400 20px/24px "ZCOOL XiaoWei"}.row p{font-size:13px;line-height:19px;color:#3c5257}
-.leaf{width:60px;height:84px;padding:3px;border-radius:2px}.leaf img{width:100%;height:100%;object-fit:cover;object-position:50% 12%}.leaf.on{translate:0 -8px;box-shadow:0 0 0 2px var(--az)}</style>
+.leaf{width:52px;height:74px;padding:3px;border-radius:2px}.leaf img{width:100%;height:100%;object-fit:cover;object-position:50% 12%}.leaf.on{translate:0 -8px;box-shadow:0 0 0 2px var(--az)}</style>
 <img class="bg" src="/concepts/art/shan.jpg" style="object-position:50% 60%">
 <div class="a" style="left:0;right:0;top:0;height:14px;background:var(--az)"></div><div class="a" style="left:0;right:0;top:14px;height:1px;background:var(--gold)"></div>
 <div class="a" style="left:0;right:0;bottom:0;height:14px;background:var(--az)"></div><div class="a" style="left:0;right:0;bottom:14px;height:1px;background:var(--gold)"></div>
@@ -23,6 +23,6 @@ body{color:var(--ink)}
 <div class="a" style="left:62px;top:28px;width:92px;font-size:13px;line-height:20px">选一名武将<div class="num" style="font:600 30px/40px 'Noto Sans SC'">0:18</div></div>
 <div class="a silk" style="left:628px;top:34px;width:266px;height:260px;padding:18px 18px 0;border-radius:4px"><div class="row"><h4>龙胆</h4><p>能连闪 3 次，每次闪完 2.5 秒内伤害加 40%</p></div><div class="row"><h4>七进七出</h4><p>无敌冲刺 7 米，穿过的敌人受 40 伤害，存 3 次</p></div><div class="row"><h4>长坂救主</h4><p>冲到 20 米内的武将身边，两人各得 120 护盾</p></div></div>
 <div class="a" style="left:628px;top:318px"></div>
-<div class="a" style="left:62px;top:318px;display:flex;gap:6px"><div class="leaf silk on"><img src="/public/assets/portraits/zhaoyun.webp"></div><div class="leaf silk "><img src="/public/assets/portraits/zhouyu.webp"></div><div class="leaf silk "><img src="/public/assets/portraits/huangzhong.webp"></div></div>
+<div class="a" style="left:62px;top:330px;display:flex;gap:5px"><div class="leaf silk on"><img src="/public/assets/portraits/zhaoyun.webp"></div><div class="leaf silk "><img src="/public/assets/portraits/zhouyu.webp"></div><div class="leaf silk "><img src="/public/assets/portraits/zhangliao.webp"></div><div class="leaf silk "><img src="/public/assets/portraits/huangzhong.webp"></div></div>
 <div class="a xw" style="right:62px;top:330px;width:266px;height:56px;border-radius:4px;background:var(--az);color:var(--silk);display:grid;place-items:center;font-size:26px">选定赵云</div>
 <script>document.querySelectorAll("[data-i]").forEach(e=>{e.insertAdjacentHTML("afterbegin",ic(e.dataset.i,+e.dataset.s||24))})</script></body></html>
