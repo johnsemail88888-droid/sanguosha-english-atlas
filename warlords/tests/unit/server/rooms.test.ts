@@ -14,6 +14,8 @@ import { PROTOCOL_VERSION } from '../../../src/core/types';
 // @ts-expect-error plain .mjs without type declarations
 import { clientIp, startServer } from '../../../server/server.mjs';
 // @ts-expect-error plain .mjs without type declarations
+import { ROOM_SLACK } from '../../../server/relay.mjs';
+// @ts-expect-error plain .mjs without type declarations
 import { cleanRoomName, createHeadlessRooms } from '../../../server/rooms.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -247,7 +249,7 @@ describe('POST /api/rooms (stub worker)', () => {
     const guests: Guest[] = [];
     // (the seats themselves are the room's to enforce: the relay only keeps room for guests
     // rejoining on a new socket while their old one is not gone yet)
-    for (let i = 0; i < 8 + 4; i++) guests.push(await guest(srv, code));
+    for (let i = 0; i < 8 + ROOM_SLACK; i++) guests.push(await guest(srv, code));
     expect(guests.every((g) => g.ctrl[0]?.op === 'joined')).toBe(true);
     const extra = await guest(srv, code);
     expect(extra.ctrl[0]).toMatchObject({ op: 'error', code: 'roomFull' });

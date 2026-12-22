@@ -66,9 +66,11 @@ function afterimages(ctx: AbilityVfxContext, from: THREE.Vector3, to: THREE.Vect
   const fx = ctx.fx;
   fx.beams.beam(from, to, color, width, 0.4, 0.7);
   fx.beams.beam(from.clone().setY(from.y + 0.35), to.clone().setY(to.y + 0.35), C(2, 2, 2), width * 0.35, 0.25, 0.8);
+  const d = to.clone().sub(from).normalize();
   for (let i = 0; i < n; i++) {
     const p = from.clone().lerp(to, (i + 0.5) / n);
-    fx.burst(p, { count: 1, tex: PT.glow, color, speed: [0, 0], life: [0.25 + i * 0.05, 0.3 + i * 0.05], size: [1.1, 1.6], alpha: 0.55 });
+    // speed strokes along the path: colour over a shadow of ink
+    fx.burst(p, { count: 1, tex: PT.stroke, color, dir: d, spread: 0.06, speed: [5, 7], life: [0.25 + i * 0.05, 0.3 + i * 0.05], size: [0.5, 0.7], stretch: 0.16, alpha: 0.9, radius: 0.4, drag: 2 });
     fx.burst(p, { count: 4, tex: PT.spark, color: C(2, 2.1, 2.4), speed: [1, 3], life: [0.2, 0.4], size: [0.05, 0.02], stretch: 0.03 });
   }
 }
@@ -148,8 +150,9 @@ const qinglong: AbilityVfxFn = (ctx) => {
   const yaw = yawOf(d);
   ctx.fx.slash(end.clone().setY(end.y - 0.3), yaw, range, arc, JADE);
   ctx.fx.slash(end.clone().setY(end.y + 0.15), yaw, range * 0.85, arc * 0.9, C(2.2, 2.4, 2));
-  ctx.fx.burst(end, { count: 22, tex: PT.glow, color: JADE, dir: d, spread: 0.9, speed: [3, 9], life: [0.3, 0.6], size: [0.15, 0.04], drag: 3 });
-  ctx.fx.burst(end, { count: 8, tex: PT.petal, color: C(0.6, 2, 1), dir: d, spread: 1, speed: [2, 5], life: [0.5, 0.9], size: [0.14, 0.08], spin: 6, gravity: 1 });
+  ctx.fx.burst(end, { count: 14, tex: PT.glow, color: JADE, dir: d, spread: 0.9, speed: [3, 9], life: [0.3, 0.6], size: [0.15, 0.04], drag: 3 });
+  ctx.fx.strokes(end, { count: 5, color: FX_COLORS.sumi, size: 0.55, speed: [7, 13], dir: d, spread: 0.7 });
+  ctx.fx.burst(end, { count: 8, tex: PT.leaf, color: C(0.3, 1.2, 0.5), dir: d, spread: 1, speed: [2, 5], life: [0.5, 0.9], size: [0.14, 0.08], spin: 6, gravity: 1 });
   ctx.fx.shakeAt(end, 0.25, 8);
 };
 

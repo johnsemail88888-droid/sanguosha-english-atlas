@@ -689,7 +689,7 @@ test('pause: single player really pauses (menu, settings), releases the pointer;
   await page.keyboard.press('Escape');
   await expect(page.locator('.pm-cards .pc-list.held .pc-card').first()).toBeVisible();
   await page.locator('.pc-all-toggle').click();
-  await expect(page.locator('.pm-cards .pc-list.all .pc-card')).toHaveCount(20);
+  await expect(page.locator('.pm-cards .pc-list.all .pc-card')).toHaveCount(21);
   await expect(page.locator('.pm-cards .pc-list.all .pc-card[data-item="shandian"] .desc')).toContainText('雷');
   expect(errors).toEqual([]);
   await ctx.close();
@@ -1205,27 +1205,29 @@ test('PLATFORM-5/6/9/10 phones: touch labels, emblem captions, card captions, th
     await page.evaluate(() => {
       (window as unknown as MockInternals).__ui.deps.lastSession.view.me.items = ['tao', 'jiu', 'sha', 'shan'].map((id) => ({ id, count: 1 }));
     });
-    // PLATFORM-5: 装弹 / 切枪, and the interact button never reads a Latin F
+    // PLATFORM-5: 装弹 on its button, both weapons with their rounds below; the interact button never reads a Latin F
     await expect(page.locator('.sg-touch .reload .l')).toHaveText(lang === 'en' ? 'Reload' : '装弹');
-    await expect(page.locator('.sg-touch .swap .l')).toHaveText(lang === 'en' ? 'Swap' : '切枪');
+    await expect(page.locator('.sg-touch .tw:not(.empty)')).toHaveCount(2);
+    await expect(page.locator('.sg-touch .tw.on .a b')).toHaveText(/^\d+$/);
     expect(await page.locator('.sg-touch .interact .l').textContent(), at).not.toBe('F');
     // PLATFORM-10: the whole guide shows (touches pass through it: it cannot scroll) and covers no control
     const guide = page.locator('.hud-guide');
     await expect(guide).toBeVisible();
     await expect.poll(() => guide.evaluate((el) => el.scrollHeight - el.clientHeight), { message: `${at} guide clipped` }).toBeLessThanOrEqual(1);
     const g = await guide.boundingBox();
-    const controls = await page.locator('.sg-touch .tbtn:not(.sg-hidden), .sg-touch .stick-base, .hud-touchbar .tb, .hud-weapon .w-main, .hud-minimap, .hud-vitals, .hud-topcenter').evaluateAll((els) =>
-      els.map((e) => {
+    const controls = await page.locator('.sg-touch .tbtn:not(.sg-hidden):not(.idle), .sg-touch .stick-base, .hud-touchbar .tb, .hud-minimap, .hud-vitals, .hud-topcenter').evaluateAll((els) =>
+      els.filter((e) => getComputedStyle(e).visibility !== 'hidden').map((e) => {
         const r = e.getBoundingClientRect();
         return { cls: e.className, x: r.x, y: r.y, width: r.width, height: r.height };
       }),
     );
     for (const c of controls) expect(overlaps(g, c), `${at}: guide over ${c.cls}`).toBe(false);
-    // never into the stick zone (the left 42 % — 36 % as the last resort); right of the crosshair when there is room
-    expect(g!.x, at).toBeGreaterThanOrEqual(w * 0.36 - 1);
-    if (w >= 844) expect(g!.x, at).toBeGreaterThan(w / 2);
-    // the weapon panel keeps clear of the zone banner
-    expect(overlaps(await page.locator('.hud-weapon .w-main').boundingBox(), await page.locator('.hud-zone').boundingBox()), `${at} weapon / zone`).toBe(false);
+    // a wide phone: a strip above the crosshair (touches pass through it to the stick's zone); else never into
+    // the stick zone (the left 42 % — 36 % as the last resort)
+    if (w === 844) expect(g!.y + g!.height, at).toBeLessThanOrEqual(hgt / 2);
+    else expect(g!.x, at).toBeGreaterThanOrEqual(w * 0.36 - 1);
+    // the weapons are bottom centre on touch: no second panel top right
+    await expect(page.locator('.hud-weapon')).toBeHidden();
     // PLATFORM-6: painted emblems keep the skill's name and a ≥ 10 px key letter; card captions ≥ 10 px, 桃 / 酒 / 杀 / 闪 too
     await expect(page.locator('.sg-touch .ab-q.art-on')).toHaveCount(1, { timeout: 15_000 });
     await expect(page.locator('.sg-touch .item.art-on')).toHaveCount(4, { timeout: 15_000 });
@@ -1248,7 +1250,7 @@ test('PLATFORM-5/6/9/10 phones: touch labels, emblem captions, card captions, th
     await expect.poll(problems, { message: at }).toEqual([]);
     const labels = await readLabels();
     expect(labels).toHaveLength(6);
-    if (lang === 'zh') expect(labels.slice(2).map((l) => l.text)).toEqual(['桃', '酒', '杀', '闪']);
+    if (lang === 'zh') expect(labels.filter((l) => /\bitem\b/.test(l.cls)).map((l) => l.text)).toEqual(['桃', '酒', '杀', '闪']);
     await guide.locator('.gd-x').click();
     await expect(guide).toHaveCount(0);
     expect(errors, at).toEqual([]);
@@ -1486,7 +1488,7 @@ test('round 3 newplayer: guide behind the rotate cover, skill glyphs while art l
         return { x: r.x, y: r.y, width: r.width, height: r.height };
       }),
     );
-    const others = await page.locator('.sg-touch .stick-base, .sg-touch .tbtn:not(.sg-hidden), .hud-vitals, .hud-touchbar .tb, .hud-chat .line').evaluateAll((els) =>
+    const others = await page.locator('.sg-touch .stick-base, .sg-touch .tbtn:not(.sg-hidden):not(.idle), .hud-vitals, .hud-touchbar .tb, .hud-chat .line').evaluateAll((els) =>
       els.map((e) => {
         const r = e.getBoundingClientRect();
         return { cls: e.className, x: r.x, y: r.y, width: r.width, height: r.height };

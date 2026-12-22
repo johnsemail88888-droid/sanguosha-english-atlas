@@ -21,6 +21,8 @@ import { volumeCurve } from './spatial';
 
 const LIMIT_THRESHOLD = -6;
 const LIMIT_RATIO = 12;
+/** level of the cheap outdoor tail (the convolver's is 0.9) */
+const SLAP_RETURN = 1.8;
 
 /** Inverse of the WebAudio compressor's automatic makeup gain (spec formula, hard-knee approx). */
 export function makeupCompensation(thresholdDb: number, ratio: number): number {
@@ -56,6 +58,8 @@ export class MixGraph {
   private readonly worldRet: GainNode;
   private readonly musicRet: GainNode;
   private worldVerb: ConvolverNode | null = null;
+  /** 流畅 (phones start there): one slap off the far bank and its shadow instead of a convolver */
+  private slap: DelayNode | null = null;
   private musicVerb: ConvolverNode | null = null;
   private muffle = 0;
   private duckDb = 0;
@@ -143,9 +147,15 @@ export class MixGraph {
     this.kit.lite = lite;
     const t = this.ctx.currentTime;
     if (lite) {
-      this.worldRet.gain.setTargetAtTime(0, t, 0.05);
+      if (q === 'low') this.buildSlap();
+      this.worldRet.gain.setTargetAtTime(q === 'low' ? SLAP_RETURN : 0, t, 0.05);
       this.musicRet.gain.setTargetAtTime(0, t, 0.05);
       return;
+    }
+    if (this.slap) {
+      // (up from 流畅: the convolver takes over)
+      this.worldSend.disconnect();
+      this.slap = null;
     }
     if (!this.worldVerb) {
       this.worldVerb = this.ctx.createConvolver();
@@ -165,8 +175,34 @@ export class MixGraph {
     this.musicRet.gain.setTargetAtTime(0.8, t, 0.05);
   }
 
+  /** Two delays, one filter: a few multiplications a sample (a convolver is thousands). */
+  private buildSlap(): void {
+    if (this.slap) return;
+    if (this.worldVerb) {
+      // (down from 均衡: the convolver goes, that is what costs)
+      this.worldSend.disconnect();
+      this.worldVerb.disconnect();
+      this.worldVerb = null;
+    }
+    const c = this.ctx;
+    const d1 = c.createDelay(0.5);
+    d1.delayTime.value = 0.115;
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1500;
+    lp.Q.value = 0.4;
+    const d2 = c.createDelay(0.5);
+    d2.delayTime.value = 0.19;
+    const g2 = c.createGain();
+    g2.gain.value = 0.5;
+    this.worldSend.connect(d1).connect(lp).connect(this.worldRet);
+    lp.connect(d2).connect(g2).connect(this.worldRet);
+    this.slap = d1;
+  }
+
+  /** Do voices send to the outdoor tail at all? (the convolver, or on 流畅 the slap) */
   get reverbEnabled(): boolean {
-    return this.quality !== 'low' && this.quality !== 'potato';
+    return this.quality !== 'potato';
   }
 
   /** 0 = clear, 1 = fully muffled (downed). */

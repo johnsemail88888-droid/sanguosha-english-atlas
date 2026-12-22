@@ -37,6 +37,9 @@ const navs = new WeakMap<object, NavGrid | null>();
 
 /** The (cached) nav grid of the sim's map, or null when unavailable. */
 export function navOf(sim: SimApi): NavGrid | null {
+  // the world's own, up to date with what sank or opened
+  const own = ext(sim).navGrid?.();
+  if (own) return own;
   const map = sim.map;
   if (navs.has(map)) return navs.get(map) ?? null;
   let nav: NavGrid | null = null;
@@ -69,6 +72,7 @@ export class Navigator {
   private jumpAt = 0;
   /** set when the current goal could not be reached (stuck repeatedly / no path) */
   unreachable = false;
+  private seen: NavGrid | null = null;
   private readonly out: NavOut = { x: 0, z: 0, jump: false, dist: 0, straight: false };
 
   constructor(private readonly rng: Rng) {}
@@ -117,6 +121,12 @@ export class Navigator {
       return o;
     }
     const nav = navOf(sim);
+    // a bridge went, a gate opened: the way there is another one
+    if (nav !== this.seen) {
+      this.seen = nav;
+      this.path = null;
+      this.directAt = -99;
+    }
     // unstick manoeuvre in progress
     if (now < this.unstickUntil) {
       o.x = this.unstickX;

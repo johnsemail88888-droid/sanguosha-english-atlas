@@ -20,6 +20,8 @@ export interface EntityCtx {
   /** static line-of-sight test (colliders + terrain) */
   blocked(a: Vec3, b: Vec3): boolean;
   groundY(x: number, z: number): number;
+  /** how far the deck he stands on hangs off its place (react/thingLayer.ts); maps that react only */
+  deckShift?: (e: Vec3) => number;
   /** troops / NPCs beyond this are hidden (heroes are never distance-culled) */
   characterDistance: number;
   /** the tier's draw distance (m): loot / crates beyond its fog are not drawn */
@@ -38,6 +40,8 @@ export interface EntityCtx {
    * for orbit / free cameras: characters between the camera and it fade out.
    */
   focusPos?: THREE.Vector3 | null;
+  /** the camera is a hero's eye (first person): nobody at arm's length fades */
+  eye?: boolean;
   /** normalised camera forward (screen-coverage fade of your own squad) */
   camDir?: THREE.Vector3 | null;
   /** never near-camera faded: the downed ally the local hero is reviving (kneeling right beside him) */

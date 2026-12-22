@@ -10,6 +10,9 @@
 //    baseline are sent, plus the ids that disappeared; unchanged entities
 //    (loot, crates, idle camps — most of a typical world) cost nothing.
 //    Zone / private view / players are always sent in full.
+//  - Compact snapshots (encodeCompactSnapshot, for clients that said CAP_COMPACT): the same
+//    deltas, but a changed entity costs only the fields that changed (a walking soldier ~8 bytes
+//    instead of ~19), and zone / private view / players only the bytes that changed.
 //  - InputFrame: compact binary with the previous frames' edge actions attached
 //    (and the newest snapshot tick the client holds, for delta baselines).
 //
@@ -45,7 +48,7 @@ import { ByteReader, ByteWriter } from './binary';
 import { BIN_INPUT, BIN_SNAPSHOT, type InputPacket } from './protocol';
 
 // ── enums ────────────────────────────────────────────────────────────────────
-const KINDS: readonly EntityKind[] = ['hero', 'troop', 'npc', 'projectile', 'loot', 'crate', 'airdrop', 'turret', 'hazard'];
+const KINDS: readonly EntityKind[] = ['hero', 'troop', 'npc', 'projectile', 'loot', 'crate', 'airdrop', 'turret', 'hazard', 'thing'];
 const KINGDOMS: readonly Kingdom[] = ['wei', 'shu', 'wu', 'qun', 'god'];
 const ROLE_IDS: readonly RoleId[] = ['lord', 'loyalist', 'rebel', 'traitor', 'double', 'opportunist', 'bounty'];
 const CHANNEL_KINDS: readonly ChannelState['kind'][] = ['item', 'revive', 'open', 'ability', 'recruit'];
@@ -67,6 +70,9 @@ const COMMON_KINDS = [
   'bullet', 'rocket', 'grenade', 'arrow', 'fireball', 'bolt', 'fire', 'lightningCloud', 'trapDance', 'trapRoot',
   'smoke', 'healZone', 'arrowRain', 'napalm', 'frost', 'fireShip', 'formation', 'banner', 'gas', 'storm',
   'turret', 'muniu', 'supply', 'airdrop', '1', '2', '3',
+  // the map's things and the elements (sim/react)
+  'boat', 'strawBoat', 'strawMan', 'hay', 'lantern', 'brazier', 'waterJar', 'oilJar', 'crate', 'tent', 'ropeBridge',
+  'gong', 'altar', 'qin', 'gate', 'dam', 'chain', 'wind', 'kindle', 'blaze', 'steam',
 ];
 
 // ── string table ─────────────────────────────────────────────────────────────
@@ -445,6 +451,8 @@ const Y2_DOWNED_TOTAL = 16;
 const Y2_RESCUE_SQUAD = 32;
 /** dead: your 魂幡 still stands (soul) */
 const Y2_SOUL = 64;
+/** 还你的箭: borrowed rounds left and whose (lent) */
+const Y2_LENT = 128;
 /** soul.by / soul.progress present */
 const SOUL_BY = 1;
 
@@ -498,7 +506,8 @@ function writeYou(w: ByteWriter, st: StringTable, y: PrivateHeroView): void {
       (chRevive !== undefined ? Y2_CH_REVIVE : 0) |
       (y.downedTotal !== undefined ? Y2_DOWNED_TOTAL : 0) |
       (y.rescue?.squad ? Y2_RESCUE_SQUAD : 0) |
-      (y.soul ? Y2_SOUL : 0),
+      (y.soul ? Y2_SOUL : 0) |
+      (y.lent ? Y2_LENT : 0),
   );
   if (y.channel) {
     writeEnum(w, CHANNEL_KINDS, y.channel.kind);
@@ -549,6 +558,7 @@ function writeYou(w: ByteWriter, st: StringTable, y: PrivateHeroView): void {
       w.u16(Math.round(Math.min(1, Math.max(0, y.soul.progress ?? 0)) * 65535));
     }
   }
+  if (y.lent) w.varuint(y.lent.id).u8(Math.min(255, y.lent.n));
 }
 
 function readYou(r: ByteReader, st: StringTable): PrivateHeroView {
@@ -656,6 +666,7 @@ function readYou(r: ByteReader, st: StringTable): PrivateHeroView {
       y.soul.progress = r.u16() / 65535;
     }
   }
+  if (f2 & Y2_LENT) y.lent = { id: r.varuint(), n: r.u8() };
   return y;
 }
 
@@ -666,7 +677,11 @@ const snapshotWriter = new ByteWriter(4096);
 export interface SnapshotBaseline {
   tick: number;
   ents: ReadonlyMap<EntityId, ViewEntity>;
+  /** compact snapshots: the encoded zone / private view / players of that snapshot */
+  parts?: SnapshotParts;
 }
+/** Encoded zone, private view (empty: none) and players of a compact snapshot. */
+export type SnapshotParts = readonly [zone: Uint8Array, you: Uint8Array, players: Uint8Array];
 
 /** Thrown by decodeSnapshotMsg when a delta's baseline is not available. */
 export class MissingBaselineError extends RangeError {
@@ -730,6 +745,244 @@ export function encodeSnapshotMsg(s: Snapshot, st: StringTable, base?: SnapshotB
   return w.finish();
 }
 
+// ── compact snapshots ────────────────────────────────────────────────────────
+/** Snapshot flag: the compact layout (only for clients whose hello said CAP_COMPACT). */
+const SNAP_COMPACT = 2;
+
+const C_NEAR = 1; // x and z moved by less than 1.28 m: one byte each (cm)
+const C_NEAR_Y = 2; // so did y
+const C_POS = 4; // the whole position
+const C_YAW = 8;
+const C_PITCH = 16;
+const C_LIFE = 32; // hp and shield
+const C_SPEED = 64;
+const C_FLAGS = 128;
+
+const partWriter = new ByteWriter(1024);
+
+/** Bytes `b`, given that the other side has `a`: only the stretches that differ (or all, whichever is shorter). */
+function writePart(w: ByteWriter, a: Uint8Array | undefined, b: Uint8Array): void {
+  if (a && a.length === b.length) {
+    const runs: number[] = [];
+    let size = 1;
+    let end = 0;
+    for (let i = 0; i < b.length; ) {
+      if (a[i] === b[i]) {
+        i++;
+        continue;
+      }
+      let j = i + 1;
+      // (a gap of up to 2 equal bytes is cheaper sent than skipped)
+      for (let same = 0; j < b.length && same <= 2; j++) same = a[j] === b[j] ? same + 1 : 0;
+      while (j > i + 1 && a[j - 1] === b[j - 1]) j--;
+      runs.push(i - end, j - i);
+      size += 2 + (i - end > 127 ? 1 : 0) + (j - i > 127 ? 1 : 0) + (j - i);
+      end = j;
+      i = j;
+    }
+    if (size < b.length) {
+      w.varuint(runs.length); // (always even)
+      let at = 0;
+      for (let k = 0; k < runs.length; k += 2) {
+        at += runs[k];
+        w.varuint(runs[k]).varuint(runs[k + 1]).bytes(b.subarray(at, at + runs[k + 1]));
+        at += runs[k + 1];
+      }
+      return;
+    }
+  }
+  w.varuint(b.length * 2 + 1).bytes(b); // (odd: all of it)
+}
+
+function readPart(r: ByteReader, a: Uint8Array | undefined): Uint8Array {
+  const head = r.varuint();
+  if (head % 2 === 1) return r.bytes((head - 1) / 2).slice();
+  if (!a) throw new RangeError('codec: part delta without a baseline');
+  if (head === 0) return a;
+  const out = a.slice();
+  let at = 0;
+  for (let k = 0; k < head; k += 2) {
+    at += r.varuint();
+    const n = r.varuint();
+    if (at + n > out.length) throw new RangeError('codec: part delta past the end');
+    out.set(r.bytes(n), at);
+    at += n;
+  }
+  return out;
+}
+
+function changesOf(e: ViewEntity, b: ViewEntity): number {
+  let m = 0;
+  const dx = cm(e.x) - cm(b.x);
+  const dy = cm(e.y) - cm(b.y);
+  const dz = cm(e.z) - cm(b.z);
+  if (Math.abs(dx) > 127 || Math.abs(dy) > 127 || Math.abs(dz) > 127) m |= C_POS;
+  else {
+    if (dx !== 0 || dz !== 0) m |= C_NEAR;
+    if (dy !== 0) m |= C_NEAR_Y;
+  }
+  if (yawQ(e.yaw) !== yawQ(b.yaw)) m |= C_YAW;
+  if (pitchQ(e.pitch) !== pitchQ(b.pitch)) m |= C_PITCH;
+  if (hpQ(e.hp) !== hpQ(b.hp) || hpQ(e.shield) !== hpQ(b.shield)) m |= C_LIFE;
+  if (speedQ(e.speed) !== speedQ(b.speed)) m |= C_SPEED;
+  if (e.flags >>> 0 !== b.flags >>> 0) m |= C_FLAGS;
+  return m;
+}
+
+/**
+ * Encode a compact snapshot. `base` as in encodeSnapshotMsg, with the `parts` this returned for it.
+ * `gaps` bit i: input frame ackSeq − i was stood in for and has not arrived yet (Snapshot.ackGaps).
+ */
+export function encodeCompactSnapshot(s: Snapshot, st: StringTable, base: SnapshotBaseline | null, gaps = 0): { data: Uint8Array; parts: SnapshotParts } {
+  const part = (write: (w: ByteWriter) => void): Uint8Array => {
+    write(partWriter.reset());
+    return partWriter.finish();
+  };
+  const you = s.you;
+  const parts: SnapshotParts = [
+    part((w) => writeZone(w, s.zone)),
+    you ? part((w) => writeYou(w, st, you)) : new Uint8Array(0),
+    part((w) => {
+      const players = s.players.slice(0, 255);
+      w.u8(players.length);
+      for (const p of players) writePlayer(w, st, p);
+    }),
+  ];
+  const w = snapshotWriter.reset();
+  w.u8(BIN_SNAPSHOT);
+  w.varuint(s.tick);
+  w.u8(SNAP_COMPACT | (base ? SNAP_DELTA : 0));
+  if (base) w.varuint(base.tick);
+  w.f32(s.time);
+  w.varuint(s.ackSeq);
+  w.u8(gaps);
+  w.f32(s.elapsed);
+  for (let i = 0; i < 3; i++) writePart(w, base?.parts?.[i], parts[i]);
+  // entities the client knows, with only what changed (ascending ids); the rest in full
+  const changed: { e: ViewEntity; b: ViewEntity }[] = [];
+  const full: ViewEntity[] = [];
+  if (base) {
+    const present = new Set<EntityId>();
+    for (const e of s.ents) {
+      present.add(e.id);
+      const b = base.ents.get(e.id);
+      // (the same object on both sides cannot be compared — a sim updating views in place: send it)
+      if (!b || b === e || !sameStatic(b, e)) full.push(e);
+      else if (changesOf(e, b) !== 0) changed.push({ e, b });
+    }
+    const gone: EntityId[] = [];
+    for (const id of base.ents.keys()) if (!present.has(id)) gone.push(id);
+    w.varuint(gone.length);
+    for (const id of gone) w.varuint(id);
+  } else full.push(...s.ents);
+  if (base) {
+    changed.sort((a, b) => a.e.id - b.e.id);
+    w.varuint(changed.length);
+    let id = 0;
+    for (const { e, b } of changed) {
+      w.varuint(e.id - id);
+      id = e.id;
+      const m = changesOf(e, b);
+      w.u8(m);
+      if (m & C_NEAR) w.i8(cm(e.x) - cm(b.x)).i8(cm(e.z) - cm(b.z));
+      if (m & C_NEAR_Y) w.i8(cm(e.y) - cm(b.y));
+      if (m & C_POS) w.i16(cm(e.x)).i16(cm(e.y)).i16(cm(e.z));
+      if (m & C_YAW) w.u16(yawQ(e.yaw));
+      if (m & C_PITCH) w.i16(pitchQ(e.pitch));
+      if (m & C_LIFE) w.u16(hpQ(e.hp)).u16(hpQ(e.shield));
+      if (m & C_SPEED) w.u8(speedQ(e.speed));
+      if (m & C_FLAGS) w.varuint(e.flags >>> 0);
+    }
+  }
+  full.sort(entityOrder);
+  w.varuint(full.length);
+  let prev: ViewEntity | null = null;
+  for (const e of full) {
+    writeEntity(w, st, e, prev);
+    prev = e;
+  }
+  return { data: w.finish(), parts };
+}
+
+/** What a compact snapshot needs of its baseline. */
+interface CompactBaseline {
+  ents: ReadonlyMap<EntityId, ViewEntity>;
+  parts?: SnapshotParts;
+}
+
+function decodeCompact(data: Uint8Array, st: StringTable, baselineOf: (tick: number) => CompactBaseline | undefined): { snap: Snapshot; parts: SnapshotParts } {
+  const r = new ByteReader(data);
+  r.u8();
+  const tick = r.varuint();
+  const flags = r.u8();
+  let base: CompactBaseline | null = null;
+  if (flags & SNAP_DELTA) {
+    const baseTick = r.varuint();
+    base = baselineOf(baseTick) ?? null;
+    if (!base) throw new MissingBaselineError(baseTick);
+  }
+  const time = r.f32();
+  const ackSeq = r.varuint();
+  const ackGaps = r.u8();
+  const elapsed = r.f32();
+  const parts: SnapshotParts = [readPart(r, base?.parts?.[0]), readPart(r, base?.parts?.[1]), readPart(r, base?.parts?.[2])];
+  const zone = readZone(new ByteReader(parts[0]));
+  const you = parts[1].length > 0 ? readYou(new ByteReader(parts[1]), st) : null;
+  const pr = new ByteReader(parts[2]);
+  const players: PublicPlayerView[] = [];
+  for (let n = pr.u8(); n > 0; n--) players.push(readPlayer(pr, st));
+  const ents: ViewEntity[] = [];
+  const touched = new Set<EntityId>();
+  if (base) {
+    const nr = r.varuint();
+    if (nr > base.ents.size) throw new RangeError('codec: more removals than baseline entities');
+    for (let i = 0; i < nr; i++) touched.add(r.varuint());
+    const nc = r.varuint();
+    if (nc > base.ents.size) throw new RangeError('codec: more changes than baseline entities');
+    let id = 0;
+    for (let i = 0; i < nc; i++) {
+      id += r.varuint();
+      const b = base.ents.get(id);
+      if (!b) throw new RangeError(`codec: change of unknown entity ${id}`);
+      const e = { ...b };
+      const m = r.u8();
+      if (m & C_NEAR) {
+        e.x = fromCm(cm(b.x) + r.i8());
+        e.z = fromCm(cm(b.z) + r.i8());
+      }
+      if (m & C_NEAR_Y) e.y = fromCm(cm(b.y) + r.i8());
+      if (m & C_POS) {
+        e.x = fromCm(r.i16());
+        e.y = fromCm(r.i16());
+        e.z = fromCm(r.i16());
+      }
+      if (m & C_YAW) e.yaw = yawDQ(r.u16());
+      if (m & C_PITCH) e.pitch = r.i16() / PITCH_SCALE;
+      if (m & C_LIFE) {
+        e.hp = r.u16();
+        e.shield = r.u16();
+      }
+      if (m & C_SPEED) e.speed = r.u8() / 5;
+      if (m & C_FLAGS) e.flags = r.varuint() >>> 0;
+      ents.push(e);
+      touched.add(id);
+    }
+  }
+  const nf = r.varuint();
+  let prev: ViewEntity | null = null;
+  for (let i = 0; i < nf; i++) {
+    const e = readEntity(r, st, prev);
+    ents.push(e);
+    touched.add(e.id);
+    prev = e;
+  }
+  // unchanged entities: the baseline's (immutable) objects
+  if (base) for (const [id, e] of base.ents) if (!touched.has(id)) ents.push(e);
+  const snap: Snapshot = { tick, time, ackSeq, ents, zone, you, players, elapsed };
+  if (ackGaps !== 0) snap.ackGaps = ackGaps;
+  return { snap, parts };
+}
+
 /** Tick of a BIN_SNAPSHOT message and the baseline it depends on (null = full snapshot). */
 export function peekSnapshotHeader(data: Uint8Array): { tick: number; baseTick: number | null } {
   const r = new ByteReader(data);
@@ -737,6 +990,13 @@ export function peekSnapshotHeader(data: Uint8Array): { tick: number; baseTick: 
   const tick = r.varuint();
   const flags = r.u8();
   return { tick, baseTick: flags & SNAP_DELTA ? r.varuint() : null };
+}
+
+function isCompact(data: Uint8Array): boolean {
+  const r = new ByteReader(data);
+  if (r.u8() !== BIN_SNAPSHOT) throw new RangeError('codec: not a snapshot');
+  r.varuint();
+  return (r.u8() & SNAP_COMPACT) !== 0;
 }
 
 /**
@@ -758,6 +1018,7 @@ export function decodeSnapshotMsg(
     base = baselineOf?.(baseTick) ?? null;
     if (!base) throw new MissingBaselineError(baseTick);
   }
+  if (flags & SNAP_COMPACT) throw new RangeError('codec: a compact snapshot (SnapshotReceiver decodes those)');
   const time = r.f32();
   const ackSeq = r.varuint();
   const elapsed = r.f32();
@@ -795,11 +1056,15 @@ export function decodeSnapshotMsg(
  * keeping the last `capacity` decoded snapshots as baselines. `newest` is the
  * tick to acknowledge to the sender.
  */
-/** Decoded snapshots a SnapshotReceiver keeps as delta baselines (the host stays within it: hostSession.ts). */
-export const SNAPSHOT_RECEIVER_CAPACITY = 64;
+/**
+ * Decoded snapshots a SnapshotReceiver keeps as delta baselines (the host stays within it:
+ * hostSession.ts): 4 s of them. A client without CAP_COMPACT keeps OLD_RECEIVER_CAPACITY.
+ */
+export const SNAPSHOT_RECEIVER_CAPACITY = 128;
+export const OLD_RECEIVER_CAPACITY = 64;
 
 export class SnapshotReceiver {
-  private readonly baselines = new Map<number, Map<EntityId, ViewEntity>>();
+  private readonly baselines = new Map<number, { ents: Map<EntityId, ViewEntity>; parts?: SnapshotParts }>();
   /** newest decoded snapshot tick (-1 = none yet) */
   newest = -1;
   /** diagnostics: decoded full / delta snapshots, deltas skipped for a missing baseline */
@@ -817,12 +1082,15 @@ export class SnapshotReceiver {
    */
   receive(data: Uint8Array): { snap: Snapshot; byId: Map<EntityId, ViewEntity> } | null {
     let snap: Snapshot;
+    let parts: SnapshotParts | undefined;
     let delta = false;
+    const held = (tick: number): { ents: Map<EntityId, ViewEntity>; parts?: SnapshotParts } | undefined => {
+      delta = true;
+      return this.baselines.get(tick);
+    };
     try {
-      snap = decodeSnapshotMsg(data, this.table, (tick) => {
-        delta = true;
-        return this.baselines.get(tick);
-      });
+      if (isCompact(data)) ({ snap, parts } = decodeCompact(data, this.table, held));
+      else snap = decodeSnapshotMsg(data, this.table, (tick) => held(tick)?.ents);
     } catch (err) {
       if (err instanceof MissingBaselineError) {
         this.stats.missing++;
@@ -835,7 +1103,7 @@ export class SnapshotReceiver {
     const byId = new Map<EntityId, ViewEntity>();
     for (const e of snap.ents) byId.set(e.id, e);
     this.baselines.delete(snap.tick);
-    this.baselines.set(snap.tick, byId);
+    this.baselines.set(snap.tick, parts ? { ents: byId, parts } : { ents: byId });
     while (this.baselines.size > this.capacity) this.baselines.delete(this.baselines.keys().next().value as number);
     if (snap.tick > this.newest) this.newest = snap.tick;
     return { snap, byId };

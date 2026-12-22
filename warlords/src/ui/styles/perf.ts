@@ -84,7 +84,7 @@ export const PERF_CSS = /* css */ `
 .sg-perfcheck .set-foot { display: flex; justify-content: space-between; gap: 0.6em; margin-top: 0.1em; padding-top: 0.6em; }
 
 /* ── HUD: top-left column under the role chip ──────────── */
-.hud-diag { position: absolute; left: ${u(16)}; top: calc(${u(16)} + ${u(96)}); display: flex; flex-direction: column; align-items: flex-start; gap: ${u(8)}; max-width: min(${u(460)}, 40vw); z-index: 9; pointer-events: none; }
+.hud-diag { position: absolute; left: ${u(16)}; top: calc(${u(16)} + ${u(112)}); display: flex; flex-direction: column; align-items: flex-start; gap: ${u(8)}; max-width: min(${u(460)}, 40vw); z-index: 9; pointer-events: none; }
 .hud-diag .sg-gpu-warn { font-size: max(11px, calc(var(--u) * 13)); }
 /* phones: a small frame-rate counter under the clock (the corners hold the touch buttons, the role chip and the minimap) */
 .sg-hud.touch .hud-diag { top: calc(${u(16)} + 50px); left: 50%; transform: translateX(-50%); align-items: center; max-width: 60vw; }

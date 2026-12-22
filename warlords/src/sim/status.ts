@@ -270,6 +270,8 @@ export function applyStatusTo(
     return true;
   }
   if (id === 'charm' && opts.params?.targetId === undefined) return false;
+  // a wet body does not catch fire (sim/react)
+  if (id === 'burn' && w.react?.shrugsFire(target.id)) return false;
   if (isDebuff(id)) {
     // source-less statuses applied from ability/item code are attributed to the acting hero
     const actor = src ?? w.actorId;
@@ -475,6 +477,7 @@ export function tickStatuses(w: World, units: readonly Entity[]): void {
               canDodge: false,
               noReflect: true,
               abilityId: `status:${s.id}`,
+              ...((p.element ?? 0) > 0 ? { cause: 'fire' as const } : null),
             });
             if (!e.alive || e.statuses !== list) break;
           }

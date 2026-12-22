@@ -1,11 +1,11 @@
 // Aim assist for touch (and gamepad) — never for a mouse (weapons spec C9).
 // Pure TS, no DOM / three.js; the InputController applies it to the look
 // deltas of a frame:
-//  - slowdown: the look turns slower while the crosshair is on a target, so a
-//    thumb stops on it (× 0.6 at the hip, × 0.5 aimed; × 0.75 through a scope);
-//  - follow: while a finger drags or the stick moves, the view drifts along with
-//    the target's angular motion — 30 % of it at the hip, 40 % aimed, never more
-//    than FOLLOW_MAX_DEG a second (none through a scope);
+//  - slowdown only: the look turns slower while the crosshair is on a target, so a thumb stops on it
+//    (× 0.6 at the hip, × 0.5 aimed; × 0.75 through a scope). It eases in from the cone's edge to the
+//    body, so nothing jerks;
+//  - the view never moves by itself: no pull towards a target, no drifting along with one, no change
+//    of target. The player can tell what it will do, and the hit is his own;
 //  - no bullet magnetism: shots still go where the crosshair is.
 // "On a target" = inside 1.5 × the target's angular half-width (0.8°…5°).
 // Hidden roles: your own squad, your summons and the allies you already KNOW
@@ -22,11 +22,6 @@ export type AssistLevel = 'off' | 'low' | 'standard';
 export const SLOW_HIP = 0.6;
 export const SLOW_AIMED = 0.5;
 export const SLOW_SCOPE = 0.75;
-/** Share of the target's angular velocity the view follows. */
-export const FOLLOW_HIP = 0.3;
-export const FOLLOW_AIMED = 0.4;
-/** The follow never turns the view faster than this (degrees / s). */
-export const FOLLOW_MAX_DEG = 10;
 /** The assist cone: this × the target's angular half-width, clamped to [CONE_MIN_DEG, CONE_MAX_DEG]. */
 export const CONE_MUL = 1.5;
 export const CONE_MIN_DEG = 0.8;
@@ -57,8 +52,6 @@ export interface AssistFrame {
   blend: number;
   /** looking through a scope (sniper / DMR sight up): gentler slowdown, no follow */
   scoped: boolean;
-  /** a finger drags / the stick moves this frame (the follow only helps an active aim) */
-  active: boolean;
   dt: number;
   viewer: AssistViewer;
   entities: readonly ViewEntity[];
@@ -69,16 +62,13 @@ export interface AssistFrame {
 export interface AssistResult {
   /** look-speed multiplier this frame (1 = none) */
   slow: number;
-  /** extra look turn this frame (radians) */
-  yaw: number;
-  pitch: number;
   /** the unit the assist is on (null: none) */
   targetId: EntityId | null;
   /** the assist cone of that target (degrees; debug display) */
   coneDeg: number;
 }
 
-export const NO_ASSIST: Readonly<AssistResult> = { slow: 1, yaw: 0, pitch: 0, targetId: null, coneDeg: 0 };
+export const NO_ASSIST: Readonly<AssistResult> = { slow: 1, targetId: null, coneDeg: 0 };
 
 /** Is `e` someone the assist must skip for this viewer (own squad / summons / a known ally)? */
 export function assistExcluded(e: Pick<ViewEntity, 'id' | 'kind' | 'owner' | 'role'>, v: AssistViewer): boolean {
@@ -119,23 +109,11 @@ export function assistConeDeg(r: number, dist: number): number {
   return Math.min(CONE_MAX_DEG, Math.max(CONE_MIN_DEG, half * CONE_MUL));
 }
 
-const wrap = (a: number): number => {
-  let x = a % (Math.PI * 2);
-  if (x > Math.PI) x -= Math.PI * 2;
-  if (x < -Math.PI) x += Math.PI * 2;
-  return x;
-};
-
-/** Stateful: the follow needs each target's angular velocity (bearing change between frames). */
 export class AimAssist {
-  private lastId: EntityId | null = null;
-  private lastYaw = 0;
-  private lastPitch = 0;
   /** the last result (debug display) */
   last: AssistResult = { ...NO_ASSIST };
 
   reset(): void {
-    this.lastId = null;
     this.last = { ...NO_ASSIST };
   }
 
@@ -153,7 +131,6 @@ export class AimAssist {
     let best: ViewEntity | null = null;
     let bestOff = Infinity;
     let bestCone = 0;
-    let bestBody = { x: 0, y: 0, z: 0, r: 0 };
     for (const e of f.entities) {
       if (e.kind !== 'hero' && e.kind !== 'troop' && e.kind !== 'npc') continue;
       if (e.flags & VF_DEAD) continue;
@@ -172,41 +149,18 @@ export class AimAssist {
       best = e;
       bestOff = off;
       bestCone = cone;
-      bestBody = b;
     }
     if (!best) {
-      this.lastId = null;
       this.last = { ...NO_ASSIST };
       return this.last;
     }
     const k = f.level === 'low' ? 0.5 : 1;
     let slow = f.scoped ? SLOW_SCOPE : SLOW_HIP + (SLOW_AIMED - SLOW_HIP) * blend;
-    slow = 1 - (1 - slow) * k;
-    // the target's bearing from the camera (world angles): its change is the relative angular velocity
-    const tx = bestBody.x - f.origin.x;
-    const ty = bestBody.y - f.origin.y;
-    const tz = bestBody.z - f.origin.z;
-    const byaw = Math.atan2(-tx, -tz);
-    const bpitch = Math.atan2(ty, Math.hypot(tx, tz));
-    let yaw = 0;
-    let pitch = 0;
-    if (this.lastId === best.id && f.active && !f.scoped) {
-      const frac = (FOLLOW_HIP + (FOLLOW_AIMED - FOLLOW_HIP) * blend) * k;
-      let wy = (wrap(byaw - this.lastYaw) / f.dt) * frac;
-      let wp = ((bpitch - this.lastPitch) / f.dt) * frac;
-      const w = Math.hypot(wy, wp);
-      const cap = FOLLOW_MAX_DEG * DEG;
-      if (w > cap) {
-        wy *= cap / w;
-        wp *= cap / w;
-      }
-      yaw = wy * f.dt;
-      pitch = wp * f.dt;
-    }
-    this.lastId = best.id;
-    this.lastYaw = byaw;
-    this.lastPitch = bpitch;
-    this.last = { slow, yaw, pitch, targetId: best.id, coneDeg: bestCone };
+    // full on the body itself, easing out to nothing at the cone's edge
+    const body = bestCone / CONE_MUL;
+    const edge = bestOff <= body ? 1 : 1 - (bestOff - body) / (bestCone - body);
+    slow = 1 - (1 - slow) * k * edge;
+    this.last = { slow, targetId: best.id, coneDeg: bestCone };
     return this.last;
   }
 }

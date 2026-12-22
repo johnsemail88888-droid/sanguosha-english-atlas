@@ -34,16 +34,12 @@ import { gearName, tx } from '../i18n';
 import { settings } from '../../game/settings';
 import { RARITY_COLOR } from '../theme';
 import { spreadToPx, type InteractPrompt } from './logic';
+import { play } from './motion';
 import type { HudFrame } from './types';
 import { viewport } from './viewport';
 import type { AimAidsView } from '../../render/aimAids';
 import type { DamageKind } from './damageNumbers';
 import { WEAPON_TTK } from '../../data/weaponTtk.gen';
-
-const canAnimate = typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
-function play(el: Element, frames: Keyframe[], opts: KeyframeAnimationOptions): void {
-  if (canAnimate) el.animate(frames, opts);
-}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function svg(markup: string, viewBox: string, cls: string): SVGSVGElement {
@@ -221,10 +217,12 @@ export class Crosshair {
  * The colour of a damage number for a hit of yours / your squad's (spec C8):
  * a knock / kill red, a headshot gold, a hit the target's armor actually
  * reduced pale blue (the host's `soak`: 青釭 through armor, 八卦 and a 白银 hit
- * under its cap stay white), else white — your squad's hits their own colour.
+ * under its cap stay white), one his shield swallowed whole cyan, else white —
+ * your squad's hits their own colour.
  */
-export function hitDamageKind(ev: Pick<Extract<GameEvent, { t: 'hit' }>, 'full' | 'head' | 'soak'>, mine: boolean): DamageKind {
+export function hitDamageKind(ev: Pick<Extract<GameEvent, { t: 'hit' }>, 'full' | 'head' | 'soak' | 'blocked'>, mine: boolean): DamageKind {
   if (!mine) return 'squad';
+  if (ev.blocked === 'shield') return 'shield';
   if (ev.full !== undefined) return 'kill';
   if (ev.head) return 'head';
   if (armorReduces(ev)) return 'armor';
@@ -236,36 +234,90 @@ export function armorReduces(ev: Pick<Extract<GameEvent, { t: 'hit' }>, 'soak'>)
   return (ev.soak ?? 0) > 0;
 }
 
-export type HitKind = 'hit' | 'head' | 'down' | 'kill';
+/** 'shield': the target's shield took it; 'break': it broke that shield; 'unit': you felled a soldier / wild unit. */
+export type HitKind = 'hit' | 'head' | 'shield' | 'break' | 'unit' | 'down' | 'kill';
+
+/** How much a marker says, and how long (s) a lesser one leaves it on screen. */
+const MARK_RANK: Readonly<Record<HitKind, number>> = { hit: 0, shield: 0, head: 1, unit: 1, break: 2, down: 3, kill: 4 };
+const MARK_HOLD: Readonly<Record<HitKind, number>> = { hit: 0, shield: 0, head: 0.1, unit: 0.15, break: 0.2, down: 0.3, kill: 0.35 };
+
+/** The marker on screen stays: the next round's plain X never wipes a kill / knock / break the moment it shows. */
+export function markerHolds(shown: HitKind, since: number, next: HitKind): boolean {
+  return MARK_RANK[next] < MARK_RANK[shown] && since < MARK_HOLD[shown];
+}
+
+/** How long each marker is on screen (ms). */
+export const MARK_MS: Readonly<Record<HitKind, number>> = { hit: 220, shield: 220, head: 260, unit: 320, break: 360, down: 480, kill: 650 };
+
+/**
+ * Every kind has a SHAPE of its own, not only a colour (colour-blind players, a bright sky behind it):
+ * a shield 「( )」, flesh ✕, the head ✕ with a dot, a knock ✕ in a ring, a kill the big ✕.
+ */
+export type MarkShape = 'par' | 'x' | 'xdot' | 'xring' | 'xbig' | 'xsmall';
+export function markShape(kind: HitKind): MarkShape {
+  switch (kind) {
+    case 'shield':
+    case 'break':
+      return 'par';
+    case 'head':
+      return 'xdot';
+    case 'down':
+      return 'xring';
+    case 'kill':
+      return 'xbig';
+    case 'unit':
+      return 'xsmall';
+    default:
+      return 'x';
+  }
+}
 
 /** Always on screen (also through a scope): the X flashes on every hit of yours. */
 export class HitMarker {
   readonly el: HTMLElement;
   private readonly x: HTMLElement;
   private readonly ring: HTMLElement;
+  /** 「( )」: his shield took it */
+  private readonly par: HTMLElement;
 
   constructor() {
-    this.x = h('div', { class: 'hitmarker' }, h('i'), h('i'), h('i'), h('i'));
+    this.x = h('div', { class: 'hitmarker' }, h('i'), h('i'), h('i'), h('i'), h('u'));
     this.ring = h('div', { class: 'hm-ring' });
-    this.el = h('div', { class: 'hud-hitmark' }, this.x, this.ring);
+    this.par = h('div', { class: 'hm-par' }, h('i'), h('i'));
+    this.el = h('div', { class: 'hud-hitmark' }, this.x, this.par, this.ring);
   }
 
   private lastHead = -99;
+  private shown: HitKind = 'hit';
+  private shownAt = -99;
 
   hit(kind: HitKind): void {
     const now = typeof performance !== 'undefined' ? performance.now() / 1000 : 0;
-    // a kill right after a headshot: the gold X stays, the kill ring follows it (spec C8)
-    const afterHead = (kind === 'kill' || kind === 'down') && now - this.lastHead < 0.25;
     if (kind === 'head') this.lastHead = now;
+    if (markerHolds(this.shown, now - this.shownAt, kind)) return;
+    this.shown = kind;
+    this.shownAt = now;
+    // a kill right after a headshot: the gold X stays, the kill ring follows it (spec C8)
+    const afterHead = (kind === 'kill' || kind === 'down' || kind === 'unit') && now - this.lastHead < 0.25;
+    this.el.dataset.shape = markShape(afterHead ? 'head' : kind);
     this.x.dataset.kind = afterHead ? 'head' : kind;
     const big = kind === 'kill' || kind === 'down';
+    const ring = big || kind === 'break';
+    if (kind === 'shield' || kind === 'break') {
+      // the two halves of a shield: they hold, or they fly apart
+      play(this.par, [
+        { opacity: 1, transform: `translate(-50%, -50%) scale(${kind === 'break' ? 1 : 1.25})` },
+        { opacity: 1, transform: `translate(-50%, -50%) scale(${kind === 'break' ? 1.35 : 1})`, offset: 0.3 },
+        { opacity: 0, transform: `translate(-50%, -50%) scale(${kind === 'break' ? 1.7 : 1})` },
+      ], { duration: kind === 'break' ? 360 : MARK_MS.shield, easing: 'ease-out' });
+    }
     play(this.x, [
       { opacity: 1, transform: `translate(-50%, -50%) scale(${big ? 1.6 : 1.35}) rotate(45deg)` },
       { opacity: 1, transform: 'translate(-50%, -50%) scale(1) rotate(45deg)', offset: 0.25 },
       { opacity: 0, transform: 'translate(-50%, -50%) scale(1) rotate(45deg)' },
-    ], { duration: kind === 'kill' ? 650 : kind === 'down' ? 480 : 260, easing: 'ease-out' });
-    if (big) {
-      // a kill / knock: a ring bursts out of the X (red for a kill, orange for a knock)
+    ], { duration: MARK_MS[kind], easing: 'ease-out' });
+    if (ring) {
+      // a kill / knock / broken shield: a ring bursts out of the X (red, orange, cyan)
       this.ring.dataset.kind = kind;
       play(this.ring, [
         { opacity: 0.95, transform: 'translate(-50%, -50%) scale(0.35)' },

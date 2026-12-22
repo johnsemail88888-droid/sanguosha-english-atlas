@@ -22,12 +22,14 @@ import type { DamageRequest, DamageResult, ProjectileSpec, RayHit, SimApi } from
 import { BULLET_EVASION_CAP } from '../data';
 import { bloomAfterShot, decayBloom, drawDamageMul, drawSpeedMul, spreadDeg } from '../data/weaponFeel';
 import { isBulletDamage } from './damageKinds';
+import { strikeBlade, triggerStrikes } from './blade';
 import { semiTrigger } from './handling';
 import { armorDef, heroDef, mountDef, usesAmmo, warnOnce, weaponDef } from './defs';
 import type { HitscanOptions } from './ext';
 import { flingGear } from './items/util';
 import { rayCylinder, raycastStatic, raySphere } from './physics';
 import type { StaticHit } from './physics';
+import { LENT_MUL, WET_FIRE_MUL } from './react/materials';
 import { BLEED_OUT_TIME, DOWNED_FINISH_DAMAGE, downedDrain } from './rules';
 import { findStatus, nullifyEffect, removeStatusIf, statusValue } from './status';
 import type { HeroRuntime, World } from './world';
@@ -94,8 +96,8 @@ export function troopFocusDamage(heat: { value: number; at: number }, now: numbe
   return out;
 }
 
-/** lag compensation window */
-export const LAG_COMP_MAX_TICKS = 8;
+/** lag compensation window (0.4 s: a far player's round trip + how far in the past he sees the others) */
+export const LAG_COMP_MAX_TICKS = 12;
 const MAX_SHOTS_PER_TICK = 4;
 const BURST_RESET = 0.35;
 
@@ -109,6 +111,7 @@ export const DAMAGEABLE: Readonly<Record<Entity['kind'], boolean>> = {
   crate: false,
   airdrop: false,
   hazard: false,
+  thing: false,
 };
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -294,6 +297,7 @@ export function raycastAll(
       normal: { x: staticHit.nx, y: staticHit.ny, z: staticHit.nz },
       dist: best,
     };
+    if (w.react && staticHit.col !== undefined && staticHit.col >= 0) hit.collider = staticHit.col;
   }
   if (entities) {
     const eh = raycastEntities(w, from.x, from.y, from.z, dx, dy, dz, best, skip, rewindTick);
@@ -376,6 +380,8 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
   if (!target || !target.alive || !DAMAGEABLE[target.kind] || target.hero?.dead) return res;
   if (!(reqIn.amount > 0) || !Number.isFinite(reqIn.amount)) return res;
   const req: DamageRequest = { ...reqIn };
+  // the fallen are left alone by the elements: 30 s to be saved are 30 s
+  if (req.cause && target.hero?.downed) return res;
   const now = w.time;
   const type: DamageType = req.type;
   const isZone = type === 'zone';
@@ -401,7 +407,8 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
   // a lingering effect ticking (a field laid earlier, a burn / poison): credited to whoever laid it,
   // but not his hand — the victim may just have walked into it (observer.ts, hostility.ts)
   const lingering = w.periodicDepth > 0 || (req.abilityId?.startsWith('status:') ?? false);
-  if (creditId !== undefined && creditId !== target.id) {
+  // (…nor does anybody hold it against the one who lit the fire: they do not know)
+  if (creditId !== undefined && creditId !== target.id && !req.cause) {
     w.recordAttack(target.id, creditId, req.sourceId);
     if (!lingering) w.noteHandHit(target.id, creditId);
   }
@@ -412,7 +419,7 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
 
   const blockedEvent = (blocked: NonNullable<DamageResult['blocked']>): DamageResult => {
     res.blocked = blocked;
-    w.emit({ t: 'hit', target: target.id, src: creditId ?? req.sourceId, amount: 0, dtype: type, pos, head: req.head, blocked });
+    w.emit({ t: 'hit', target: target.id, src: creditId ?? req.sourceId, amount: 0, dtype: type, pos, head: req.head, blocked, ...(req.cause ? { cause: req.cause } : null) });
     if (src && src.kind === 'hero' && blocked !== 'redirect') w.onShotBlocked(src, req, blocked);
     return res;
   };
@@ -468,6 +475,8 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
       if (ch?.params?.dmgMul !== undefined && ch.params.targetId === target.id) amount *= Math.max(0, ch.params.dmgMul);
     }
     if (src.kind === 'hero') amount = w.hooks.modifyOutgoing(src, target, req, amount);
+    // 还你的箭: his own arrows hit him harder
+    if (req.arrow === target.id) amount *= LENT_MUL;
   }
   const frame = pushFrame(w, reqIn, req, amount);
 
@@ -489,6 +498,7 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
       soak = Math.max(0, before - amount);
     }
     if (!isTrue) {
+      if (type === 'fire' && w.react?.isWet(target.id)) amount *= WET_FIRE_MUL;
       amount *= statusValue(target, 'dmgTakenUp', now, 1);
       amount *= statusValue(target, 'dmgTakenDown', now, 1);
       if (h?.mount) {
@@ -515,6 +525,8 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
   // negated entirely: by armor (藤甲 vs troops…) or by an ability / multiplier (空城…)
   if (!(amount > 0)) return blockedEvent(armorBlocked ? 'armor' : 'invuln');
 
+  /** this hit used up the last of the shield (the 'hit' event's broke: the shooter's shield-break cue) */
+  let broke = false;
   // 5. shield (无双: only the hero's own hits pierce — not its troops / turrets / summons)
   if (!isZone && !isTrue && target.shield > 0) {
     const pierceFrac = src?.hero ? Math.min(1, Math.max(0, w.modifiers(src.id).shieldPierce)) : 0;
@@ -525,6 +537,7 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
     res.absorbed = absorbed;
     if (target.shield <= 1e-6) {
       target.shield = 0;
+      broke = absorbed > 0;
       w.removeStatus(target.id, 'shield');
     }
   }
@@ -545,7 +558,7 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
     }
   }
   const total = res.dealt + res.absorbed;
-  target.lastDamagedBy = creditId ?? req.sourceId;
+  if (!req.cause) target.lastDamagedBy = creditId ?? req.sourceId;
   target.lastDamagedAt = now;
   // fully soaked by a shield: report it (followUp refunds, ability code) — the hit still "lands" for hooks/specials
   if (res.dealt <= 0 && res.absorbed > 0) {
@@ -563,7 +576,11 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
     blocked: res.blocked,
     ...(full > 0 ? { full: Math.round(full * 10) / 10 } : null),
     ...(soak >= 0.05 ? { soak: Math.round(soak * 10) / 10 } : null),
+    ...(credit?.hero && credit !== target && unitShooter(w, src) ? { squad: true as const } : null),
+    ...(broke ? { broke: true as const } : null),
+    ...(req.cause ? { cause: req.cause } : null),
   });
+  if (w.react && (type === 'fire' || type === 'thunder')) w.react.onDamage(target, type, creditId, req.abilityId);
   // stats: HP actually removed (finishing a downed hero only shortens its bleed-out)
   if (credit?.hero && credit !== target && !h?.downed) credit.hero.stats.damage += res.dealt;
   // hero-on-hero damage by his own hand (not his troops, not a charm's forced shot, not a
@@ -662,18 +679,19 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
   }
 
   // 11. downed / death
+  const how = req.cause !== undefined ? { cause: req.cause } : req.arrow !== undefined ? { arrow: req.arrow } : undefined;
   if (h) {
     if (h.downed) {
       if (h.downedUntil <= now) {
-        w.killHero(target, creditId, req.sourceId);
+        w.killHero(target, creditId, req.sourceId, how);
         res.killed = true;
       }
     } else if (target.hp <= 0) {
-      w.downHero(target, creditId, req.sourceId);
+      w.downHero(target, creditId, req.sourceId, how);
       res.killed = true;
     }
   } else if (target.hp <= 0 && target.alive) {
-    w.killUnit(target, creditId, false, req.sourceId);
+    w.killUnit(target, creditId, false, req.sourceId, how);
     res.killed = true;
   }
   return res;
@@ -834,7 +852,12 @@ export function explodeAt(
   } = {},
 ): void {
   if (!(radius > 0)) return;
+  if (w.react) w.react.mute++;
   w.emit({ t: 'explosion', pos: { x: pos.x, y: pos.y, z: pos.z }, radius, kind: opts.kind ?? explosionKind(dtype) });
+  if (w.react) {
+    w.react.mute--;
+    w.react.onExplosion(pos, radius, damage, opts.kind === 'fire' ? 'fire' : dtype, sourceId);
+  }
   const owner = w.creditOf(sourceId);
   const origin = { x: pos.x, y: pos.y + 0.3, z: pos.z };
   const targets = w.queryRadius(pos, radius, { kinds: UNIT_KINDS });
@@ -1013,6 +1036,12 @@ export function heroFire(w: World, e: Entity, rt: HeroRuntime, input: InputFrame
   const def = inst ? weaponDef(inst.id) : undefined;
   // autos fire while held; a semi-auto fires once per press — a press up to FIRE_BUFFER before the
   // gun is ready (or while it comes up from a sprint) waits for it (sim/handling.ts semiTrigger)
+  // arm's length and nothing in the magazine: the trigger swings the blade (sim/blade.ts), however long it is held
+  if (held && canShoot && inst && inst.mag <= 0 && triggerStrikes(w, e)) {
+    if (h.reloadUntil <= w.time) startReload(w, e);
+    strikeBlade(w, e, rt);
+    return false;
+  }
   let trigger = held;
   if (def && !def.auto) {
     const t = semiTrigger(w.time, held && !wasHeld, rt.fireQueuedAt, h.nextFireAt, rt.sprintOutUntil);
@@ -1064,6 +1093,10 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
   rt.bloom = bloomAfterShot(def, rt.bloom, now - rt.lastFireAt);
   rt.lastFireAt = now;
   if (e.statuses.length > 0) removeStatusIf(w, e, 'stealth', breaksOnFire);
+
+  // 还你的箭: the rounds he pulled out of the straw go first
+  const arrow = rt.lent?.id;
+  if (rt.lent && !def.melee && --rt.lent.n <= 0) rt.lent = undefined;
 
   let mul = 1;
   if (rt.followUpMul > 1) {
@@ -1128,6 +1161,7 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
         pierce: 0,
         canDodge: !forceHit,
         weaponId: def.id,
+        arrow,
         // arrows are thin: the default 0.1 m made bodies 25 % wider for bows than for bullets (R8)
         radius: def.class === 'bow' && pr.explodeRadius <= 0 ? ARROW_RADIUS : undefined,
       });
@@ -1138,7 +1172,7 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
       spawned.push(proj);
     }
     if (targets.length > 0) assignHoming(w, e, def, eye, spawned, targets);
-    w.emit({ t: 'shot', src: e.id, weapon: def.id, from: eye, to: aim });
+    w.emit({ t: 'shot', src: e.id, weapon: def.id, from: eye, to: aim, ...(arrow !== undefined ? { arrow } : null) });
     w.hooks.onFire(e, def.id);
     return;
   }
@@ -1167,6 +1201,8 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
         rewind,
       );
       const travelled = def.maxRange - remaining + (hit ? hit.dist : remaining);
+      // a shell's pellets are one round to what they stick in
+      if (w.react) w.react.onShot(from, d, hit ? hit.dist : remaining, p === 0 || hit?.collider === undefined ? hit : null, def.damage * pellets * mul, def.special === 'fireConvert' ? 'fire' : def.dtype, e.id, p === 0);
       if (!hit) {
         if (!firstEnd) firstEnd = { x: from.x + d.x * remaining, y: from.y + d.y * remaining, z: from.z + d.z * remaining };
         break;
@@ -1191,7 +1227,7 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
       if (remaining <= 0.1) break;
     }
   }
-  w.emit({ t: 'shot', src: e.id, weapon: def.id, from: eye, to: firstEnd ?? aim, hit: firstHit });
+  w.emit({ t: 'shot', src: e.id, weapon: def.id, from: eye, to: firstEnd ?? aim, hit: firstHit, ...(arrow !== undefined ? { arrow } : null) });
   // what a charm (离间 / 反间) forces him to shoot at is not his focus: his squad does not
   // adopt the charm target (C3-1)
   const forced = e.statuses.length > 0 && findStatus(e, 'charm', now) !== undefined;
@@ -1208,6 +1244,7 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
       head: a.head,
       canDodge: true,
       ignoreArmor: def.special === 'pierceArmor',
+      arrow,
     });
     if (!forced) {
       rt.focusId = tid;
@@ -1391,6 +1428,7 @@ export function meleeSwing(w: World, e: Entity, def: WeaponDef, dir: Vec3, mul: 
   flat.x /= fl;
   flat.z /= fl;
   w.emit({ t: 'melee', src: e.id, pos: origin, dir: flat, range, arc });
+  w.react?.things.swing(origin, flat, range, def.damage * mul, e.id);
   const hits = w.queryCone(origin, flat, range, ((arc / 2) * Math.PI) / 180, { kinds: UNIT_KINDS, notFriendlyTo: e.id, exclude: [e.id] });
   for (const t of hits) {
     if (t.hero?.dead) continue;
@@ -1425,6 +1463,7 @@ export function fireHitscanShot(w: World, srcId: EntityId, origin: Vec3, dir: Ve
   for (let k = 0; k <= Math.max(0, o.pierce ?? 0); k++) {
     const hit = raycastAll(w, from, d, remaining, pierced.length ? (x) => skip(x) || pierced.includes(x) : skip, true);
     if (!first) first = hit;
+    w.react?.onShot(from, d, hit ? hit.dist : remaining, hit, o.damage, o.dtype, srcId);
     if (!hit || hit.entityId === undefined) break;
     const target = w.ents.get(hit.entityId)!;
     const travelled = o.range - remaining + hit.dist;
@@ -1476,6 +1515,7 @@ export function makeProjectileState(spec: ProjectileSpec, now: number): Entity['
     pierce: spec.pierce ?? 0,
     canDodge: spec.canDodge ?? true,
     onHitStatus: spec.onHitStatus,
+    ...(spec.arrow !== undefined ? { arrow: spec.arrow } : null),
   };
 }
 
@@ -1524,6 +1564,7 @@ export function updateProjectiles(w: World, list: readonly Entity[], dt: number)
             pos: hp,
             head: eh.head,
             canDodge: pr.canDodge,
+            arrow: pr.arrow,
           });
           if (!res.blocked && pr.weaponId && owner !== undefined) {
             const src = w.ents.get(owner);
@@ -1557,10 +1598,13 @@ export function updateProjectiles(w: World, list: readonly Entity[], dt: number)
       }
       if (staticT < Infinity) {
         const hp = { x: from.x + d.x * staticT, y: from.y + d.y * staticT, z: from.z + d.z * staticT };
+        // (a shell's blast does the rest: explodeAt)
+        if (w.react) w.react.onShot(from, d, staticT, { point: hp, normal: { x: staticHit.nx, y: staticHit.ny, z: staticHit.nz }, dist: staticT, collider: (staticHit.col ?? -1) >= 0 ? staticHit.col : undefined }, pr.damage, pr.dtype, owner);
         detonate(w, p, hp);
         done = true;
         break;
       }
+      if (w.react) w.react.onShot(from, d, remaining, null, pr.damage, pr.dtype, owner);
       from = { x: from.x + d.x * remaining, y: from.y + d.y * remaining, z: from.z + d.z * remaining };
       remaining = 0;
     }
@@ -1705,7 +1749,7 @@ export function unitFire(w: World, unit: Entity, target: Entity, def: WeaponDef,
   const to = { x: target.pos.x, y: target.pos.y + hb.height * 0.6, z: target.pos.z };
   const dist = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
   if (dist > def.maxRange + 2) return false;
-  if (!w.lineOfSight(from, to)) return false;
+  if (!w.sightLine(from, to)) return false;
   if (unit.statuses.length > 0) removeStatusIf(w, unit, 'stealth', breaksOnFire);
   const ai = unit.troop?.ai ?? unit.npc?.ai;
   if (ai) ai.lastShot = w.time; // VF_FIRING in snapshots
@@ -1751,6 +1795,13 @@ export function unitFire(w: World, unit: Entity, target: Entity, def: WeaponDef,
     end = { x: to.x + Math.cos(a) * off, y: to.y + (w.rng.next() - 0.5) * 1.2, z: to.z + Math.sin(a) * off };
   }
   w.emit({ t: 'shot', src: unit.id, weapon: def.id, from, to: end, hit: hits > 0 ? target.id : undefined });
+  if (w.react && hits < pellets) {
+    // a miss flies on: into the straw behind him, through the lantern above
+    const l = Math.hypot(end.x - from.x, end.y - from.y, end.z - from.z) || 1;
+    const d = { x: (end.x - from.x) / l, y: (end.y - from.y) / l, z: (end.z - from.z) / l };
+    const past = raycastAll(w, from, d, Math.min(def.maxRange, l + 15), null, false);
+    w.react.onShot(from, d, past ? past.dist : l + 15, past, def.damage, def.dtype, unit.id);
+  }
   if (hits > 0) {
     dealDamage(w, {
       targetId: target.id,

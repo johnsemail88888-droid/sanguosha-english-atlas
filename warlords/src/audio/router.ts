@@ -12,23 +12,31 @@ import {
   fireRateOf,
   gunFlavorOf,
   gunSoundOf,
+  gunVoiceOf,
   hash01,
   isChainWeapon,
+  isHollow,
   isLordAbility,
   isProjectileWeapon,
   itemSoundOf,
+  OPENING_PAUSE,
   kingdomOfHero,
   pickupSoundOf,
   reloadTimeOf,
   stepSoundOf,
 } from './classify';
 import type { GunSound } from './classify';
+import { KillMoments, momentTags } from '../game/killMoments';
+import type { KillMoment } from '../game/killMoments';
+import { HitChain } from './hitChain';
 import type { MusicTrack } from './music';
 import type { LoopName } from './recipes/loops';
 import type { LoopOpts, PlayOpts, SfxHandle } from './sfx';
 import { closestOnSegment, distance } from './spatial';
 import { surfaceIndexFor } from './surfaces';
 import type { Surface, SurfaceIndex } from './surfaces';
+import { ReactSounds } from './react';
+import { pickSteps, rankWalker, type Walker } from './steps';
 
 export interface SoundSink {
   now(): number;
@@ -126,7 +134,8 @@ const WORLD_HAZARD: readonly [RegExp, LoopName][] = [
 const isTrap = (sub: string): boolean => /trap|lebu|bingliang|mine|hidden/.test(sub);
 
 function hazardLoop(sub: string): LoopName | null {
-  if (isTrap(sub)) return null;
+  // (the ground's own fire is one bed for all of it: audio/react.ts)
+  if (isTrap(sub) || sub === 'blaze' || sub === 'kindle' || sub === 'smoke' || sub === 'steam') return null;
   for (const [re, name] of WORLD_HAZARD) if (re.test(sub)) return name;
   return null;
 }
@@ -178,6 +187,10 @@ export const PROC_GAIN = 0.5;
 export const PROC_SIZE = 0.6;
 /** EMP pulses play the 'thunder' explosion at this (small) size. */
 export const EMP_SIZE = 0.6;
+/** Pitch of the kill confirm per streak step (双杀 … 无双): up the pentatonic scale, in semitones. */
+const STREAK_SEMITONES = [0, 2, 4, 7, 9] as const;
+/** Two kills / knocks at once (a grenade): the second confirm follows this much later (s), never swallowed. */
+const CONFIRM_STAGGER = 0.13;
 const horiz = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
 /** Rockets locked on you: the two-beep warning repeats this often (s). */
 export const LOCK_BEEP_EVERY = 0.8;
@@ -219,9 +232,11 @@ export class EventRouter {
   }
   private pendingLocal: PendingShot[] = [];
   private lastShotAt = new Map<EntityId, number>();
+  private lastLocalShot = -Infinity;
   private flags = new Map<EntityId, number>();
   private reloads = new Map<EntityId, SfxHandle[]>();
   private steps = new Map<EntityId, StepState>();
+  private readonly squad = new Set<EntityId>();
   private throttles = new Map<string, number>();
   private airdrops: AirdropTrack[] = [];
   /** recent landing thuds (so the sim's airdropLand and the view heuristic never double) */
@@ -237,10 +252,20 @@ export class EventRouter {
   /** rockets homing on the local hero (proj id → forget-after time) and the next warning beep */
   private locksOnMe = new Map<EntityId, number>();
   private nextLockBeep = 0;
+  /** streaks, first blood, revenge, assists (the HUD keeps its own: ui/hud/hitFeel.ts) */
+  private moments = new KillMoments();
+  private seeded = false;
+  private readonly chain = new HitChain();
+  /** when the next kill / knock confirm may start (CONFIRM_STAGGER) */
+  private nextConfirm = new Map<SfxName, number>();
   /** short-term combat heat 0..1 (nearby gunfire / explosions / damage) */
   heat = 0;
 
-  constructor(private readonly sink: SoundSink) {}
+  private readonly react: ReactSounds;
+
+  constructor(private readonly sink: SoundSink) {
+    this.react = new ReactSounds(sink);
+  }
 
   /** Forget all per-match state (new ViewSource). */
   reset(): void {
@@ -259,7 +284,12 @@ export class EventRouter {
     this.lastLocalReload = 0;
     this.lastLocalDowned = false;
     this.locksOnMe.clear();
+    this.moments = new KillMoments();
+    this.seeded = false;
+    this.chain.reset();
+    this.nextConfirm.clear();
     this.heat = 0;
+    this.react.reset();
   }
 
   /**
@@ -293,8 +323,11 @@ export class EventRouter {
   localFire(weaponId: string): void {
     const now = this.sink.now();
     const loc = this.safeLocal();
+    let hollow = false;
     if (loc) {
       const w = loc.weapons[loc.activeSlot];
+      // (rounds the host has not counted yet are gone already)
+      if (w && w.id === weaponId) hollow = isHollow(weaponId, w.mag - this.pendingLocal.reduce((n, p) => n + (p.weapon === weaponId ? 1 : 0), 0));
       if (w && w.id === weaponId && w.mag <= 0 && loc.reloading <= 0) {
         if (this.gate('dry', 0.22, now)) this.sink.play('dryFire', { local: true, priority: 4 });
         return;
@@ -308,7 +341,9 @@ export class EventRouter {
       this.sink.loop('flamer:local', 'flamer', { gain: 0.8, keepAlive: 0.22, priority: 4 });
       return;
     }
-    this.sink.play('gun', { variant: g, local: true, seed: hash01(weaponId), flavor: gunFlavorOf(weaponId), priority: 4, group: 'gun:local' });
+    const opening = g !== 'melee' && now - this.lastLocalShot > OPENING_PAUSE;
+    if (g !== 'melee') this.lastLocalShot = now;
+    this.sink.play('gun', { variant: gunVoiceOf(weaponId), local: true, seed: hash01(weaponId), flavor: gunFlavorOf(weaponId), priority: 4, group: 'gun:local', opening, hollow });
     if (g === 'pistol' || g === 'smg' || g === 'rifle' || g === 'dmr' || g === 'lmg' || g === 'sniper') {
       this.sink.play('casing', { delay: 0.32 + Math.random() * 0.15, local: true });
     }
@@ -389,6 +424,13 @@ export class EventRouter {
 
   private event(ev: GameEvent, view: ViewSource, localId: EntityId | null, now: number, batch: Batch): void {
     const lis = this.sink.listener();
+    if (!this.seeded) {
+      this.seeded = true;
+      this.moments.seed(view.players());
+    }
+    const clock = view.elapsed();
+    const bySquad = (ev.t === 'death' || ev.t === 'downed') && this.moments.bySquad(ev.target, clock);
+    const moment = this.moments.push(ev, localId, clock, (id) => view.get(id)?.kind === 'hero' || view.players().some((p) => p.entityId === id));
     switch (ev.t) {
       case 'shot':
         return this.onShot(ev, view, localId, now, batch, lis);
@@ -490,7 +532,7 @@ export class EventRouter {
         if (local) {
           this.sink.play('tinnitus', {});
           this.heat = Math.min(1, this.heat + 0.3);
-        }
+        } else if (ev.src !== undefined && ev.src === localId) this.confirm('knockConfirm', { gain: bySquad ? 0.6 : 1 }, now);
         return;
       }
       case 'revived': {
@@ -502,12 +544,12 @@ export class EventRouter {
         const local = ev.target === localId;
         if (ev.kind === 'hero') {
           this.sink.play('deathGong', { local });
-          if (ev.killer !== undefined && ev.killer === localId && !local) this.sink.play('killConfirm', { delay: 0.05 });
+          if (moment) this.onMoment(moment, now);
         } else if (ev.kind === 'troop' || ev.kind === 'npc') {
           const pos = this.entityPos(view, ev.target, 0.8);
           if (pos) this.sink.play('unitDeath', { pos });
           if (ev.killer !== undefined && ev.killer === localId && this.gate('kc:unit', 0.3, now)) {
-            this.sink.play('killConfirm', { gain: 0.45, pitch: 1.12 });
+            this.sink.play('killConfirm', { gain: bySquad ? 0.25 : 0.45, pitch: 1.12 });
           }
         }
         return;
@@ -579,6 +621,8 @@ export class EventRouter {
         this.sink.play(r.name, { pos: ev.pos, variant: r.variant });
         return;
       }
+      case 'react':
+        return this.react.event(ev, (id) => view.get(id), view.map, now);
       case 'gameOver': {
         const won = localId !== null && ev.result.winners.includes(localId);
         this.sink.music(won ? 'victory' : 'defeat');
@@ -587,6 +631,24 @@ export class EventRouter {
       default:
         return;
     }
+  }
+
+  /** A hero's death that is yours: the kill confirm climbs with the streak; an assist is one soft bell. */
+  private onMoment(m: KillMoment, now: number): void {
+    if (m.kind === 'assist') {
+      this.sink.play('assist', { delay: 0.05 });
+      return;
+    }
+    const tier = Math.min(STREAK_SEMITONES.length, m.streak);
+    const accent = momentTags(m).some((k) => k === 'first' || k === 'revenge' || k === 'ended');
+    this.confirm('killConfirm', { size: tier, pitch: 2 ** (STREAK_SEMITONES[tier - 1] / 12), flavor: accent ? 'accent' : undefined }, now);
+  }
+
+  /** Play a kill / knock confirm; several at once follow one another. */
+  private confirm(name: SfxName, o: PlayOpts, now: number): void {
+    const at = Math.max(now + 0.05, this.nextConfirm.get(name) ?? 0);
+    this.nextConfirm.set(name, at + CONFIRM_STAGGER);
+    this.sink.play(name, { ...o, delay: at - now });
   }
 
   /** sim `crateOpen` sfx: tier from the crate / airdrop entity at `pos` */
@@ -679,7 +741,7 @@ export class EventRouter {
       }
       if (this.consumeLocal(now, echo)) return;
       // shot not initiated by localFire (ability volley, charm auto-fire)
-      this.sink.play('gun', { variant: g, local: true, seed: hash01(ev.weapon), flavor: gunFlavorOf(ev.weapon), priority: 4, group: 'gun:local' });
+      this.sink.play('gun', { variant: gunVoiceOf(ev.weapon), local: true, seed: hash01(ev.weapon), flavor: gunFlavorOf(ev.weapon), priority: 4, group: 'gun:local' });
       return;
     }
     const d = distance(ev.from, lis);
@@ -697,7 +759,9 @@ export class EventRouter {
     const hero = shooter?.kind === 'hero';
     this.sink.play('gun', {
       pos: ev.from,
-      variant: g,
+      variant: gunVoiceOf(ev.weapon),
+      group: `gun:${g}`,
+      opening: hero && start - last > OPENING_PAUSE,
       seed: hash01(ev.weapon),
       flavor: gunFlavorOf(ev.weapon),
       priority: hero ? 2 : 1,
@@ -743,10 +807,15 @@ export class EventRouter {
   private onHit(ev: Extract<GameEvent, { t: 'hit' }>, view: ViewSource, localId: EntityId | null, now: number): void {
     const local = ev.target === localId;
     const target = view.get(ev.target);
+    // the ticks answer your own aim: a hit of your soldier / turret / summon is only heard where it lands
+    const own = ev.src !== undefined && ev.src === localId && !local && !ev.squad && ev.amount > 0;
+    const climb = own ? this.chain.pitch(ev.target, now) : 1;
+    if (own && ev.broke) this.sink.play('shieldBreak', {});
     if (ev.blocked) {
       const variant =
         ev.blocked === 'shield' ? 'shield' : ev.blocked === 'armor' ? 'armor' : ev.blocked === 'invuln' ? 'invuln' : ev.blocked === 'nullify' ? 'nullify' : 'dodge';
       this.sink.play('impact', { pos: local ? undefined : ev.pos, variant, gain: local ? 0.7 : 0.9 });
+      if (own && ev.blocked === 'shield' && !ev.broke) this.sink.play('shieldTick', { pitch: climb });
       return;
     }
     if (ev.dtype === 'zone') {
@@ -755,6 +824,7 @@ export class EventRouter {
     }
     if (local) {
       if (this.gate('hurt', 0.12, now)) this.sink.play('hurt', { size: Math.max(0.5, Math.min(1.6, ev.amount / 60)) });
+      if (ev.head) this.sink.play('hurtHead', {});
       this.heat = Math.min(1, this.heat + 0.08);
     } else if (ev.dtype === 'normal' || ev.dtype === 'pierce' || ev.dtype === 'melee' || ev.dtype === 'true') {
       let variant: Surface | 'flesh' = 'flesh';
@@ -767,9 +837,9 @@ export class EventRouter {
       this.sink.play('impact', { pos: ev.pos, variant, size: ev.dtype === 'melee' ? 1.4 : 1 });
       if (variant === 'flesh' && target?.armor && Math.random() < 0.35) this.sink.play('impact', { pos: ev.pos, variant: 'armor', gain: 0.5 });
     }
-    if (ev.src !== undefined && ev.src === localId && !local && ev.amount > 0) {
-      if (ev.head) this.sink.play('headshot', {});
-      else this.sink.play('hitmarker', { pitch: ev.amount >= 50 ? 0.85 : 1 });
+    if (own) {
+      if (ev.head) this.sink.play('headshot', { pitch: climb });
+      else this.sink.play('hitmarker', { pitch: climb * (ev.amount >= 50 ? 0.85 : 1) });
       // an armor soaked part of it: a dull tick on top (players learn armor matters)
       if (armorSoaked(ev) && this.gate('armorTick', 0.09, now)) this.sink.play('armorTick', {});
     }
@@ -795,7 +865,9 @@ export class EventRouter {
       if (downed) this.sink.downedUrgency(1 - Math.max(0, Math.min(1, local.downedRemaining / 12)));
     }
 
-    const walkers: { e: ViewEntity; d: number }[] = [];
+    const walkers: Walker[] = [];
+    this.squad.clear();
+    if (local) for (const m of local.squad) this.squad.add(m.id);
     const shielded: { e: ViewEntity; d: number }[] = [];
     let localShield = !!local && local.shield > 0 && !local.dead;
     const hazards: { e: ViewEntity; d: number; loop: LoopName }[] = [];
@@ -827,8 +899,11 @@ export class EventRouter {
           if (isLocal) localShield = true;
           else if (d < SHIELD_HUM_RANGE) shielded.push({ e, d });
         }
-        const maxD = e.kind === 'hero' ? 28 : 16;
-        if (d < maxD && !(e.flags & (VF_DEAD | VF_AIRBORNE)) && e.speed > (e.flags & VF_DOWNED ? 0.2 : 0.7)) walkers.push({ e, d });
+        const walks = !(e.flags & (VF_DEAD | VF_AIRBORNE)) && e.speed > (e.flags & VF_DOWNED ? 0.2 : 0.7);
+        // (your own steps take nobody's place)
+        const wk = !walks || isLocal ? null : rankWalker(e, d, lis, this.squad);
+        if (wk) walkers.push(wk);
+        else if (walks && isLocal) this.stepFor(e, 0.35, 1, dt);
         else this.steps.delete(e.id);
       } else if (e.kind === 'crate' || e.kind === 'airdrop') {
         const prev = this.flags.get(e.id);
@@ -845,16 +920,10 @@ export class EventRouter {
       }
     }
 
-    // footsteps for the closest movers
-    walkers.sort((a, b) => a.d - b.d);
-    for (let i = 0; i < walkers.length; i++) {
-      const { e } = walkers[i];
-      if (i >= 6) {
-        this.steps.delete(e.id);
-        continue;
-      }
-      this.stepFor(e, e.id === localId, dt);
-    }
+    // footsteps: the most dangerous movers, not the nearest (./steps.ts)
+    const heard = pickSteps(walkers);
+    for (const wk of heard) this.stepFor(wk.e, wk.gain, wk.rank <= 1 ? 2 - wk.rank : 0, dt);
+    if (heard.length < walkers.length) for (const wk of walkers) if (!heard.includes(wk)) this.steps.delete(wk.e.id);
     // hazard loops: nearest few
     hazards.sort((a, b) => a.d - b.d);
     let fires = 0;
@@ -876,6 +945,7 @@ export class EventRouter {
       this.sink.loop(`proj:${r.id}`, 'rocket', { pos: posOf(r), keepAlive: 0.15, profile: 'medium', priority: 2 });
     }
 
+    this.react.scan(ents, view.map, lis, now, dt);
     this.zoneAmbience(view, lis);
     this.trackAirdrops(view, now);
 
@@ -887,10 +957,11 @@ export class EventRouter {
       for (const id of this.steps.keys()) if (!alive.has(id)) this.steps.delete(id);
       for (const id of this.lastShotAt.keys()) if (!alive.has(id)) this.lastShotAt.delete(id);
       for (const [k, t] of this.throttles) if (now - t > 30) this.throttles.delete(k);
+      this.react.prune(now);
     }
   }
 
-  private stepFor(e: ViewEntity, isLocal: boolean, dt: number): void {
+  private stepFor(e: ViewEntity, gain: number, priority: number, dt: number): void {
     const mounted = !!(e.flags & VF_MOUNTED) || !!e.mount;
     const kind = e.flags & VF_DOWNED ? 'crawl' : stepSoundOf(e.kind, e.sub, mounted);
     const rate =
@@ -914,9 +985,10 @@ export class EventRouter {
     if (kind === 'foot') variant = this.surfaces?.floorAt(pos) ?? 'dirt';
     if (variant === 'soft' || variant === 'metal') variant = 'dirt';
     const size = (e.flags & VF_SPRINTING ? 1.2 : 1) * (e.kind === 'hero' ? 1 : 0.8);
-    const gain = isLocal ? 0.35 : e.kind === 'hero' ? 1 : 0.6;
-    this.sink.play('footstep', { variant, pos, size, gain, priority: isLocal ? 1 : 0 });
-    if (kind === 'hoof') this.sink.play('footstep', { variant, pos, size: size * 0.8, gain: gain * 0.8, delay: 0.075, priority: 0 });
+    // (heroes in a group of their own: a squad on the march cannot use up their voices)
+    const group = e.kind === 'hero' ? 'footstep:hero' : undefined;
+    this.sink.play('footstep', { variant, pos, size, gain, priority, group });
+    if (kind === 'hoof') this.sink.play('footstep', { variant, pos, size: size * 0.8, gain: gain * 0.8, delay: 0.075, priority: 0, group });
   }
 
   private startReload(id: EntityId, weaponId: string | undefined, total: number, pos: Vec3 | undefined): void {

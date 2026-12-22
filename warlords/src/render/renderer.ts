@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import type { Vec3 } from '../core/math';
 import { dirFromYawPitch } from '../core/math';
 import type { AbilitySlot, EntityId, GameEvent, ViewEntity } from '../core/types';
-import { VF_DANCING, VF_DEAD, VF_DOWNED, VF_MOUNTED, VF_SPRINTING, VF_STUNNED } from '../core/types';
+import { VF_AIRBORNE, VF_DANCING, VF_DEAD, VF_DODGING, VF_DOWNED, VF_MOUNTED, VF_SPRINTING, VF_STUNNED } from '../core/types';
 import { ABILITY_BY_ID, ABILITY_HERO, HERO_BY_ID, WEAPON_BY_ID, heroAbility } from '../data';
 import { settings, type Quality, type UserSettings } from '../game/settings';
 import { SCOPE_AT, SCOPE_FADE, type AimSnapshot } from '../game/aimFeel';
@@ -18,6 +18,8 @@ import { arrowSpeedMul, blockedAt, lockCandidates, predictImpact, type AimAidsVi
 import type { ViewSource } from './view';
 import { HERO_VIEW_RANGE, groundVariant, presetPixelRatio, qualityPreset, type CharacterArt, type QualityPreset } from './quality';
 import { AdaptiveResolution, adaptiveFloor } from './adaptiveRes';
+import { BLADE_ID } from '../sim/blade';
+import { bladeTarget, LocalBlade } from './localBlade';
 import { LocalFirePredictor, type LocalFireGate } from './localFire';
 import { sharedUniforms, disposeSharedMaterials } from './core/materials';
 import { SKY } from './palette';
@@ -29,12 +31,17 @@ import { buildWater, type WaterMesh } from './scene/water';
 import { PostChain } from './scene/post';
 import { installSkyFog } from './scene/skyfog';
 import { DepthCuller } from './scene/depthCull';
+import { cropHeights } from './world/farmFields';
 import { buildWorld, type WorldBuild } from './world/world';
+import { surfaceAt } from './vfx/surfaces';
 import { FireSystem } from './world/fires';
 import { GrassField } from './scene/grass';
+import { ReactLayer, mapReacts, reactHazard, type ReactStats } from './react/reactLayer';
+import { idleWind } from './react/wind';
 import { PickWorld } from './camera/pick';
 import { CameraOccluders } from './camera/camOccluders';
 import { TpsCameraRig, tpsCameraPose, PITCH_LIMIT, adsPull } from './camera/tpsCamera';
+import type { LeadInput } from './camera/leads';
 import { FirstPersonView, firstPersonPose, fpEyeOf } from './camera/firstPerson';
 import { EntityManager } from './entities/manager';
 import { preloadCharacterArt } from './models/preload';
@@ -140,6 +147,8 @@ export class GameRenderer {
   private readonly world: WorldBuild;
   private readonly fires: FireSystem;
   private readonly grass: GrassField;
+  /** fire, wind, water and the things of the map that react (null: a map without any) */
+  private readonly react: ReactLayer | null;
   private readonly post: PostChain;
   private readonly pickWorld: PickWorld;
   private readonly rig: TpsCameraRig;
@@ -181,6 +190,8 @@ export class GameRenderer {
   private unsubSettings: () => void;
   // local control (from InputController)
   private look = { yaw: 0, pitch: 0, ads: false, fire: false, fresh: false, fp: false };
+  /** free look (touch): the camera is turned this far away from the aim (radians) */
+  private readonly freeLook = { yaw: 0, pitch: 0 };
   private spectateId: EntityId | null = null;
   /** spectate from the watched hero's eye (V) instead of over his shoulder */
   private spectateFp = false;
@@ -197,6 +208,12 @@ export class GameRenderer {
   private readonly firePredictor = new LocalFirePredictor();
   private readonly fireGate: LocalFireGate = { canShoot: false, reloading: false, noReload: false };
   private readonly fireWeapon = { id: '', slot: 0, mag: 0 };
+  /** your own blade: drawn at once, and the hit stop (localBlade.ts) */
+  private readonly blade = new LocalBlade();
+  private bladeKey = false;
+  /** the trigger would strike now: empty magazine, somebody at arm's length (the touch button shows it) */
+  bladeReady = false;
+  private readonly bladeSquad = new Set<EntityId>();
   /** far plane actually in use (drawDistance, extended to keep far heroes on screen) */
   private farNow = 0;
   private ctx: EntityCtx | null = null;
@@ -268,6 +285,7 @@ export class GameRenderer {
     this.camera = new THREE.PerspectiveCamera(s.fov, 1, 0.1, this.preset.drawDistance);
     this.rig = new TpsCameraRig(this.camera);
     this.rig.baseFov = s.fov;
+    this.rig.motion = s.cameraMotion;
     this.fp = new FirstPersonView(this.camera);
 
     const map = view.map;
@@ -278,6 +296,9 @@ export class GameRenderer {
     this.sky = createSkyLayer(map.size, SUN_DIR);
     this.scene.add(this.sky.group);
     this.lights = new SceneLights(this.scene);
+    // (before the ground and the water: they compile the fire's part of their shaders in)
+    this.fx = new Effects(this.scene, this.preset.vfxLights);
+    this.react = mapReacts(map) ? new ReactLayer(map, this.fx, this.preset.worldDetail === 'low') : null;
     // (short draw distances: finer terrain chunks, culled closer to the view)
     this.terrain = buildTerrain(map, { chunks: this.preset.drawDistance <= 240 ? 8 : 4 });
     this.scene.add(this.terrain.group);
@@ -287,15 +308,16 @@ export class GameRenderer {
     this.world = buildWorld(map, { art: this.preset.worldArt, detail: this.preset.worldDetail });
     this.scene.add(this.world.group);
     for (const g of [this.terrain.group, this.world.group]) for (const o of g.children) if ((o as THREE.Mesh).isMesh && !(o as THREE.InstancedMesh).isInstancedMesh) this.depthCull.add(o as THREE.Mesh);
-    this.fires = new FireSystem(this.scene, this.world.fires);
+    this.fires = new FireSystem(this.scene, this.world.fires, this.react !== null);
     this.pickWorld = new PickWorld(map);
     // roof shells / under dock decks: the camera boom stops short of them (no black inside faces)
     this.pickWorld.setCameraOccluders(new CameraOccluders(this.world.cameraOccluders, map.size));
     // ground visuals follow the displayed rim shape (scene/rimShape.ts); pick / camera keep the sim heights
     this.grass = new GrassField(displayMap(map), this.pickWorld);
     this.scene.add(this.grass.mesh);
-    this.fx = new Effects(this.scene, this.preset.vfxLights);
     this.fx.groundY = (x, z) => this.pickWorld.groundHeight(x, z);
+    this.fx.cropY = cropHeights(map);
+    this.fx.surfaceAt = (x, y, z) => surfaceAt(map, x, y, z, this.pickWorld.groundHeight(x, z));
     this.fx.entityPos = (id, out) => {
       const c = this.entities.character(id);
       if (!c) return false;
@@ -305,6 +327,10 @@ export class GameRenderer {
     this.fx.shakeAt = (pos, intensity, radius) => this.shakeAt(pos, intensity, radius);
     this.scene.add(this.fx.group);
     this.scene.add(this.entities.group);
+    if (this.react) {
+      this.scene.add(this.react.group);
+      this.entities.skip = (e) => e.kind === 'hazard' && reactHazard(e.sub);
+    }
     this.scene.add(this.glints.group);
     this.zone = new ZoneVisual(displayMap(map));
     this.scene.add(this.zone.group);
@@ -314,6 +340,7 @@ export class GameRenderer {
       bloom: this.preset.bloom,
       vignette: this.preset.post,
       msaa: this.preset.msaa,
+      heat: this.preset.bloom && this.react !== null,
     });
     this.post.setOverlay(this.fp.viewmodel);
     this.applyQuality();
@@ -346,6 +373,7 @@ export class GameRenderer {
     if (this.holdRender) this.lastFrameAt = -1;
     else this.adaptResolution();
     sharedUniforms.uTime.value = this.time;
+    if (!this.react) idleWind(this.time);
     updateAuraShared(this.time);
 
     const view = this.view;
@@ -355,12 +383,16 @@ export class GameRenderer {
     this.squad.clear();
     if (local) for (const s of local.squad) this.squad.add(s.id);
 
-    // 1. camera first (entities + nameplates read it)
+    // 1. camera first (entities + nameplates read it); a deck that has gone under blocks nothing
+    this.pickWorld.syncThings(view.entities());
     this.updateCamera(d, localEnt, local?.dead ?? false, local);
 
     // 2. entities
-    const ctx = this.entityCtx(d, localId, local);
+    // the blade landed: bodies and hands hold for a moment, the look and everybody's place go on
+    const pose = this.blade.stopped(this.time) ? 0 : d;
+    const ctx = this.entityCtx(pose, localId, local);
     ctx.focusPos = this.cameraFocus(localEnt);
+    ctx.eye = this.rig.mode === 'first' || this.rig.mode === 'spectateFirst';
     this.entities.sync(view.entities(), ctx);
     this.glints.update(view.entities(), localId, this.camera.position, this.time, this.zoomNow, ctx.blocked);
 
@@ -385,7 +417,7 @@ export class GameRenderer {
     const scoped = this.aim ? this.aim.scoped : this.look.ads && this.adsZoom >= 3 && this.zoomNow >= 1.8;
     const specEnt = this.rig.mode === 'spectateFirst' && this.spectateId !== null ? view.get(this.spectateId) : undefined;
     this.fp.sync(
-      d,
+      pose,
       localEnt,
       local,
       localEnt ? this.entities.character(localEnt.id) : undefined,
@@ -409,11 +441,17 @@ export class GameRenderer {
         fx: this.fx,
         entities: this.entities,
         localId,
+        heroOf: (id) => {
+          const e = this.view.get(id);
+          return e?.kind === 'hero' ? e.sub : undefined;
+        },
         consumePredictedShot: (weaponId) => this.firePredictor.confirmHostShot(this.time, weaponId),
+        consumePredictedSwing: () => this.blade.confirm(),
         lang: settings.get().lang,
         time: this.time,
         camPos: this.camera.position,
       });
+      this.react?.handle(evs);
       this.trackLocalDamage(evs, localId);
       this.skillCastFlash(evs, localId, localEnt, local);
     }
@@ -426,7 +464,9 @@ export class GameRenderer {
     const focus = localEnt ? _v.set(localEnt.x, localEnt.y, localEnt.z) : _v.copy(this.camera.position);
     this.lights.follow(focus);
     this.fires.update(d, this.camera.position, this.time);
-    this.grass.update(this.camera.position);
+    this.react?.update(d, this.time, view.entities(), this.camera.position, this.camera);
+    if (this.react) this.post.setHeat(this.react.heat);
+    this.grass.update(this.camera.position, this.camera);
     this.zone.update(view.zone(), this.camera.position, d);
     this.fx.update(d);
     this.damagePulse = Math.max(0, this.damagePulse - d * 1.6);
@@ -456,6 +496,23 @@ export class GameRenderer {
     }
     const js = performance.now() - frameStart;
     this.jsMs += (js - this.jsMs) * (this.jsMs === 0 ? 1 : 0.1);
+  }
+
+  /** Dev harness: live through `seconds` without drawing (30 steps a second), to look at a moment later on. */
+  advance(seconds: number, step: (dt: number) => void): void {
+    const hold = this.holdRender;
+    this.holdRender = true;
+    for (let left = seconds; left > 1e-6; left -= 1 / 30) {
+      const dt = Math.min(left, 1 / 30);
+      step(dt);
+      this.frame(dt);
+    }
+    this.holdRender = hold;
+  }
+
+  /** What the reactions draw right now (null: a map without any). */
+  reactStats(): ReactStats | null {
+    return this.react?.stats ?? null;
   }
 
   /**
@@ -496,6 +553,7 @@ export class GameRenderer {
     this.updateCamera(0, localEnt, local?.dead ?? false, local);
     const ctx = this.entityCtx(0, localId, local);
     ctx.focusPos = this.cameraFocus(localEnt);
+    ctx.eye = this.rig.mode === 'first' || this.rig.mode === 'spectateFirst';
     this.entities.sync(view.entities(), ctx);
     this.addWarmSamples();
     // every object visible for the compile (pools / hidden meshes still need their programs)
@@ -746,6 +804,11 @@ export class GameRenderer {
     return this.skillPreview.status;
   }
 
+  /** The unit under the crosshair at the last pick (指认 on the T wheel names him). */
+  aimTarget(): EntityId | null {
+    return this.lastPick?.aimTargetId ?? null;
+  }
+
   /**
    * What the HUD draws from the world this frame (weapons spec C4 / C6 / C7 / C8,
    * computed once per frame on demand): the range to the crosshair point, where
@@ -863,6 +926,12 @@ export class GameRenderer {
     this.look.fp = firstPerson;
   }
 
+  /** Free look (touch eye button): turn the camera away from the aim; the crosshair ray, pick() and the hero stay. */
+  setFreeLook(yaw: number, pitch: number): void {
+    this.freeLook.yaw = yaw;
+    this.freeLook.pitch = pitch;
+  }
+
   /** The camera is the local hero's eye this frame (first-person view). */
   get firstPerson(): boolean {
     return this.fp.active;
@@ -973,6 +1042,7 @@ export class GameRenderer {
     this.skillPreview.dispose();
     this.fires.dispose();
     this.grass.dispose();
+    this.react?.dispose();
     this.world.dispose();
     this.water.dispose();
     this.terrain.dispose();
@@ -1238,10 +1308,13 @@ export class GameRenderer {
     // then apply from that switch or the next match on.
     if (!this.lightSlots || shadowsChanged) this.lightSlots = { fires: p.brazierLights, vfx: p.vfxLights };
     this.fires.setLightCount(this.lightSlots.fires);
+    this.fires.setAmbient(p.particles);
+    this.react?.setQuality(p);
+    this.react?.things.setShading(p.worldArt, p.shading === 'basic');
     this.grass.setDensity(p.grass);
     this.fx.setBudget(p.particles, this.lightSlots.vfx);
     // mid-match: bloom's programs compile over the next frames, not in one
-    this.post.configure({ bloom: p.bloom, vignette: p.post, msaa: p.msaa }, this.frameNo > 0);
+    this.post.configure({ bloom: p.bloom, vignette: p.post, msaa: p.msaa, heat: p.bloom && this.react !== null }, this.frameNo > 0);
     // character art tier (AI-art vs procedural bodies) follows the active preset, incl. opts.quality
     this.entities.setCharacterArt(p.glbCharacters);
     // textured buildings (the ground follows setWorldArtQuality)
@@ -1259,6 +1332,7 @@ export class GameRenderer {
     // (against the tier asked for last: switching back mid-switch cancels it)
     if (u.quality !== this.wantedQuality) this.setQuality(u.quality);
     this.rig.baseFov = u.fov;
+    this.rig.motion = u.cameraMotion;
     // 自动's render-scale cap moved (a new benchmark, 自动 turned on / off): a new adaptive ceiling
     const cap = autoScaleCap(u);
     if (cap !== this.scaleCap) {
@@ -1283,6 +1357,7 @@ export class GameRenderer {
         fx: this.fx,
         blocked: (a, b) => this.pickWorld.segmentBlocked(a, b),
         groundY: (x, z) => this.pickWorld.groundHeight(x, z),
+        deckShift: this.react ? (e) => this.react?.things.deckShift(e.x, e.y, e.z) ?? 0 : undefined,
         characterDistance: this.preset.characterDistance,
         lodScale: this.preset.lodScale,
         badges: this.entities.badges,
@@ -1337,6 +1412,9 @@ export class GameRenderer {
     }
   }
 
+  /** what the camera leads follow (one object, refilled every frame) */
+  private readonly leadIn: LeadInput = { id: -1, x: 0, y: 0, z: 0, yaw: 0, airborne: false, sprinting: false, dodging: false };
+
   private updateCamera(dt: number, localEnt: ViewEntity | undefined, localDead: boolean, local: ReturnType<ViewSource['local']> = null): void {
     const rig = this.rig;
     const dead = localDead || (localEnt ? (localEnt.flags & VF_DEAD) !== 0 : false);
@@ -1346,11 +1424,12 @@ export class GameRenderer {
       rig.orbitFromBehind();
     } else if (!dead) this.localDeadAt = -1;
     if (this.freeCam) {
+      rig.leads.reset();
       rig.setPose(this.freeCam.pos, this.freeCam.yaw, this.freeCam.pitch);
       rig.setZoom(1, dt);
     } else if (localEnt && !dead) {
-      const yaw = this.look.fresh ? this.look.yaw : localEnt.yaw;
-      let pitch = this.look.fresh ? this.look.pitch : localEnt.pitch;
+      const yaw = (this.look.fresh ? this.look.yaw : localEnt.yaw) + this.freeLook.yaw;
+      let pitch = (this.look.fresh ? this.look.pitch : localEnt.pitch) + this.freeLook.pitch;
       // the aim's eased zoom (each class's ADS time, the scope's steps); without one: the data zoom, smoothed
       const aim = this.aim;
       const zoom = aim ? aim.zoom : this.adsZoom;
@@ -1361,7 +1440,7 @@ export class GameRenderer {
         const rv = local?.channel?.revive;
         const target = rv !== undefined && rv !== localEnt.id && !local?.downed ? this.view.get(rv) : undefined;
         this.reviveLook += ((target ? 1 : 0) - this.reviveLook) * (1 - Math.exp(-dt * 7));
-        const eye = this.fp.eyeHeight(localEnt, dt, !!target);
+        const eye = this.fp.eyeHeight(localEnt, dt, !!target) + (this.react?.things.deckShift(localEnt.x, localEnt.y, localEnt.z) ?? 0);
         if (target) this.reviveTarget = { x: target.x, y: target.y, z: target.z };
         if (this.reviveLook > 0.002 && this.reviveTarget) {
           const t = this.reviveTarget;
@@ -1376,7 +1455,18 @@ export class GameRenderer {
       }
       if (aim) rig.setZoomNow(zoom);
       else rig.setZoom(zoom, dt);
+      const l = this.leadIn;
+      l.id = localEnt.id;
+      l.x = localEnt.x;
+      l.y = localEnt.y;
+      l.z = localEnt.z;
+      l.yaw = localEnt.yaw;
+      l.airborne = (localEnt.flags & VF_AIRBORNE) !== 0;
+      l.sprinting = (localEnt.flags & (VF_SPRINTING | VF_DOWNED)) === VF_SPRINTING;
+      l.dodging = (localEnt.flags & VF_DODGING) !== 0;
+      rig.leads.update(dt, l);
     } else {
+      rig.leads.reset();
       // dead / not spawned: the death moment, then spectate a target (over the shoulder or from
       // his eye, V), else orbit
       const target = this.spectateId !== null ? this.view.get(this.spectateId) : undefined;
@@ -1498,12 +1588,39 @@ export class GameRenderer {
     if (falloff > 0) this.rig.shake.add(intensity * falloff);
   }
 
+  /** The blade key went down (mountGame hands over the input frame's actions). */
+  strike(): void {
+    this.bladeKey = true;
+  }
+
   private trackLocalDamage(evs: readonly GameEvent[], localId: EntityId | null): void {
     if (localId === null) return;
     for (const ev of evs) {
+      if (ev.t === 'hit' && ev.src === localId && ev.dtype === 'melee' && !ev.squad && !ev.blocked && ev.amount > 0) {
+        const knock = ev.full !== undefined || evs.some((k) => (k.t === 'downed' || k.t === 'death') && k.target === ev.target);
+        this.blade.landed(this.time, knock);
+        this.rig.shake.add(knock ? 0.3 : 0.18);
+      }
       if (ev.t === 'hit' && ev.target === localId && !ev.blocked && ev.amount > 0) {
         this.damagePulse = Math.min(1, this.damagePulse + Math.min(0.6, ev.amount / 120));
         this.rig.shake.add(Math.min(0.25, ev.amount / 300));
+      }
+    }
+  }
+
+  /** Your stroke, on the frame you pressed. */
+  private drawStroke(ent: ViewEntity): void {
+    const def = WEAPON_BY_ID[BLADE_ID];
+    const view = this.entities.character(ent.id);
+    view?.onMelee();
+    if (this.fp.active) this.fp.onShot(BLADE_ID);
+    const p = _v.set(ent.x, ent.y + 1.1, ent.z);
+    this.fx.slash(p, this.look.fresh ? this.look.yaw : ent.yaw, def?.melee?.range ?? 2.2, def?.melee?.arcDeg ?? 100, this.fx.kingdomColor(ent.kingdom, 1.8));
+    for (const cb of this.fireSubs) {
+      try {
+        cb(BLADE_ID);
+      } catch (err) {
+        console.error('[render] onLocalFire subscriber failed', err);
       }
     }
   }
@@ -1540,6 +1657,21 @@ export class GameRenderer {
       weapon.mag = w.mag;
     }
     const def = w ? WEAPON_BY_ID[w.id] : undefined;
+    const key = this.bladeKey;
+    this.bladeKey = false;
+    this.bladeReady = false;
+    if (ent && local) {
+      const empty = !!w && !!def && !def.melee && def.magSize > 0 && w.mag - this.firePredictor.outstanding(w.id) <= 0;
+      let auto = false;
+      if (empty && gate.canShoot) {
+        this.bladeSquad.clear();
+        for (const m of local.squad) this.bladeSquad.add(m.id);
+        auto = bladeTarget(ent, this.look.fresh ? this.look.yaw : ent.yaw, this.view.entities(), this.bladeSquad);
+        this.bladeReady = auto;
+        auto &&= held;
+      }
+      if (this.blade.update(this.time, auto, key, gate.canShoot)) this.drawStroke(ent);
+    }
     const shots = this.firePredictor.update(this.time, dt, held, weapon, def, gate);
     if (shots <= 0 || !ent || !w) return;
     const view = this.entities.character(ent.id);

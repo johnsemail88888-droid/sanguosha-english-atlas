@@ -236,3 +236,28 @@ describe('PickWorld', () => {
     expect(w.staticDistance({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 5)).toBe(0);
   });
 });
+
+describe('things of the map that are gone', () => {
+  const deck: Collider = { kind: 'box', cx: 0, cy: 1, cz: 0, hx: 6, hy: 0.5, hz: 2, rot: 0 };
+  const map = (): MapData => {
+    const m = flatMap([{ kind: 'cyl', x: 20, z: 0, r: 1, y0: 0, y1: 3 }, deck]);
+    m.things = [{ id: 'boat', type: 'boat', x: 0, y: 1.5, z: 0, rot: 0, sx: 12, sy: 1, sz: 4, col: [1, 1] }];
+    return m;
+  };
+  const say = (flags: number): ViewEntity => ({ id: 9, kind: 'thing', sub: 'boat', name: 'boat', x: 0, y: 1.5, z: 0, yaw: 0, pitch: 0, hp: 1, maxHp: 1, flags, speed: 0, shield: 0 }) as ViewEntity;
+  const o = { x: -20, y: 1, z: 0 };
+  const d = { x: 1, y: 0, z: 0 };
+
+  it('a sunken deck blocks neither the camera nor the crosshair, a floating one does', () => {
+    const w = new PickWorld(map());
+    w.syncThings([say(0)]);
+    expect(w.raycast(o, d, 60)?.dist).toBeCloseTo(14, 3);
+    w.syncThings([say(VF_DEAD)]);
+    expect(w.raycast(o, d, 60)?.dist).toBeCloseTo(39, 3);
+    expect(w.segmentBlocked(o, { x: 10, y: 1, z: 0 })).toBe(false);
+    expect(w.cameraDistance(o, d, 30)).toBe(Infinity);
+    expect(w.pointInCollider(0, 1, 0)).toBe(false);
+    w.syncThings([say(0)]);
+    expect(w.raycast(o, d, 60)?.dist).toBeCloseTo(14, 3);
+  });
+});

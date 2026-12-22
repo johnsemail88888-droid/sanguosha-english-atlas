@@ -34,14 +34,17 @@ import type {
   WeaponInstance,
   ZoneView,
 } from '../core/types';
-import { BTN_ADS, BTN_FIRE, BTN_FIRST_PERSON, SIM_DT, emptyInput } from '../core/types';
-import type { GameMode } from '../core/types';
-import { ROLE_BY_ID, isPassiveAbility } from '../data';
+import { BTN_ADS, BTN_FIRE, BTN_FIRST_PERSON, DENY_CHAT, SIM_DT, emptyInput } from '../core/types';
+import type { AccuseWhy, GameMode } from '../core/types';
+import { LORD_SQUAD_BONUS, ROLE_BY_ID, isPassiveAbility } from '../data';
 import { aimProfile, stepAdsT } from '../data/weaponFeel';
+import { strikeBlade } from './blade';
 import { adsMoveMul, raiseFromSprint } from './handling';
 import type { AbilityDef, HeroDef, WeaponDef } from '../data/types';
-import { NAV_MAIN, buildNavGrid, locateNode, findPath as navFindPath } from './map/nav';
-import type { NavGrid } from './map/nav';
+import { NAV_MAIN, buildNavGrid, forkNav, locateNode, findPath as navFindPath, rebuildNavAreas } from './map/nav';
+import { Reactions } from './react/reactions';
+import { nameless } from './react/secret';
+import type { NavGrid, NavRect } from './map/nav';
 import { generateMap } from './map/generate';
 import type {
   AbilityCtx,
@@ -62,6 +65,7 @@ import type { CameraRig } from './aim';
 import { HookDispatcher } from './hooks';
 import type { AbilityEntry } from './hooks';
 import { createBasicBot } from './ai/basicBot';
+import { reedsHide } from './ai/elements';
 import { BasicNpcBrain } from './ai/npcBrain';
 import { forgetPath } from './ai/steer';
 import { BasicTroopBrain } from './ai/troopBrain';
@@ -100,7 +104,7 @@ import { BASE_DODGE_CHARGES, DEBUFF_STATUSES, defaultModifiers } from './ext';
 export { BASE_DODGE_CHARGES } from './ext';
 import { hazardIsHarmful, hazardRuntimeFrom, updateHazards } from './hazards';
 import type { HazardRuntime } from './hazards';
-import { isHostile, knownRoleFor } from './hostility';
+import { FEUD_DEALT, FEUD_HURT, FEUD_TIME, isHostile, knownRoleFor } from './hostility';
 import './items';
 import {
   AIRDROP_FALL_TIME,
@@ -116,9 +120,13 @@ import type { CollisionWorld, MoveMods, MoveState } from './physics';
 import {
   CHAR_HEIGHT,
   CHAR_RADIUS,
+  DODGE_DISTANCE,
+  DODGE_TIME,
   WALK_SPEED,
   brakeForcedEnd,
   buildCollisionWorld,
+  dashTicks,
+  dodgeDirection,
   findFreeSpot,
   findOpenGround,
   forcedMove,
@@ -136,7 +144,11 @@ import {
   pickBountyTarget,
   reviveHero,
   tickDowned,
+  REST_AFTER,
+  REST_CAP,
+  REST_RATE,
 } from './rules';
+import { MatchLog } from './recap';
 import { ViewCache, buildSnapshot } from './snapshot';
 import { EntityGrid } from './spatial';
 import {
@@ -154,6 +166,7 @@ import {
 } from './status';
 import type { ControlState } from './status';
 import { spawnSquad, updateTroops, updateTurrets } from './troops';
+import { checkOpenWin, openSpawn, tickOpen } from './openBattle';
 import { Zone, ZONE_DAMAGE_PERIOD } from './zone';
 
 export interface CreateMatchOptions {
@@ -178,6 +191,9 @@ export interface CreateMatchOptions {
 }
 
 /** Host-side per-hero runtime state that is not part of the network contract. */
+/** What a hit was besides its source: DamageRequest.cause / arrow (rules.ts, recap.ts). */
+export type Blow = Pick<DamageRequest, 'cause' | 'arrow'>;
+
 export interface HeroRuntime {
   def: HeroDef;
   abilities: AbilityEntry[];
@@ -198,11 +214,26 @@ export interface HeroRuntime {
   downedBySource?: EntityId;
   /** the hero who downed us did it personally (not via troops / summons) — kept in case the source despawns */
   downedDirect?: boolean;
+  /** …and how (an element, a borrowed arrow): a hero who bleeds out died of that */
+  downedHow?: Blow;
+  /** kills by an element: nobody else's scoreboard shows them before the end */
+  quietKills?: number;
+  /** 还你的箭: rounds of hero `id` he fires next */
+  lent?: { id: EntityId; n: number };
   bountyKills: number;
+  /** 指认 / 担保: when he last spoke up (SPEAK_GAP), and whether his 遗言 is spent */
+  spokeAt?: number;
+  /** 「冤枉！」 has its own clock: an answer must not wait for one's last accusation */
+  deniedAt?: number;
+  /** 跳身份: when he last changed his claim (CLAIM_GAP) */
+  claimedAt?: number;
+  willSpent?: boolean;
   baseMaxHp: number;
   appliedHpBonus: number;
   markId?: EntityId;
   deathAt?: number;
+  /** 明阵营: this death is in the score */
+  fallCounted?: boolean;
   lastMoveMods?: PredictionMoveMods;
   lastArmor: string | null;
   lastMount: string | null;
@@ -222,6 +253,8 @@ export interface HeroRuntime {
   bloom: number;
   /** sprint-to-fire: the gun comes up from a sprint until this time (no shot, adsT held at 0; sim/handling.ts) */
   sprintOutUntil: number;
+  /** the blade is still coming round until then (sim/blade.ts) */
+  bladeUntil: number;
   /** a semi-auto press waiting for the gun (fire buffer, sim/handling.ts FIRE_BUFFER): when it came, −1 none */
   fireQueuedAt: number;
   /** last 「需要桃！」 call made with F while downed (callForHelp) */
@@ -260,18 +293,28 @@ const MAX_ACTIONS_PER_TICK = 24;
 /** public events kept for SimExt.publicEventsSince (AI-1) */
 export const PUBLIC_EVENT_LOG = 2048;
 const DODGE_RECHARGE = 8;
-const DODGE_DISTANCE = 4.5;
-const DODGE_TIME = 0.35;
 const WEAPON_SWAP_TIME = 0.25;
 const ATTACK_MEMORY = 10;
 /** half-life (s) of the per-pair tally of damage a hero dealt another by his own hand (heroHarm) */
 const HARM_HALF_LIFE = 3;
 const MARK_TIME = 12;
+/** 指认 / 担保: seconds between one hero's lines (the chat stays readable) */
+const SPEAK_GAP = 6;
+/** seconds between two changes of one hero's claim */
+const CLAIM_GAP = 1;
+/** 遗言: a dead hero may still name one hero this long (s) after his death */
+export const WILL_TIME = 40;
+/** …and a little for the trip of a line sent in his last second */
+const WILL_GRACE = 1.5;
+/** …a bot takes this long (s) to say his */
+const BOT_WILL_DELAY = 2.5;
 /** a downed hero's F 「需要桃！」 call repeats at most this often (s) */
 export const HELP_CALL_GAP = 3;
 const AIRDROP_RADIUS = 1.0;
 /** airdrops stay this far from the map edge */
 const AIRDROP_EDGE_MARGIN = 25;
+/** …and at least this far (m) from a living crown, while the circle is larger than that */
+const AIRDROP_CROWN_GAP = 58;
 /** A* searches started per tick (more are refused; callers retry later) */
 const PATH_BUDGET_PER_TICK = 1;
 /** A* node expansions per search (caps the worst single search at ~1–2 ms) */
@@ -290,7 +333,7 @@ const PATH_CACHE_CELL = 4;
 const PATH_CACHE_MAX = 768;
 const EMPTY_INPUT = emptyInput();
 
-const KIND_ORDER: EntityKind[] = ['hero', 'troop', 'npc', 'projectile', 'loot', 'crate', 'airdrop', 'turret', 'hazard'];
+const KIND_ORDER: EntityKind[] = ['hero', 'troop', 'npc', 'projectile', 'loot', 'crate', 'airdrop', 'turret', 'hazard', 'thing'];
 
 export class World implements SimExt, SimHost {
   readonly map: MapData;
@@ -305,6 +348,8 @@ export class World implements SimExt, SimHost {
   readonly history = new LagHistory();
   readonly zone: Zone;
   readonly airdropSchedule = new AirdropSchedule();
+  /** the match's story so far (战报 on the end screen, sim/recap.ts) */
+  readonly matchLog = new MatchLog();
   readonly hooks: HookDispatcher;
   readonly slots: PlayerSlot[] = [];
   readonly hazardRt = new Map<EntityId, HazardRuntime>();
@@ -351,7 +396,7 @@ export class World implements SimExt, SimHost {
   /** victim → attacker → time of his last hit that was not a lingering effect (hitByHandRecently) */
   private handLog = new Map<EntityId, Map<EntityId, number>>();
   /** victim hero → attacker hero → decaying damage he dealt by his own hand (heroHarm) */
-  private harmLog = new Map<EntityId, Map<EntityId, { amt: number; at: number }>>();
+  private harmLog = new Map<EntityId, Map<EntityId, { amt: number; at: number; dealtAt: number; hurtAt: number }>>();
   private expiries = new Map<EntityId, number>();
   private removals = new Map<EntityId, number>();
   private turretAis = new Map<EntityId, { nextScan: number }>();
@@ -361,12 +406,20 @@ export class World implements SimExt, SimHost {
   readonly lootDiscards = new Map<EntityId, EntityId>();
   private resultValue: GameResult | null = null;
   private winCheckRequested = true;
+  /** 明阵营 (openBattle.ts): knock-outs of the lord's side / of the rebels */
+  readonly openFalls = { lord: 0, rebel: 0 };
   private readonly troopBrain: TroopBrain;
   private readonly npcBrain: NpcBrain;
   private readonly botFactory: BotBrainFactory;
   private readonly opts: CreateMatchOptions;
   private readonly viewCache = new ViewCache();
+  /** the elements and the map's things (sim/react); null on a map that has neither */
+  readonly react: Reactions | null = null;
   private nav: NavGrid | null = null;
+  /** `nav` is this world's own copy (something solid came or went) */
+  private navOwn = false;
+  /** where it is out of date (put right when somebody next looks: several at once cost no more than one) */
+  private navStale: NavRect[] = [];
   private navFailed = false;
   private pathBudget = PATH_BUDGET_PER_TICK;
   private pathDebt = 0;
@@ -382,6 +435,7 @@ export class World implements SimExt, SimHost {
     if (opts.onWarn) setWarnSink(opts.onWarn);
     this.settings = init.settings;
     this.map = opts.map ?? generateMap(init.settings.mapSeed);
+    if (init.settings.open) this.opts = { ...opts, zone: false, airdrops: false };
     this.cw = buildCollisionWorld(this.map);
     this.rng = new Rng(init.seed);
     this.grid = new EntityGrid(this.map.size, 8);
@@ -400,6 +454,7 @@ export class World implements SimExt, SimHost {
     }
     this.spawnHeroes();
     if (opts.ambient !== false) this.spawnAmbient();
+    this.react = Reactions.wanted(this.map) ? new Reactions(this) : null;
     const z = this.zone.view();
     this.emit({ t: 'zone', phase: 0, center: z.center, radius: z.radius, targetRadius: z.targetRadius, shrinkStart: z.shrinkStart, shrinkEnd: z.shrinkEnd });
     this.announce('烽火已燃，群雄逐鹿！', 'The beacons are lit — let the battle begin!', 'big');
@@ -449,15 +504,17 @@ export class World implements SimExt, SimHost {
       const def = heroDef(seat.heroId);
       const isLordLike = seat.role === 'lord' || seat.role === 'double';
       let base: Vec3;
-      if (seat.role === 'lord') base = this.map.lordSpawn;
+      const side = this.settings.open ? openSpawn(this, seat.role, heroes) : null;
+      if (side) base = side;
+      else if (seat.role === 'lord') base = this.map.lordSpawn;
       else if (order.length > 0) base = order[spawnIdx++ % order.length];
       else base = { x: 0, y: 0, z: 0 };
-      if (seat.role !== 'lord' && order.length > 0 && spawnIdx > order.length) {
+      if (!side && seat.role !== 'lord' && order.length > 0 && spawnIdx > order.length) {
         const a = this.rng.next() * Math.PI * 2;
         base = { x: base.x + Math.cos(a) * 4, y: base.y, z: base.z + Math.sin(a) * 4 };
       }
       const pos = findFreeSpot(this.cw, base, CHAR_RADIUS, CHAR_HEIGHT, 16);
-      const maxHp = def.maxHp + (isLordLike ? 100 : 0);
+      const maxHp = def.maxHp + (isLordLike && !this.settings.open ? 100 : 0);
       const yaw = Math.atan2(pos.x, pos.z); // face the map center
       const e = this.createEntity('hero', pos, { radius: CHAR_RADIUS, height: CHAR_HEIGHT, hp: maxHp, kingdom: def.kingdom, yaw });
       const abilities: AbilityEntry[] = def.abilities
@@ -476,7 +533,7 @@ export class World implements SimExt, SimHost {
         isBot: seat.isBot,
         seat: seat.seat,
         role: seat.role,
-        roleRevealed: false,
+        roleRevealed: this.settings.open === true,
         claim: null,
         weapons: [this.newWeapon(def.signatureWeapon), def.signatureWeapon === 'pistol' ? null : this.newWeapon('pistol')],
         activeSlot: 0,
@@ -517,6 +574,7 @@ export class World implements SimExt, SimHost {
         adsWeapon: '',
         bloom: 0,
         sprintOutUntil: 0,
+        bladeUntil: 0,
         fireQueuedAt: -1,
         focusAt: -99,
         bountyKills: 0,
@@ -551,7 +609,7 @@ export class World implements SimExt, SimHost {
     for (const e of heroes) {
       const seat = seats.find((s) => s.seat === e.hero!.seat)!;
       const def = this.heroRts.get(e.id)!.def;
-      if (this.opts.squads !== false) spawnSquad(this, e, def.troopType, this.squadCap(e.id));
+      if (this.opts.squads !== false && !(this.settings.passive && seat.isBot)) spawnSquad(this, e, def.troopType, this.squadCap(e.id));
       if (seat.role === 'bounty') this.assignInitialBounty(e, seat, heroes);
     }
   }
@@ -752,6 +810,11 @@ export class World implements SimExt, SimHost {
     if (prof) t = this.lap('projectiles', t);
     // 6. hazards
     updateHazards(this, this.kindList('hazard'), dt);
+    if (this.react) {
+      if (prof) t = this.lap('hazards+statuses', t);
+      this.react.step();
+      if (prof) t = this.lap('react', t);
+    }
     // scheduled callbacks (ability follow-ups)
     this.runScheduled();
     // 7. statuses
@@ -762,13 +825,14 @@ export class World implements SimExt, SimHost {
     // 9. airdrops
     this.updateAirdrops(dt);
     // 10. rules
+    if (this.settings.open) tickOpen(this, heroes);
     tickDowned(this, heroes, dt);
     this.processTimers();
     // homing locks that began / ended this tick → lock events (the target's warning, the shooter's tone)
     emitLockChanges(this);
     if (this.winCheckRequested || this.tick % 15 === 0) {
       this.winCheckRequested = false;
-      const res = checkWin(this);
+      const res = this.settings.open ? checkOpenWin(this) : checkWin(this);
       if (res) this.finish(res);
     }
     // 11. sanity + history for lag compensation
@@ -900,8 +964,14 @@ export class World implements SimExt, SimHost {
       let actions: InputAction[];
       if (slot.isBot) {
         if (!slot.brain) slot.brain = this.makeBot(slot.seat);
+        if (this.settings.passive) {
+          // free practice: he stands where he stands
+          rt.input = { ...EMPTY_INPUT, yaw: e.yaw };
+          rt.actions = [];
+          continue;
+        }
         if (e.hero.dead) {
-          frame = { ...EMPTY_INPUT, yaw: e.yaw, actions: [] };
+          frame = { ...EMPTY_INPUT, yaw: e.yaw, actions: this.botLastWords(slot, e, rt) };
         } else {
           try {
             frame = slot.brain.think(this, e, dt);
@@ -945,6 +1015,21 @@ export class World implements SimExt, SimHost {
     }
   }
 
+  /** A dead bot's 遗言, a moment after its death. */
+  private botLastWords(slot: PlayerSlot, e: Entity, rt: HeroRuntime): InputAction[] {
+    if (rt.willSpent || rt.deathAt === undefined || this.time - rt.deathAt < BOT_WILL_DELAY) return [];
+    rt.willSpent = true;
+    let w: { id: string; target: EntityId } | undefined;
+    try {
+      w = slot.brain?.lastWords?.(this, e);
+    } catch (err) {
+      warnOnce(`bot:${slot.seat}`, `bot brain threw: ${String(err)}`);
+    }
+    if (!w) return [];
+    rt.willSpent = false; // speakAbout() spends it
+    return [{ a: 'quickchat', id: w.id, target: w.target }];
+  }
+
   // ── heroes ──────────────────────────────────────────────────────────────
   private refreshModifiers(e: Entity): void {
     const rt = this.heroRts.get(e.id);
@@ -966,6 +1051,8 @@ export class World implements SimExt, SimHost {
     const rt = this.heroRts.get(e.id)!;
     const now = this.time;
     if (h.dead) {
+      // 遗言: the fallen may still name one hero
+      for (const a of rt.actions) if (a.a === 'quickchat') this.speakAbout(e, rt, a);
       rt.actions = [];
       e.vel.x = 0;
       e.vel.z = 0;
@@ -982,6 +1069,9 @@ export class World implements SimExt, SimHost {
       if (h.dead) return;
     }
     rt.actions = [];
+
+    // 休整: left alone for a while, he gets back to half his HP
+    if (!h.downed && e.hp < e.maxHp * REST_CAP && e.lastDamagedAt !== undefined && now - e.lastDamagedAt >= REST_AFTER) e.hp = Math.min(e.maxHp * REST_CAP, e.hp + REST_RATE * dt);
 
     // charges / dodge recharge
     this.rechargeAbilities(e, rt);
@@ -1110,13 +1200,15 @@ export class World implements SimExt, SimHost {
     // communication works in any state
     switch (a.a) {
       case 'claim':
-        if (a.role && ROLE_BY_ID[a.role] && a.role !== h.claim) {
+        if (a.role && ROLE_BY_ID[a.role] && a.role !== h.claim && (rt.claimedAt === undefined || this.time - rt.claimedAt >= CLAIM_GAP)) {
+          rt.claimedAt = this.time;
           h.claim = a.role;
           this.emit({ t: 'claim', who: e.id, role: a.role });
         }
         return;
       case 'quickchat':
-        if (typeof a.id === 'string' && a.id.length <= 32) this.emit({ t: 'quickchat', who: e.id, id: a.id });
+        if (typeof a.id !== 'string' || a.id.length > 32) return;
+        if (!this.speakAbout(e, rt, a)) this.emit({ t: 'quickchat', who: e.id, id: a.id });
         return;
       case 'command':
         if (!h.downed) this.commandSquad(e, a.order);
@@ -1148,6 +1240,9 @@ export class World implements SimExt, SimHost {
       case 'interact':
         inv.interact(this, e, rt);
         break;
+      case 'melee':
+        if (!cs.disarmed && !cs.dancing) strikeBlade(this, e, rt);
+        break;
       case 'weapon':
         this.switchWeapon(e, a.slot);
         break;
@@ -1165,18 +1260,11 @@ export class World implements SimExt, SimHost {
   private dodge(e: Entity, rt: HeroRuntime, cs: ControlState): void {
     const h = e.hero!;
     if (h.dodgeCharges <= 0 || cs.rooted || cs.frozen || (e.forced && this.time < e.forced.until)) return;
-    const input = rt.input;
-    const sy = Math.sin(input.yaw);
-    const cy = Math.cos(input.yaw);
-    let dx = -sy * input.moveZ + cy * input.moveX;
-    let dz = -cy * input.moveZ - sy * input.moveX;
-    if (Math.hypot(dx, dz) < 0.1) {
-      dx = sy; // backwards
-      dz = cy;
-    }
+    const dir = dodgeDirection(rt.input);
     this.cancelChannel(e.id);
-    this.dash(e.id, { x: dx, y: 0, z: dz }, DODGE_DISTANCE, DODGE_TIME, { invuln: true });
+    this.dash(e.id, { x: dir.x, y: 0, z: dir.z }, DODGE_DISTANCE, DODGE_TIME, { invuln: true });
     h.dodgingUntil = this.time + DODGE_TIME;
+    this.react?.roll(e);
     // a roll shakes off the 方天 rockets locked on you (they fly on straight)
     if (this.projHoming.size > 0) breakLocksOn(this, e);
     h.dodgeCharges--;
@@ -1353,6 +1441,48 @@ export class World implements SimExt, SimHost {
     this.setSquadOrder(e.id, order);
   }
 
+  /**
+   * 指认 / 担保 (ACCUSE_CHAT, VOUCH_CHAT; `id:SEAT` names a seat, else the hero under the crosshair):
+   * returns true when `a` was one of these lines (spoken or refused). A dead hero may say one within
+   * WILL_TIME s of his death (遗言). `target` / `why` on the action are honoured for bots only.
+   */
+  private speakAbout(e: Entity, rt: HeroRuntime, a: Extract<InputAction, { a: 'quickchat' }>): boolean {
+    const h = e.hero!;
+    const m = /^(accuse|vouch|deny)(?::(\d{1,2}))?$/.exec(a.id);
+    if (!m) return h.dead;
+    const id = m[1];
+    const isBot = this.slots.some((s) => s.entityId === e.id && s.isBot);
+    if (h.dead && (id === DENY_CHAT || rt.willSpent || rt.deathAt === undefined || this.time - rt.deathAt > WILL_TIME + WILL_GRACE)) return true;
+    const last = id === DENY_CHAT ? rt.deniedAt : rt.spokeAt;
+    if (last !== undefined && this.time - last < SPEAK_GAP && !h.dead) {
+      this.emit({ t: 'sfx', name: 'abilityDenied', reason: 'tooSoon', privateTo: e.id });
+      return true;
+    }
+    let t: Entity | undefined;
+    if (isBot && a.target !== undefined) t = this.get(a.target);
+    else if (m[2] !== undefined) t = this.heroList().find((x) => x.hero!.seat === Number(m[2]));
+    else if (!h.dead) t = this.aimTarget(e, 150, { kinds: ['hero'], exclude: [e.id] });
+    if (!t?.hero || t === e || t.hero.dead) {
+      this.emit({ t: 'sfx', name: 'abilityDenied', reason: t?.hero?.dead ? 'fallen' : 'noTarget', privateTo: e.id });
+      return true;
+    }
+    if (id === DENY_CHAT) rt.deniedAt = this.time;
+    else rt.spokeAt = this.time;
+    if (h.dead) rt.willSpent = true;
+    // a player's reason is what everybody could see: his 遗言, or that he read this very hero's 密诏
+    const why: AccuseWhy | undefined = h.dead ? 'will' : isBot ? a.why : id !== DENY_CHAT && h.intel?.[t.id] !== undefined ? 'edict' : undefined;
+    this.emit({ t: 'quickchat', who: e.id, id, target: t.id, ...(why ? { why } : null) });
+    return true;
+  }
+
+  /** 密诏: `who` reads `target`'s role card — everyone sees that he read it, only he learns what it says. */
+  readEdict(who: Entity, target: Entity): void {
+    if (!who.hero || !target.hero) return;
+    (who.hero.intel ??= {})[target.id] = target.hero.role;
+    this.emit({ t: 'edict', who: who.id, target: target.id });
+    this.emit({ t: 'edict', who: who.id, target: target.id, role: target.hero.role, privateTo: who.id });
+  }
+
   /** A downed hero's call for a 桃 (F): the public 「需要桃！」 quick chat, at most every HELP_CALL_GAP s. */
   private callForHelp(e: Entity, rt: HeroRuntime): void {
     if (rt.helpCallAt !== undefined && this.time - rt.helpCallAt < HELP_CALL_GAP) return;
@@ -1446,7 +1576,11 @@ export class World implements SimExt, SimHost {
         }
       : undefined;
     const o = { radius: AIRDROP_RADIUS + 0.2, margin };
-    const spot = findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, { ...o, accept: reachable }) ?? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, o);
+    // away from the crowns while the circle leaves room: the race for the 密诏 is run without the lord's guard
+    const crowns = radius > AIRDROP_CROWN_GAP ? this.heroList().filter((e) => !e.hero!.dead && this.knownRole(e) === 'lord') : [];
+    const clear = (p: Vec3): boolean => (!reachable || reachable(p)) && !crowns.some((c) => Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < AIRDROP_CROWN_GAP);
+    const far = crowns.length > 0 ? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, { ...o, accept: clear }) : null;
+    const spot = far ?? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, { ...o, accept: reachable }) ?? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, o);
     if (spot) return spot;
     warnOnce('airdrop-spot', 'no open ground for an airdrop; dropping at the nearest free spot');
     return findFreeSpot(this.cw, { x: cx, y: groundAt(this.cw, cx, cz), z: cz }, AIRDROP_RADIUS, 1.2, 30);
@@ -1460,7 +1594,7 @@ export class World implements SimExt, SimHost {
     e.onGround = false;
     e.crate = { tier: 3, opened: false };
     this.emit({ t: 'airdrop', pos: { ...pos }, id: e.id });
-    this.announce('天降锦囊！空投正在降落', 'A heavenly supply drop is falling!', 'info');
+    this.announce('天降锦囊！内有密诏：可查一人的真身份', 'A heavenly drop is falling — the secret edict inside reads one hero\'s true role!', 'info');
   }
 
   private processTimers(): void {
@@ -1519,7 +1653,7 @@ export class World implements SimExt, SimHost {
   }
 
   // ── death of non-hero units ─────────────────────────────────────────────
-  killUnit(e: Entity, creditId: EntityId | undefined, silent = false, sourceId?: EntityId): void {
+  killUnit(e: Entity, creditId: EntityId | undefined, silent = false, sourceId?: EntityId, how?: Blow): void {
     if (!e.alive) return;
     e.alive = false;
     e.hp = 0;
@@ -1528,7 +1662,7 @@ export class World implements SimExt, SimHost {
     e.forced = undefined;
     clearStatuses(e);
     this.viewDirty = true;
-    if (!silent) this.emit({ t: 'death', target: e.id, killer: creditId, kind: e.kind });
+    if (!silent) this.emit({ t: 'death', target: e.id, killer: creditId, kind: e.kind, ...how });
     if (e.troop) {
       const cmd = this.get(e.troop.commanderId);
       if (cmd?.hero) cmd.hero.squad = cmd.hero.squad.filter((id) => id !== e.id);
@@ -1549,12 +1683,12 @@ export class World implements SimExt, SimHost {
     return src.kind !== 'troop' && src.kind !== 'npc';
   }
 
-  downHero(e: Entity, creditId: EntityId | undefined, sourceId?: EntityId): void {
-    downHero(this, e, creditId, sourceId);
+  downHero(e: Entity, creditId: EntityId | undefined, sourceId?: EntityId, how?: Blow): void {
+    downHero(this, e, creditId, sourceId, how);
   }
 
-  killHero(e: Entity, creditId: EntityId | undefined, sourceId?: EntityId): void {
-    killHero(this, e, creditId, sourceId);
+  killHero(e: Entity, creditId: EntityId | undefined, sourceId?: EntityId, how?: Blow): void {
+    killHero(this, e, creditId, sourceId, how);
   }
 
   onShotBlocked(src: Entity, req: DamageRequest, blocked: NonNullable<DamageResult['blocked']>): void {
@@ -1642,7 +1776,18 @@ export class World implements SimExt, SimHost {
       m = new Map();
       this.harmLog.set(victimId, m);
     }
-    m.set(attackerId, { amt: this.heroHarm(attackerId, victimId) + amount, at: this.time });
+    const amt = this.heroHarm(attackerId, victimId) + amount;
+    const prev = m.get(attackerId);
+    m.set(attackerId, { amt, at: this.time, dealtAt: amt >= FEUD_DEALT ? this.time : (prev?.dealtAt ?? -99), hurtAt: amt >= FEUD_HURT ? this.time : (prev?.hurtAt ?? -99) });
+  }
+
+  /**
+   * Are heroes `mine` and `theirs` fighting in earnest, as `mine`'s soldiers see it: he dealt the other
+   * ≥ FEUD_DEALT by hand, or took ≥ FEUD_HURT from him, within FEUD_TIME (hostility.ts)?
+   */
+  feud(mine: EntityId, theirs: EntityId): boolean {
+    const t = Math.max(this.harmLog.get(theirs)?.get(mine)?.dealtAt ?? -99, this.harmLog.get(mine)?.get(theirs)?.hurtAt ?? -99);
+    return this.time - t <= FEUD_TIME;
   }
 
   /**
@@ -1695,6 +1840,8 @@ export class World implements SimExt, SimHost {
   }
 
   private passes(e: Entity, f: QueryFilter | undefined): boolean {
+    // (the map's things are asked for by name: sim/react)
+    if (e.kind === 'thing' && !f?.kinds?.includes('thing')) return false;
     if (!f) return e.alive && !e.hero?.dead;
     if (f.aliveOnly !== false && (!e.alive || e.hero?.dead)) return false;
     if (f.kinds && !f.kinds.includes(e.kind)) return false;
@@ -1753,6 +1900,32 @@ export class World implements SimExt, SimHost {
 
   lineOfSight(a: Vec3, b: Vec3): boolean {
     return staticLos(this.cw, a, b);
+  }
+
+  /** lineOfSight for eyes: smoke and steam are in the way too (sim/react). */
+  sightLine(a: Vec3, b: Vec3): boolean {
+    return staticLos(this.cw, a, b) && !(this.react?.smokeBetween(a, b) ?? false);
+  }
+
+  /** This world's nav grid as it is now (null: none; steering falls back to feelers). */
+  navGrid(): NavGrid | null {
+    if (this.nav && this.navStale.length > 0) {
+      this.nav = rebuildNavAreas(this.nav, this.navStale);
+      this.navStale = [];
+    }
+    return this.nav;
+  }
+
+  /** The volumes [first, first + count) inside the rectangle came or went: paths follow. */
+  navChanged(first: number, count: number, on: boolean, area: NavRect): void {
+    if (!this.nav) return;
+    if (!this.navOwn) {
+      this.navOwn = true;
+      this.nav = forkNav(this.nav);
+    }
+    this.nav.colliders.off.fill(on ? 0 : 1, first, first + count);
+    this.navStale.push(area);
+    this.pathCache.clear();
   }
 
   groundHeight(x: number, z: number): number {
@@ -1922,9 +2095,14 @@ export class World implements SimExt, SimHost {
 
   canSee(viewer: Entity, e: Entity): boolean {
     if (viewer === e) return true;
-    if (!findStatus(e, 'stealth', this.time)) return true;
+    if (!findStatus(e, 'stealth', this.time)) return this.react === null || !reedsHide(this, viewer, e);
     if (this.isOwnSide(viewer, e) || revealedTo(e, viewer.id, this.time)) return true;
     return dist3(viewer.pos, e.pos) <= 6;
+  }
+
+  /** seconds since this unit last fired (Infinity: never) */
+  sinceFired(e: Entity): number {
+    return this.time - (e.hero ? (this.heroRt(e.id)?.lastFireAt ?? -Infinity) : ((e.troop?.ai ?? e.npc?.ai)?.lastShot ?? -Infinity));
   }
 
   // ── sides & roles ───────────────────────────────────────────────────────
@@ -2171,7 +2349,7 @@ export class World implements SimExt, SimHost {
     if (this.nullifies(e)) return; // an enemy dragging you (pull) is an ability effect
     const l = Math.hypot(dir.x, dir.z);
     if (l < 1e-6 || !(duration > 0) || !Number.isFinite(distance)) return;
-    const n = Math.max(1, Math.ceil(duration / SIM_DT - 1e-6));
+    const n = dashTicks(duration);
     const speed = distance / (n * SIM_DT);
     const start = this.movedThisTick(e) ? this.time + SIM_DT : this.time;
     e.forced = { vel: { x: (dir.x / l) * speed, y: 0, z: (dir.z / l) * speed }, until: start + (n - 0.5) * SIM_DT, invuln: opts?.invuln, dash: true };
@@ -2261,14 +2439,16 @@ export class World implements SimExt, SimHost {
 
   emit(ev: GameEvent): void {
     this.viewDirty = true; // state changed: invalidate the cached public views
+    this.matchLog.note(this, ev);
     // a bounty reward reveals who the 赏金猎人 is: it is only ever the hunter's (net/eventFilter.ts)
     if (ev.t === 'reward' && ev.kind === 'bounty' && ev.privateTo === undefined) ev.privateTo = ev.who;
+    if (this.react && ev.t === 'explosion') this.react.onCue(ev.pos, ev.radius, ev.kind);
     this.events.push(ev);
     if (this.events.length > 20000) this.events.splice(0, this.events.length - 20000);
     if (ev.privateTo === undefined) {
       const seq = ++this.pubSeq;
       const i = seq % PUBLIC_EVENT_LOG;
-      this.pubLog[i] = ev;
+      this.pubLog[i] = nameless(ev); // brains know no more than the players
       this.pubLogSeq[i] = seq;
     }
   }
@@ -2287,8 +2467,8 @@ export class World implements SimExt, SimHost {
   }
 
   /** SimExt.matchInfo (AI-2): the public match facts. */
-  matchInfo(): { playerCount: number; mode: GameMode } {
-    return { playerCount: this.slots.length, mode: this.settings.mode };
+  matchInfo(): { playerCount: number; mode: GameMode; open?: boolean } {
+    return { playerCount: this.slots.length, mode: this.settings.mode, open: this.settings.open };
   }
 
   announce(zh: string, en: string, kind?: 'info' | 'warn' | 'big'): void {
@@ -2349,7 +2529,7 @@ export class World implements SimExt, SimHost {
     const rt = this.heroRts.get(heroId);
     if (!e?.hero || !rt) return 0;
     // 影武者 also gets the lord's +2 so the disguise holds (its tell is the missing lord skill)
-    const lordBonus = e.hero.role === 'lord' || e.hero.role === 'double' ? 2 : 0;
+    const lordBonus = (e.hero.role === 'lord' || e.hero.role === 'double') && !this.settings.open ? LORD_SQUAD_BONUS[this.settings.playerCount] : 0;
     return Math.max(0, Math.round(this.settings.troopsPerHero + rt.def.troopBonus + lordBonus + rt.mods.squadBonus));
   }
 
@@ -2405,7 +2585,7 @@ export class World implements SimExt, SimHost {
     this.pathBudget--;
     let path: Vec3[] | null = null;
     try {
-      path = navFindPath(this.nav, from, to, PATH_MAX_ITER);
+      path = navFindPath(this.navGrid()!, from, to, PATH_MAX_ITER);
     } catch (err) {
       warnOnce('nav-find', `findPath threw: ${String(err)}`);
       path = null;

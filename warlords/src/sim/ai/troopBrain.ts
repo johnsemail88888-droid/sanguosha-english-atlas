@@ -10,6 +10,8 @@
 //  - leashed engagement around the order point, nav paths for long trips
 //    (steer.ts), catch-up speed when far behind the formation;
 //  - cover while reloading (budgeted per tick), stepping out of harmful hazards;
+//  - 伏兵: a squad told to hold where it stands in reeds lies low (ai.low, VF_OPENED in snapshots): not a
+//    shot until its commander fires, one of them or he is hit, or an enemy is AMBUSH_NEAR m away;
 //  - 战场急救: when the commander is downed and no hero hostile to him is near, the nearest
 //    soldier runs to him and kneels there (sim/rules.ts tickSquadAid bandages him).
 import type { Vec3 } from '../../core/math';
@@ -20,6 +22,7 @@ import { ext } from '../ext';
 import { SQUAD_AID_CLEAR, squadAidAllowed } from '../rules';
 import { followSlot } from '../troops';
 import { findCover } from './cover';
+import { curious, inReeds, squadDecoy } from './elements';
 import { dist2d, hasLineOfSight, hazardEscape, isTargetable, pickTarget, scanJitter } from './perception';
 import { mindOf } from './registry';
 import { fleeFrom, steerTo } from './steer';
@@ -30,6 +33,28 @@ const CHARGE_RANGE = 40;
 /** cover searches allowed per world tick across all soldiers */
 const COVER_BUDGET_PER_TICK = 2;
 const HAZARD_CHECK = 0.5;
+/** 伏兵: an enemy this close (m) springs the ambush; once sprung they fight for AMBUSH_FIGHT s */
+const AMBUSH_NEAR = 6;
+const AMBUSH_FIGHT = 12;
+const sprung = new WeakMap<Entity, number>();
+
+/** Is this soldier lying in ambush right now (and not to be woken yet)? */
+function liesLow(sim: SimApi, self: Entity, cmd: Entity): boolean {
+  const x = ext(sim);
+  if (!x.react || cmd.hero!.order.kind !== 'hold' || !inReeds(x.react, self)) return false;
+  const now = sim.time;
+  if (now < (sprung.get(cmd) ?? -99)) return false;
+  if (x.sinceFired(cmd) < 0.5 || x.sinceDamaged(self.id) < 1 || x.sinceDamaged(cmd.id) < 1 || (now >= (self.troop!.ai.nextScan ?? 0) && enemyNear(sim, self))) {
+    sprung.set(cmd, now + AMBUSH_FIGHT);
+    return false;
+  }
+  return true;
+}
+
+function enemyNear(sim: SimApi, self: Entity): boolean {
+  self.troop!.ai.nextScan = sim.time + SCAN_EVERY * scanJitter(self.id, sim.tick);
+  return sim.queryRadius(self.pos, AMBUSH_NEAR, { kinds: ['hero', 'troop', 'npc'], exclude: [self.id] }).some((e) => isTargetable(sim, self, e) && sim.isHostileTo(self, e));
+}
 
 /**
  * Follow-formation slot of a soldier (INT-2): the engine's formation
@@ -65,9 +90,11 @@ export function squadMedic(sim: SimApi, cmd: Entity): EntityId | undefined {
   if (h.rescue?.squad) id = h.rescue.by;
   else {
     let blocked = false;
+    // (as his soldiers judge it, not by his card: hostility.ts)
+    const eyes = sim.get(h.squad.find((s) => sim.get(s)?.alive)) ?? cmd;
     for (const o of sim.heroes()) {
       if (o === cmd || !o.alive || o.hero?.dead || o.hero?.downed) continue;
-      if (dist2d(o.pos, cmd.pos) <= SQUAD_AID_CLEAR && sim.isHostileTo(cmd, o)) {
+      if (dist2d(o.pos, cmd.pos) <= SQUAD_AID_CLEAR && sim.isHostileTo(eyes, o)) {
         blocked = true;
         break;
       }
@@ -139,8 +166,13 @@ export class BasicTroopBrain implements TroopBrain {
       return out;
     }
 
+    // 伏兵 (sprung: whom the commander shoots at is fair game, hostility.ts)
+    const low = liesLow(sim, self, cmd!);
+    ai.low = low ? 1 : 0;
+    ai.sprungUntil = sprung.get(cmd!) ?? 0;
+
     // ── target selection ── (a calm / taunt-off effect holds acquisition: ai.aggroHoldUntil, see SHU-4)
-    if ((ai.aggroHoldUntil ?? 0) > now) {
+    if (low || (ai.aggroHoldUntil ?? 0) > now) {
       tr.targetId = undefined;
     } else if (now >= (ai.nextScan ?? 0)) {
       ai.nextScan = now + SCAN_EVERY * scanJitter(self.id, sim.tick);
@@ -192,10 +224,12 @@ export class BasicTroopBrain implements TroopBrain {
       ai.hazX = esc ? esc.x : 0;
       ai.hazZ = esc ? esc.z : 0;
       ai.hazUntil = esc ? now + 0.6 : 0;
+      ai.hazJump = esc?.jump ? 1 : 0;
     }
     if ((ai.hazUntil ?? 0) > now) {
       out.moveX = ai.hazX ?? 0;
       out.moveZ = ai.hazZ ?? 0;
+      out.jump = (ai.hazJump ?? 0) > 0;
       out.speedMul = 1.25;
       if (target) {
         out.targetId = target.id;
@@ -204,6 +238,19 @@ export class BasicTroopBrain implements TroopBrain {
       return out;
     }
 
+    // nobody about, but over there… (only a bot's soldiers: a player's do not waste his minute on straw)
+    if (!target && !low && mindOf(sim, cmd) && !def.melee && order.kind !== 'attack') {
+      const straw = squadDecoy(sim, self, cmd!, def.attackRange);
+      if (straw) {
+        out.decoy = { x: straw.map.x, y: straw.map.y + straw.map.sy * 0.6, z: straw.map.z };
+        out.faceYaw = Math.atan2(-(straw.map.x - self.pos.x), -(straw.map.z - self.pos.z));
+        return out;
+      }
+    }
+
+    // a gong rang: whoever has nothing to shoot at goes and looks
+    const noise = !target && order.kind === 'follow' && !cmd!.hero!.downed ? curious(sim, self) : null;
+    if (noise) goal = noise;
     const slotGoal = goal;
     let arrive = 0.8;
     if (target) {

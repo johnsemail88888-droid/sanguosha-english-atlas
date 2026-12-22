@@ -1,4 +1,7 @@
-// Instanced vegetation and boulders. Each (type, style) pair is one batch for
+// Instanced vegetation and boulders. The plants are painted leaf-card trees
+// (world/foliage.ts) on every tier but 极速, which keeps the flat low-poly
+// ones below; the boulders here stand in until (or unless) the rock model
+// loads. Each (type, style) pair is one batch for
 // the whole map; unit geometry (canopy diameter 1, height 1) is scaled per
 // instance to the prop's sx/sy/sz. Like the AI-art prop models, the batches are
 // culled per instance every frame (view frustum ∪ sun shadow frustum, within
@@ -11,7 +14,10 @@ import { GeoBuilder, PRIM, col, mixCol, shade, trs } from '../core/geo';
 import { foliageMaterial, fullTwin, liteTwin, worldMaterial } from '../core/materials';
 import { hashString, makeRand, valueNoise2 } from '../core/noise';
 import { NATURE } from '../palette';
-import { InstanceBatch, PropCuller, type InstanceArrays } from './propModels';
+import { beyondWalls } from '../scene/rimShape';
+import { paintedFoliageDepthMaterial, paintedFoliageMaterial } from '../core/foliageMaterial';
+import { bambooClump, broadleafTree, welcomePine, willowTree } from './foliage';
+import { InstanceBatch, PropCuller, type BatchModel, type InstanceArrays } from './propModels';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
@@ -25,64 +31,50 @@ type Style = { key: string; build: () => THREE.BufferGeometry; lo: () => THREE.B
  */
 export const NATURE_LOD_DIST = 40;
 
-// ── unit geometries ─────────────────────────────────────────────────────────
+// ── unit geometries (极速: flat facets, but the same masses and pigments) ────
+/** A leaf mass: a squashed ball painted from its cool shaded foot to its gold-lit crown. */
+function mass(b: GeoBuilder, prim: THREE.BufferGeometry, x: number, y: number, z: number, r: number, ry: number, turn: number, top: THREE.Color, foot: THREE.Color): void {
+  b.addWith(prim, trs(x, y, z, Math.sin(turn * 7) * 0.22, turn, 0, r, ry, r), (_x, ly) => foot.clone().lerp(top, Math.min(1, Math.max(0, 0.5 + ly * 0.62))));
+}
+
+/** crown colours of the broadleaf styles: [lit top, shaded foot] */
+const CROWN: readonly (readonly [string, string])[] = [
+  ['#8fae4e', '#33604a'],
+  ['#a3b552', '#3c6a48'],
+  ['#f4c3c4', '#a8707e'],
+];
+
 function broadleaf(kind: 0 | 1 | 2): THREE.BufferGeometry {
   const b = new GeoBuilder();
-  const rand = makeRand(17 + kind);
-  const trunk = col(NATURE.trunk);
-  b.rod(V(0, -0.05, 0), V(0.02, 0.58, 0), 0.045, trunk, 6, 0.6);
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + 0.4;
-    b.rod(V(0.01, 0.45, 0), V(Math.cos(a) * 0.22, 0.72, Math.sin(a) * 0.22), 0.018, trunk, 4, 0.6);
-  }
-  const leaf = kind === 2 ? NATURE.leafBlossom : NATURE.leaf;
-  const leafAlt = kind === 2 ? '#f0c4c8' : kind === 1 ? '#5f8a3a' : '#4a7030';
-  if (kind === 1) {
-    // layered umbrella canopy (槐)
-    for (let t = 0; t < 3; t++) {
-      const y = 0.62 + t * 0.14;
-      const r = 0.5 - t * 0.12;
-      b.add(PRIM.sphere(9, 5), trs(0, y, 0, 0, t, 0, r, 0.1, r), mixCol(leaf, leafAlt, t / 2));
-    }
-  } else {
-    const blobs = 7;
-    for (let i = 0; i < blobs; i++) {
-      const a = (i / blobs) * Math.PI * 2 + rand() * 0.5;
-      const rr = i === 0 ? 0 : 0.2 + rand() * 0.1;
-      const y = i === 0 ? 0.82 : 0.66 + rand() * 0.18;
-      const s = i === 0 ? 0.3 : 0.2 + rand() * 0.08;
-      b.add(PRIM.ico(1), trs(Math.cos(a) * rr, y, Math.sin(a) * rr, rand(), rand(), rand(), s, s * 0.85, s), mixCol(leaf, leafAlt, rand()));
-    }
-  }
+  const trunk = col('#6b5140');
+  b.rod(V(0, -0.05, 0), V(-0.02, 0.2, 0.01), 0.075, trunk, 6, 0.8);
+  b.rod(V(-0.02, 0.18, 0.01), V(0.03, 0.62, 0), 0.055, trunk, 5, 0.45);
+  const [top, foot] = [col(CROWN[kind][0]), col(CROWN[kind][1])];
+  const tips = kind === 1
+    ? [[0.27, 0.48, 0.1, 0.26], [-0.26, 0.54, 0.05, 0.26], [0.02, 0.62, -0.25, 0.25], [-0.02, 0.59, 0.26, 0.25], [0.03, 0.8, 0, 0.3]]
+    : [[0.27, 0.48, 0.1, 0.24], [0.12, 0.58, -0.26, 0.24], [-0.24, 0.55, -0.15, 0.24], [-0.18, 0.47, 0.24, 0.23], [0.14, 0.73, 0.11, 0.25], [-0.1, 0.83, -0.03, 0.24]];
+  tips.forEach(([x, y, z, r], i) => {
+    if (i < 3) b.rod(V(0.01, 0.36, 0), V(x * 0.8, y, z * 0.8), 0.022, trunk, 3, 0.6);
+    mass(b, PRIM.sphere(8, 5), x, y, z, r, r * (kind === 1 ? 0.42 : 0.58), i * 1.3, top, foot);
+  });
   return b.build();
 }
 
+const PINE_TOP = '#6f9a5e';
+const PINE_FOOT = '#234c48';
+const PINE_BARK = '#74483a';
+
+/** 迎客松: a crooked bole with level pads; kind 0 stands straighter, its pads in tiers. */
 function pine(kind: 0 | 1): THREE.BufferGeometry {
   const b = new GeoBuilder();
-  const trunk = shade(NATURE.trunk, 0.9);
-  if (kind === 0) {
-    b.rod(V(0, -0.05, 0), V(0, 0.9, 0), 0.04, trunk, 6, 0.5);
-    for (let t = 0; t < 4; t++) {
-      const y = 0.28 + t * 0.19;
-      const r = 0.5 - t * 0.1;
-      b.add(PRIM.cone(8), trs(0, y + 0.13, 0, 0, t * 0.7, 0, r, 0.34, r), mixCol(NATURE.pine, '#3f7048', t / 4));
-    }
-  } else {
-    // windswept 迎客松: crooked trunk with flat foliage pads
-    const pts = [V(0, -0.05, 0), V(0.05, 0.35, 0), V(-0.04, 0.6, 0.02), V(0.06, 0.85, -0.02)];
-    for (let i = 0; i < pts.length - 1; i++) b.rod(pts[i], pts[i + 1], 0.045 - i * 0.008, trunk, 6);
-    const pads = [
-      [0.25, 0.55, 0.05, 0.3],
-      [-0.28, 0.68, -0.05, 0.28],
-      [0.2, 0.8, 0.1, 0.26],
-      [0.02, 0.93, 0, 0.22],
-      [-0.15, 0.45, 0.15, 0.22],
-    ];
-    for (const [x, y, z, r] of pads) {
-      b.rod(V(0, y - 0.05, 0), V(x * 0.8, y, z * 0.8), 0.015, trunk, 4);
-      b.add(PRIM.sphere(8, 4), trs(x, y, z, 0, 0, 0, r, 0.07, r), mixCol(NATURE.pine, '#4a7a50', Math.abs(x)));
-    }
-  }
+  const trunk = col(PINE_BARK);
+  const k = kind === 0 ? 0.4 : 1;
+  const pts = [V(0, -0.05, 0), V(0.05 * k, 0.33, 0), V(-0.04 * k, 0.62, 0.02), V(0.05 * k, 0.9, -0.02)];
+  for (let i = 0; i < pts.length - 1; i++) b.rod(pts[i], pts[i + 1], 0.055 - i * 0.012, trunk, 5, 0.8);
+  const pads = kind === 0
+    ? [[0.13, 0.36, 0.06, 0.44], [-0.12, 0.54, -0.05, 0.39], [0.08, 0.72, -0.04, 0.32], [-0.03, 0.91, 0.02, 0.24]]
+    : [[0.26, 0.37, 0.06, 0.36], [-0.26, 0.53, -0.05, 0.33], [0.2, 0.69, 0.1, 0.29], [-0.12, 0.8, -0.08, 0.24], [0.05, 0.94, 0, 0.2]];
+  pads.forEach(([x, y, z, r], i) => mass(b, PRIM.sphere(6, 3), x, y, z, r, 0.072, i * 0.9, col(PINE_TOP), col(PINE_FOOT)));
   return b.build();
 }
 
@@ -98,7 +90,7 @@ function bamboo(): THREE.BufferGeometry {
     const h = 0.7 + rand() * 0.3;
     const lean = V(x * 0.3 + (rand() - 0.5) * 0.08, 0, z * 0.3 + (rand() - 0.5) * 0.08);
     const top = V(x + lean.x, h, z + lean.z);
-    const green = mixCol(NATURE.bamboo, '#a8b85a', rand() * 0.5);
+    const green = mixCol('#8aa85c', '#c2c673', rand() * 0.7);
     b.rod(V(x, -0.02, z), top, 0.018, green, 5);
     for (let k = 1; k < 6; k++) {
       const p = V(x, 0, z).lerp(top, k / 6);
@@ -106,7 +98,7 @@ function bamboo(): THREE.BufferGeometry {
     }
     for (let k = 0; k < 3; k++) {
       const p = V(x, 0, z).lerp(top, 0.62 + k * 0.14);
-      b.add(PRIM.sphere(6, 3), trs(p.x + (rand() - 0.5) * 0.12, p.y, p.z + (rand() - 0.5) * 0.12, rand(), rand() * 3, rand(), 0.12, 0.03, 0.05), mixCol(NATURE.bambooLeaf, '#8ab050', rand()));
+      b.add(PRIM.sphere(6, 3), trs(p.x + (rand() - 0.5) * 0.12, p.y, p.z + (rand() - 0.5) * 0.12, rand(), rand() * 3, rand(), 0.12, 0.03, 0.05), mixCol('#4d8456', '#93b355', rand()));
     }
   }
   return b.build();
@@ -139,12 +131,15 @@ function rock(kind: number, detail = 1): THREE.BufferGeometry {
   ng.translate(-(bb.max.x + bb.min.x) / 2, -bb.min.y, -(bb.max.z + bb.min.z) / 2);
   ng.scale(sx, sy, sz);
   ng.translate(0, -0.2, 0);
-  b.addWith(ng, new THREE.Matrix4(), (_x, y) => {
+  ng.computeVertexNormals();
+  const nrm = ng.getAttribute('normal');
+  // mineral washes: ochre at the foot, ink-grey body, a malachite cap where it lies open to the sky
+  b.addWith(ng, new THREE.Matrix4(), (_x, y, _z, i) => {
     const t = Math.min(1, Math.max(0, y));
-    return mixCol(NATURE.rockDark, NATURE.rock, 0.4 + t * 0.6);
+    if (nrm.getY(i) > 0.72) return col('#6b8f62');
+    return mixCol('#84674a', '#78786c', Math.min(1, t * 2.2));
   });
   ng.dispose();
-  // moss cap
   return b.build();
 }
 
@@ -152,44 +147,19 @@ function rock(kind: number, detail = 1): THREE.BufferGeometry {
 // ── far LODs: the same masses with a handful of faces ───────────────────────
 function broadleafLo(kind: 0 | 1 | 2): THREE.BufferGeometry {
   const b = new GeoBuilder();
-  const rand = makeRand(17 + kind);
-  b.rod(V(0, -0.05, 0), V(0.02, 0.62, 0), 0.05, col(NATURE.trunk), 4, 0.6);
-  const leaf = kind === 2 ? NATURE.leafBlossom : NATURE.leaf;
-  const leafAlt = kind === 2 ? '#f0c4c8' : kind === 1 ? '#5f8a3a' : '#4a7030';
-  if (kind === 1) {
-    for (let t = 0; t < 3; t++) {
-      const r = 0.5 - t * 0.12;
-      b.add(PRIM.sphere(6, 3), trs(0, 0.62 + t * 0.14, 0, 0, t, 0, r, 0.1, r), mixCol(leaf, leafAlt, t / 2));
-    }
-  } else {
-    // three blobs covering the seven of the full canopy
-    b.add(PRIM.ico(0), trs(0, 0.8, 0, rand(), rand(), rand(), 0.36, 0.3, 0.36), leaf);
-    for (let i = 0; i < 2; i++) {
-      const a = i * Math.PI + 0.6;
-      b.add(PRIM.ico(0), trs(Math.cos(a) * 0.2, 0.7, Math.sin(a) * 0.2, rand(), rand(), rand(), 0.28, 0.24, 0.28), mixCol(leaf, leafAlt, 0.4 + i * 0.3));
-    }
-  }
+  b.rod(V(0, -0.05, 0), V(0.02, 0.62, 0), 0.07, col('#6b5140'), 4, 0.5);
+  const [top, foot] = [col(CROWN[kind][0]), col(CROWN[kind][1])];
+  for (const [x, y, z, r] of [[0.24, 0.54, 0.1, 0.28], [-0.22, 0.58, -0.08, 0.29], [0.02, 0.79, 0, 0.27]]) mass(b, PRIM.sphere(6, 3), x, y, z, r, r * 0.6, x * 5, top, foot);
   return b.build();
 }
 
 function pineLo(kind: 0 | 1): THREE.BufferGeometry {
   const b = new GeoBuilder();
-  const trunk = shade(NATURE.trunk, 0.9);
-  if (kind === 0) {
-    b.rod(V(0, -0.05, 0), V(0, 0.9, 0), 0.045, trunk, 4, 0.5);
-    for (let t = 0; t < 2; t++) {
-      const r = 0.48 - t * 0.2;
-      b.add(PRIM.cone(6), trs(0, 0.28 + t * 0.38 + 0.2, 0, 0, t, 0, r, 0.6, r), mixCol(NATURE.pine, '#3f7048', t / 2));
-    }
-  } else {
-    b.rod(V(0, -0.05, 0), V(0.06, 0.85, -0.02), 0.045, trunk, 4);
-    const pads = [
-      [0.22, 0.58, 0.05, 0.34],
-      [-0.24, 0.7, -0.02, 0.32],
-      [0.04, 0.9, 0.04, 0.26],
-    ];
-    for (const [x, y, z, r] of pads) b.add(PRIM.sphere(5, 3), trs(x, y, z, 0, 0, 0, r, 0.08, r), mixCol(NATURE.pine, '#4a7a50', Math.abs(x)));
-  }
+  b.rod(V(0, -0.05, 0), V(kind === 0 ? 0 : 0.05, 0.86, 0), 0.05, col(PINE_BARK), 4, 0.5);
+  const pads = kind === 0
+    ? [[0.08, 0.4, 0, 0.44], [-0.07, 0.64, 0, 0.35], [0.02, 0.87, 0, 0.25]]
+    : [[0.22, 0.4, 0.05, 0.38], [-0.24, 0.62, -0.02, 0.33], [0.05, 0.88, 0.04, 0.25]];
+  for (const [x, y, z, r] of pads) mass(b, PRIM.sphere(5, 2), x, y, z, r, 0.085, x * 4, col(PINE_TOP), col(PINE_FOOT));
   return b.build();
 }
 
@@ -205,13 +175,13 @@ function bambooLo(): THREE.BufferGeometry {
     const h = 0.7 + rand() * 0.3;
     const lean = V(x * 0.3 + (rand() - 0.5) * 0.08, 0, z * 0.3 + (rand() - 0.5) * 0.08);
     const top = V(x + lean.x, h, z + lean.z);
-    const green = mixCol(NATURE.bamboo, '#a8b85a', rand() * 0.5);
+    const green = mixCol('#8aa85c', '#c2c673', rand() * 0.7);
     // (the full clump's three leaf tufts draw six numbers each: keep the sequence in step)
     for (let k = 0; k < 18; k++) rand();
     if (i % 2) continue;
     b.rod(V(x, -0.02, z), top, 0.024, green, 3);
     const p = V(x, 0, z).lerp(top, 0.78);
-    b.add(PRIM.ico(0), trs(p.x, p.y, p.z, 0, i, 0, 0.16, 0.1, 0.1), mixCol(NATURE.bambooLeaf, '#8ab050', 0.5));
+    b.add(PRIM.ico(0), trs(p.x, p.y, p.z, 0, i, 0, 0.16, 0.1, 0.1), mixCol('#4d8456', '#93b355', 0.5));
   }
   return b.build();
 }
@@ -246,6 +216,61 @@ export function natureStyle(p: MapProp): string | null {
   }
 }
 
+// ── painted plants (every tier but 极速) ─────────────────────────────────────
+type Species = 'broad' | 'willow' | 'pine' | 'bamboo';
+
+const PAINTED: Record<Species, { build: (far: boolean) => THREE.BufferGeometry; lodDistance: number }> = {
+  broad: { build: broadleafTree, lodDistance: 42 },
+  willow: { build: willowTree, lodDistance: 42 },
+  pine: { build: welcomePine, lodDistance: 42 },
+  bamboo: { build: bambooClump, lodDistance: 42 },
+};
+
+/** Leaf pigments (sRGB): the tint each plant multiplies its paint with. */
+export const LEAF_PIGMENT = {
+  /** 槐: jade to olive */
+  scholar: ['#68935a', '#578a62', '#7d9850'],
+  willow: ['#93ae66', '#86a868'],
+  maple: ['#96593c', '#a5763f'],
+  ginkgo: ['#dcb548'],
+  blossom: ['#f3bcc0', '#efaab6'],
+  pine: ['#568a66', '#66935a', '#4f8272'],
+  bamboo: ['#7fa856', '#6fa06a'],
+} as const;
+
+/** Trees this close above the water are willows. */
+const WILLOW_BANK_M = 2.6;
+
+/** Species and leaf pigment of a plant prop; groves share an accent (a maple or two, never confetti). */
+export function plantLook(p: MapProp, waterLevel: number): { species: Species; pigment: string } | null {
+  const h = hashString(`${p.x.toFixed(2)},${p.z.toFixed(2)}`);
+  const of = (list: readonly string[]): string => list[(h >>> 4) % list.length];
+  if (p.type === 'pine') return { species: 'pine', pigment: of(LEAF_PIGMENT.pine) };
+  if (p.type === 'bamboo') return { species: 'bamboo', pigment: of(LEAF_PIGMENT.bamboo) };
+  if (p.type !== 'tree') return null;
+  if (p.y < waterLevel + WILLOW_BANK_M) return { species: 'willow', pigment: of(LEAF_PIGMENT.willow) };
+  // the pair before the palace of 洛阳 stands in blossom
+  const court = Math.abs(p.x) < 6 && p.z > 10 && p.z < 25;
+  const k = court ? 10 : h % 100;
+  const accent = k < 6 ? LEAF_PIGMENT.maple : k < 9 ? LEAF_PIGMENT.ginkgo : k < 14 ? LEAF_PIGMENT.blossom : LEAF_PIGMENT.scholar;
+  return { species: 'broad', pigment: of(accent) };
+}
+
+/** A plant's scale: its prop's width, the height capped so no crown is stretched into a pole. */
+function plantScale(species: Species, p: MapProp, out: THREE.Vector3): void {
+  if (species === 'pine') out.set(p.sx * 1.1, Math.min(p.sy * 0.95, p.sx * 1.75), p.sx * 1.1);
+  else if (species !== 'bamboo') out.y = Math.min(p.sy, p.sx * 1.35);
+}
+
+export interface NatureOptions {
+  /** painted leaf-card plants (default); false: the flat-shaded low-poly ones of the 极速 tier */
+  painted?: boolean;
+  /** water surface height: trees on the banks become willows */
+  waterLevel?: number;
+  /** the boundary walls' rim distance (scene/rimShape.ts): plants beyond them are drawn smaller */
+  rim?: number;
+}
+
 export interface NatureMeshes {
   /** a PropCuller: set its maxDistance to the draw distance */
   group: PropCuller;
@@ -257,12 +282,15 @@ export interface NatureMeshes {
   dispose(): void;
 }
 
-export function buildNature(props: readonly MapProp[]): NatureMeshes {
+export function buildNature(props: readonly MapProp[], opts: NatureOptions = {}): NatureMeshes {
+  const painted = opts.painted !== false;
+  const waterLevel = opts.waterLevel ?? -Infinity;
   const group = new PropCuller();
   group.name = 'nature';
   const buckets = new Map<string, MapProp[]>();
   for (const p of props) {
-    const s = natureStyle(p);
+    const look = painted ? plantLook(p, waterLevel) : null;
+    const s = look ? look.species : natureStyle(p);
     if (!s) continue;
     let arr = buckets.get(s);
     if (!arr) buckets.set(s, (arr = []));
@@ -279,9 +307,10 @@ export function buildNature(props: readonly MapProp[]): NatureMeshes {
   const tint = new THREE.Color();
   let count = 0;
   for (const [key, list] of buckets) {
+    const plant = painted && key in PAINTED ? PAINTED[key as Species] : null;
     const style = STYLES[key];
-    const geo = style.build();
-    const lo = style.lo();
+    const geo = plant ? plant.build(false) : style.build();
+    const lo = plant ? plant.build(true) : style.lo();
     geos.push(geo, lo);
     if (!geo.boundingSphere) geo.computeBoundingSphere();
     const n = list.length;
@@ -294,10 +323,15 @@ export function buildNature(props: readonly MapProp[]): NatureMeshes {
       pos.set(p.x, p.y, p.z);
       const sz = p.type === 'tree' || p.type === 'pine' || p.type === 'bamboo' ? p.sx : p.sz;
       scl.set(p.sx, p.sy, sz);
+      if (plant) plantScale(key as Species, p, scl);
+      // on the unreachable rim a pine is a small brush mark that gives the peaks their size
+      if (plant && opts.rim !== undefined && beyondWalls(p.x, p.z, opts.rim) > 2) scl.multiplyScalar(0.5);
       m4.compose(pos, q, scl);
       m4.toArray(inst.mats, i * 16);
       const jitter = 0.88 + ((h >>> 8) % 100) / 400;
-      if (p.color) tint.set(p.color).lerp(new THREE.Color(1, 1, 1), 0.35).multiplyScalar(jitter);
+      const look = plant ? plantLook(p, waterLevel) : null;
+      if (look) tint.set(look.pigment).multiplyScalar(0.9 + ((h >>> 8) % 100) / 500);
+      else if (p.color) tint.set(p.color).lerp(new THREE.Color(1, 1, 1), 0.35).multiplyScalar(jitter);
       else tint.setRGB(jitter, jitter * (0.97 + ((h >>> 16) % 10) / 200), jitter);
       tint.toArray(inst.cols, i * 3);
       sphere.copy(geo.boundingSphere!).applyMatrix4(m4);
@@ -306,7 +340,10 @@ export function buildNature(props: readonly MapProp[]): NatureMeshes {
       inst.spheres[i * 4 + 2] = sphere.center.z;
       inst.spheres[i * 4 + 3] = sphere.radius;
     });
-    const batch = new InstanceBatch({ name: `nature_${key}`, geometry: geo, lod: lo, lodDistance: NATURE_LOD_DIST, material: style.foliage ? foliageMaterial() : worldMaterial() }, inst);
+    const model: BatchModel = plant
+      ? { name: `nature_${key}`, geometry: geo, lod: lo, lodDistance: plant.lodDistance, material: paintedFoliageMaterial(), depthMaterial: paintedFoliageDepthMaterial() }
+      : { name: `nature_${key}`, geometry: geo, lod: lo, lodDistance: NATURE_LOD_DIST, material: style.foliage ? foliageMaterial() : worldMaterial() };
+    const batch = new InstanceBatch(model, inst);
     group.addBatch(batch);
     count += n;
     const t = list[0].type;

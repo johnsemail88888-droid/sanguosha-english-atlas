@@ -12,6 +12,7 @@ import {
   VF_BOOSTED,
   VF_BURNING,
   VF_CHARMED,
+  VF_AIRBORNE,
   VF_DEAD,
   VF_DOWNED,
   VF_EXPOSED,
@@ -30,12 +31,13 @@ import { qualityPreset, type CharacterArt } from '../quality';
 import { settings } from '../../game/settings';
 import { kingdomColor } from '../palette';
 import { AuraSet } from './auras';
-import { Nameplate, TIMED_BADGES, plateStatuses, type PlateData } from './nameplate';
+import { Nameplate, TIMED_BADGES, plateAside, plateStatuses, type PlateData } from './nameplate';
 import type { EntityCtx } from './context';
 import { CAM_FADE_HIDDEN, cameraFadeTarget, type CamFadeOptions } from './camFade';
 import { LOS_MAX_AGE_HERO, LosCache, needsLos, overheadTarget, stepOcclusion, type OverheadVisibility } from './occlusion';
+import { isSecretRole } from '../../ui/secret';
 import { displayName } from '../../game/names';
-import { animDue, animStride, farBody, inViewSides } from './lod';
+import { animDue, animStride, closeBody, farBody, inViewSides } from './lod';
 
 const _v = new THREE.Vector3();
 const _losTop = new THREE.Vector3();
@@ -47,7 +49,7 @@ const EMISSIVE = {
   boost: new THREE.Color(0.45, 0.08, 0.02),
   charm: new THREE.Color(0.45, 0.1, 0.3),
   stealth: new THREE.Color(0.1, 0.3, 0.5),
-  hit: new THREE.Color(0.8, 0.15, 0.1),
+  hit: new THREE.Color(0.5, 0.06, 0.035),
   none: new THREE.Color(0, 0, 0),
 };
 const WHITE = new THREE.Color(1, 1, 1);
@@ -57,6 +59,8 @@ const ICE = new THREE.Color(0.72, 0.88, 1.25);
 export const HERO_SHADOW_DIST = 60;
 /** Troops / NPCs cast shadows within this distance (m) of the camera. */
 export const TROOP_SHADOW_DIST = 25;
+/** Without shadow maps characters get a soft contact shadow up to this distance (m). */
+export const CONTACT_SHADOW_DIST = 70;
 /** Held weapons (a separate shadow draw on AI-art bodies) cast shadows within these distances (m). */
 export const HERO_WEAPON_SHADOW_DIST = 20;
 export const TROOP_WEAPON_SHADOW_DIST = 8;
@@ -111,6 +115,7 @@ export class CharacterView {
   /** dt accumulated while a far hero skips animation frames */
   private animDt = 0;
   private farLod = false;
+  private closeLod = true;
   // per-frame scratch (no allocations in update)
   private readonly rigIn: RigUpdate = { speed: 0, moveX: 0, moveZ: 0, pitch: 0, flags: 0 };
   private readonly plateData: PlateData = {
@@ -183,15 +188,29 @@ export class CharacterView {
   onShot(): void {
     this.rig.fire(1);
   }
+  /** his role card was turned over in front of everyone */
+  private cardOpen = false;
   onMelee(): void {
     this.rig.melee();
   }
   onCast(): void {
     this.rig.cast();
   }
-  onHit(): void {
-    this.rig.hit();
+  /**
+   * He was hurt. `dir`: the way the round (or the blast) flew, world space — the body is thrown that
+   * way; without one (fire, the zone) he only flinches.
+   */
+  onHit(dir?: { x: number; z: number } | null, damage = 20, head = false, local = false): void {
     this.hitFlash = 0.14;
+    if (!dir || Math.abs(dir.x) + Math.abs(dir.z) < 1e-4) {
+      this.rig.hit();
+      return;
+    }
+    // forward(yaw) = (−sin, −cos), right(yaw) = (cos, −sin)
+    const s = Math.sin(this.yaw);
+    const c = Math.cos(this.yaw);
+    // (your own hero stands in the middle of your picture: a third of it is enough; the aim is never touched)
+    this.rig.hitFrom(dir.x * c - dir.z * s, -dir.x * s - dir.z * c, damage, head, local ? 0.35 : 1);
   }
   say(text: string, until: number): void {
     this.bubble = { text, until };
@@ -212,7 +231,7 @@ export class CharacterView {
     const dt = ctx.dt;
     const isLocal = e.id === ctx.localId;
     const isHero = this.kind === 'hero';
-    const pos = _v.set(e.x, e.y, e.z);
+    const pos = _v.set(e.x, e.y + (ctx.deckShift?.(e) ?? 0), e.z);
     if (!this.initialised) {
       this.lastPos.copy(pos);
       this.yaw = e.yaw;
@@ -277,9 +296,15 @@ export class CharacterView {
     this.rig.setXray((e.flags & VF_EXPOSED) !== 0 && !isLocal && (e.flags & VF_DEAD) === 0);
     const shadow = ctx.shadows && dist < (isHero ? HERO_SHADOW_DIST : TROOP_SHADOW_DIST);
     this.rig.setShadows(shadow, shadow && dist < (isHero ? HERO_WEAPON_SHADOW_DIST : TROOP_WEAPON_SHADOW_DIST));
+    // tiers without shadow maps (流畅 / 极速): a soft contact shadow keeps the feet on the ground
+    if (!ctx.shadows && dist < CONTACT_SHADOW_DIST && !(e.flags & VF_STEALTH)) {
+      const k = Math.min(1, (CONTACT_SHADOW_DIST - dist) / 15);
+      ctx.fx.contactShadow(pos.x, pos.y, pos.z, (this.rig.mount ? 3 : 1.7) * this.rig.root.scale.x, 0.72 * k, (e.flags & VF_AIRBORNE) !== 0);
+    }
     // far LOD (the local hero never; hysteresis so it does not flicker at the threshold)
     this.farLod = !isLocal && farBody(isHero, dist, lodScale, this.farLod);
-    this.rig.setLod(this.farLod);
+    this.closeLod = isLocal || closeBody(isHero, dist, lodScale, this.closeLod);
+    this.rig.setLod(this.farLod, this.closeLod);
     this.applyTint(e.flags, dt, ctx.time, isLocal);
     const inSquad = ctx.squad.has(e.id);
     // characters hugging the camera, your own soldiers filling the view, and anyone
@@ -292,6 +317,7 @@ export class CharacterView {
         fo.squad = inSquad;
         fo.camDir = ctx.camDir ?? null;
         fo.fovDeg = ctx.fovDeg;
+        fo.eye = ctx.eye === true;
         // low crawling camera while your hero is downed: troops / NPCs get a larger near volume
         fo.downedCam = !isHero && (ctx.local?.downed ?? false);
         // a rider's body reaches the mount's head / rump: its "radius" is the half length
@@ -348,6 +374,9 @@ export class CharacterView {
         d.shield = e.shield;
         d.lord = (e.flags & VF_LORD) !== 0;
         d.role = e.role as RoleId | undefined;
+        // (seen dead once: his card is open for everyone, a 影武者 called back included)
+        if (e.flags & VF_DEAD) this.cardOpen = true;
+        d.secret = !this.cardOpen && isSecretRole(e, null);
         d.claim = e.claim;
         d.claimLabel = this.claimLabelFor(e.claim, ctx.lang);
         d.downed = (e.flags & VF_DOWNED) !== 0;
@@ -362,9 +391,11 @@ export class CharacterView {
         this.plate.set(d);
         const fadeDead = e.flags & VF_DEAD ? Math.max(0, 1 - (this.deadFor - 4) / 2) : 1;
         const distFade = Math.max(0, Math.min(1, (PLATE_MAX_DIST - dist) / 20));
-        this.plate.opacity = this.occlusion * fadeDead * distFade * plateFade;
+        // a crowd of far plates buries the fighters under them: only the one you look at is drawn full size
+        const aside = d.friendly || d.bubble || d.statuses?.length ? 0 : plateAside(this.headPos, ctx.camPos, ctx.camDir, dist);
+        this.plate.opacity = this.occlusion * fadeDead * distFade * plateFade * (1 - 0.3 * aside);
         this.plate.sprite.position.set(0, head + 0.3, 0);
-        this.plate.layout(ctx.fovDeg, dist);
+        this.plate.layout(ctx.fovDeg, dist, 1, 1 - 0.36 * aside);
       }
     } else if ((e.flags & VF_DEAD) === 0 && dist < BADGE_MAX_DIST && plateFade > 0.5) {
       // troops / NPCs: one instance each in the shared badge batch (hidden behind walls / hills)

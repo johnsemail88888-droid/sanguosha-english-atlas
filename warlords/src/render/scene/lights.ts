@@ -15,18 +15,19 @@ export class SceneLights {
   private readonly tmpC = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
-    this.sun = new THREE.DirectionalLight('#ffe2b0', 2.7);
+    this.sun = new THREE.DirectionalLight('#ffd7a0', 3.3);
     this.sun.castShadow = false;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.035;
     this.sun.shadow.radius = 2.5;
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 400;
-    this.sun.shadow.intensity = 0.85;
+    this.sun.shadow.intensity = 0.92;
     scene.add(this.sun);
     scene.add(this.sun.target);
 
-    this.hemi = new THREE.HemisphereLight('#bcd0e0', '#6a5638', 1.35);
+    // cool sky fill against the gold sun: shade reads as blue ink wash, never as black
+    this.hemi = new THREE.HemisphereLight('#a8c6ee', '#86704c', 1.9);
     scene.add(this.hemi);
   }
 

@@ -8,10 +8,13 @@ import type {
   ViewEntity,
   ZoneView,
 } from '../../core/types';
-import { VF_AIRBORNE, VF_DEAD, VF_DOWNED, VF_OPENED, VF_SOUL } from '../../core/types';
+import type { MapThing, ThingType } from '../../core/map';
+import { THINGS } from '../../sim/react/materials';
+import { VF_AIRBORNE, VF_BURNING, VF_DEAD, VF_DOWNED, VF_OPENED, VF_SOUL } from '../../core/types';
 import type { AbilityDef, HeroDef, WeaponClass } from '../../data/types';
 import { ABILITY_BY_ID, ARMOR_BY_ID, HERO_BY_ID, ITEM_BY_ID, MOUNT_BY_ID, TROOP_BY_ID, WEAPON_BY_ID, isPassiveAbility } from '../../data';
 import { displayName } from '../../game/names';
+import { publicRole } from '../secret';
 import { pickupSlot } from '../../data/weaponFeel';
 
 // ── HP ───────────────────────────────────────────────────────────────────────
@@ -215,7 +218,9 @@ export type InteractPrompt =
   | { kind: 'pickup'; targetId: EntityId; itemId: string; swap: boolean; ammo?: 'take' | 'full' }
   /** a card while the item bar is full: F swaps it for slot `swapSlot`'s card (`swapSlot` -1: nothing to swap, F does nothing) */
   | { kind: 'full'; targetId: EntityId; itemId: string; swapSlot: number; swapId: string }
-  | { kind: 'selfRevive'; slot: number };
+  | { kind: 'selfRevive'; slot: number }
+  /** a thing of the map (战鼓, 铜锣, 草船 …); `rounds`: arrows stuck in it */
+  | { kind: 'thing'; targetId: EntityId; type: ThingType; hold: boolean; rounds?: number };
 
 export const REVIVE_RANGE = 3;
 export const CRATE_RANGE = 3;
@@ -254,7 +259,12 @@ export const RECALL_FACING_BONUS = 1.2;
  * after a swap the old mount lands at your feet, and 大宛 in front of you is still
  * the one F picks up. `pos.yaw` is your facing (no yaw: plain distance).
  */
-export function deriveInteract(me: PrivateHeroView | null, pos: { x: number; y: number; z: number; yaw?: number } | undefined, ents: readonly ViewEntity[]): InteractPrompt | null {
+export function deriveInteract(
+  me: PrivateHeroView | null,
+  pos: { x: number; y: number; z: number; yaw?: number } | undefined,
+  ents: readonly ViewEntity[],
+  things?: ReadonlyMap<string, MapThing>,
+): InteractPrompt | null {
   if (!me || me.dead) return null;
   if (me.downed) {
     const slot = me.items.findIndex((it) => it?.id === 'jiu');
@@ -274,6 +284,11 @@ export function deriveInteract(me: PrivateHeroView | null, pos: { x: number; y: 
   };
   for (const e of ents) {
     if (e.id === me.entityId) continue;
+    if (e.kind === 'thing') {
+      const t = e.name !== undefined ? things?.get(e.name) : undefined;
+      if (t) considerThing(e, t, pos, fx, fz, facing, consider);
+      continue;
+    }
     const dy = Math.abs(e.y - pos.y);
     if (dy > 2.5) continue;
     const dx = e.x - pos.x;
@@ -329,6 +344,28 @@ export function deriveInteract(me: PrivateHeroView | null, pos: { x: number; y: 
   return pick?.p ?? null;
 }
 
+/** Mirrors sim/react/thingRules.ts usable(): distance to its edge, people and loot first at the same distance. */
+export const THING_RANGE = 1.8;
+const THING_LAST = 0.8;
+function considerThing(e: ViewEntity, t: MapThing, pos: { x: number; y: number; z: number }, fx: number, fz: number, facing: boolean, consider: (p: InteractPrompt, score: number) => void): void {
+  const def = THINGS[t.type];
+  if (def.use === undefined || e.flags & (VF_DEAD | VF_BURNING)) return;
+  const dx = t.x - pos.x;
+  const dz = t.z - pos.z;
+  if (Math.abs(dx) + Math.abs(dz) > 40 || pos.y < t.y - 1.6 || pos.y > t.y + t.sy + 1) return;
+  if ((t.type === 'altar' || t.type === 'qin') && e.flags & VF_OPENED) return;
+  const rounds = def.keeps ? (e.shield ?? 0) : undefined;
+  if (rounds === 0) return;
+  const c = Math.cos(t.rot);
+  const s = Math.sin(t.rot);
+  const d = Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - t.sx / 2), Math.max(0, Math.abs(dx * s + dz * c) - t.sz / 2));
+  if (d > THING_RANGE) return;
+  const l = Math.hypot(dx, dz);
+  const cos = facing && d >= 0.05 ? (dx * fx + dz * fz) / (l || 1) : 1;
+  if (cos < 0) return;
+  consider({ kind: 'thing', targetId: e.id, type: t.type, hold: def.use > 0, ...(rounds ? { rounds } : null) }, d + (1 - cos) * INTERACT_FACING_WEIGHT + THING_LAST);
+}
+
 // ── names ────────────────────────────────────────────────────────────────────
 
 export interface EntityLabel {
@@ -350,12 +387,16 @@ export function entityLabel(view: NameLookup, id: EntityId | undefined, lang: 'z
   if (id === undefined || id === null) return null;
   const p = view.players().find((x) => x.entityId === id);
   const e = view.get(id);
-  if (p) return { name: displayName(p.name, lang), heroId: p.heroId, kingdom: p.kingdom, role: p.role ?? e?.role, kind: 'hero' };
+  // (the role everybody knows: one this player only read in a 密诏 never shows in the feed)
+  if (p) {
+    const role = e ? publicRole(e) : undefined;
+    return { name: displayName(p.name, lang), heroId: p.heroId, kingdom: p.kingdom, role: role ?? (!p.alive || p.role === 'lord' ? p.role : undefined), kind: 'hero' };
+  }
   if (!e) return null;
   const pick = (zh: string, en: string): string => (lang === 'en' ? en : zh);
   switch (e.kind) {
     case 'hero':
-      return { name: e.name ? displayName(e.name, lang) : e.sub, heroId: e.sub, kingdom: e.kingdom, role: e.role, kind: 'hero' };
+      return { name: e.name ? displayName(e.name, lang) : e.sub, heroId: e.sub, kingdom: e.kingdom, role: publicRole(e), kind: 'hero' };
     case 'troop':
     case 'npc': {
       const def = TROOP_BY_ID[e.sub];
@@ -444,7 +485,7 @@ export class UiKeyDeduper {
 // ── refused cards / abilities ────────────────────────────────────────────────
 
 /** Reasons the sim gives for a refused card / ability ('sfx' abilityDenied / itemDenied). */
-export type DeniedReason = 'noTarget' | 'fullHp' | 'cap' | 'blocked' | 'needOther' | 'invalidTarget' | 'silenced' | 'outOfRange';
+export type DeniedReason = 'noTarget' | 'fullHp' | 'cap' | 'blocked' | 'needOther' | 'invalidTarget' | 'silenced' | 'outOfRange' | 'fallen' | 'tooSoon';
 
 /**
  * Warning text for a refused card / ability of ours (sfx 'itemDenied' /
@@ -460,6 +501,12 @@ export function deniedText(ev: { reason?: unknown; item?: unknown; ability?: unk
   switch (reason) {
     case 'noTarget':
       msg = { zh: '准星需对准目标', en: 'Aim at a target first' };
+      break;
+    case 'fallen':
+      msg = { zh: '他已经阵亡', en: 'Already fallen' };
+      break;
+    case 'tooSoon':
+      msg = { zh: '刚说过，稍等几秒', en: 'You just spoke: wait a moment' };
       break;
     case 'outOfRange':
       msg = { zh: '目标太远', en: 'Target out of range' };

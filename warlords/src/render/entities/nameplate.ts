@@ -31,6 +31,8 @@ export interface PlateData {
   shield: number;
   lord: boolean;
   role?: RoleId;
+  /** the role is this viewer's secret (密诏): marked 密, never like a public seal */
+  secret?: boolean;
   claim?: RoleId;
   claimLabel?: string;
   downed: boolean;
@@ -81,11 +83,28 @@ export function plateStatuses(flags: number, extra: ReadonlySet<StatusId> | null
 }
 
 const W = 384;
+/** the 密 tag beside a role seal only this viewer knows */
+const SECRET_W = 24;
 /** the badge row over the plate (status badges / quick-chat bubble), then the plate itself */
 const TOP = 24;
 const H = 136 + TOP;
 /** plate height as a fraction of the screen height (the plate itself stays 0.085 of it; the badge row is on top) */
 export const PLATE_SCREEN_FRAC = (0.085 * H) / (H - TOP);
+
+/** How far a plate stands aside, 0 (near, or looked at) … 1 (far and off the crosshair). */
+export function plateAside(head: THREE.Vector3, cam: THREE.Vector3, dir: THREE.Vector3 | null | undefined, dist: number): number {
+  if (!dir || dist < 14) return 0;
+  const x = head.x - cam.x;
+  const y = head.y - cam.y;
+  const z = head.z - cam.z;
+  // sine of the angle off the view axis (~4° … 9°)
+  const cx = y * dir.z - z * dir.y;
+  const cy = z * dir.x - x * dir.z;
+  const cz = x * dir.y - y * dir.x;
+  const off = Math.hypot(cx, cy, cz) / Math.max(1e-3, Math.hypot(x, y, z));
+  const t = Math.min(1, Math.max(0, (off - 0.07) / 0.09));
+  return t * t * (3 - 2 * t) * Math.min(1, (dist - 14) / 10);
+}
 
 export class Nameplate {
   readonly sprite: THREE.Sprite;
@@ -101,6 +120,7 @@ export class Nameplate {
     maxHp: 0,
     lord: false,
     role: undefined as RoleId | undefined,
+    secret: false,
     claim: undefined as RoleId | undefined,
     claimLabel: undefined as string | undefined,
     downed: false,
@@ -149,6 +169,7 @@ export class Nameplate {
       s.maxHp === d.maxHp &&
       s.lord === d.lord &&
       s.role === d.role &&
+      s.secret === !!d.secret &&
       s.claim === d.claim &&
       s.claimLabel === d.claimLabel &&
       s.downed === d.downed &&
@@ -166,6 +187,7 @@ export class Nameplate {
     s.maxHp = d.maxHp;
     s.lord = d.lord;
     s.role = d.role;
+    s.secret = !!d.secret;
     s.claim = d.claim;
     s.claimLabel = d.claimLabel;
     s.downed = d.downed;
@@ -178,8 +200,8 @@ export class Nameplate {
   }
 
   /** Scale for the current fov + distance, and apply opacity. */
-  layout(fovDeg: number, dist: number, aspectFix = 1): void {
-    const h = PLATE_SCREEN_FRAC * 2 * Math.tan(((fovDeg * Math.PI) / 180) / 2);
+  layout(fovDeg: number, dist: number, aspectFix = 1, size = 1): void {
+    const h = size * PLATE_SCREEN_FRAC * 2 * Math.tan(((fovDeg * Math.PI) / 180) / 2);
     const k = Math.max(0.55, Math.min(1, 1 - (dist - 12) / 140));
     this.sprite.scale.set(((h * W) / H) * k * aspectFix, h * k, 1);
     (this.sprite.material as THREE.SpriteMaterial).opacity = this.opacity;
@@ -229,7 +251,7 @@ function drawPlate(g: CanvasRenderingContext2D | OffscreenCanvasRenderingContext
   g.font = `bold 20px ${UI_FONT}`;
   const pn = d.playerName ? ` ${d.playerName}` : '';
   const pnW = g.measureText(pn).width;
-  const badges = (d.lord ? 34 : 0) + (d.role ? 34 : 0);
+  const badges = (d.lord ? 34 : 0) + (d.role ? 34 : 0) + (d.role && d.secret ? SECRET_W : 0);
   let x = (W - (nameW + pnW + badges)) / 2;
   const rowY = y + 20;
   if (d.lord) {
@@ -238,6 +260,20 @@ function drawPlate(g: CanvasRenderingContext2D | OffscreenCanvasRenderingContext
   }
   if (d.role) {
     const rb = ROLE_BADGE[d.role];
+    if (d.secret) {
+      // 密 | 反: a dark tag joined to the seal, gold-framed — only this player sees it
+      g.fillStyle = 'rgba(20,12,6,0.95)';
+      roundRect(g, x + 2, rowY - 14, 28 + SECRET_W, 28, 5);
+      g.fill();
+      g.strokeStyle = '#f0c850';
+      g.lineWidth = 3;
+      g.stroke();
+      g.fillStyle = '#f0c850';
+      g.font = `bold 18px ${CALLIGRAPHY_FONT}`;
+      g.textAlign = 'center';
+      g.fillText('密', x + 2 + SECRET_W / 2, rowY + 1);
+      x += SECRET_W;
+    }
     g.fillStyle = rb.color;
     roundRect(g, x + 2, rowY - 14, 28, 28, 5);
     g.fill();

@@ -2,6 +2,7 @@
 // world. Brains only read the world through SimApi (plus SimExt helpers) and
 // return an intent; the world validates and executes it (movement, facing,
 // range/LOS/cooldown checks for firing).
+import type { Vec3 } from '../../core/math';
 import type { EntityId } from '../../core/types';
 import type { Entity } from '../../core/types';
 import type { BotBrain, SimApi } from '../api';
@@ -18,12 +19,14 @@ export interface UnitIntent {
   faceYaw: number;
   /** entity to shoot / strike when possible */
   targetId?: EntityId;
+  /** a straw man he takes for a person (MapThing at this spot): shot at like a target, nobody to hit */
+  decoy?: Vec3;
   jump: boolean;
   /** 战场急救: kneeling beside the downed commander — his personal-space / camera rules don't push this soldier away */
   medic?: boolean;
 }
 
-export const newIntent = (): UnitIntent => ({ moveX: 0, moveZ: 0, speedMul: 1, faceYaw: NaN, targetId: undefined, jump: false, medic: false });
+export const newIntent = (): UnitIntent => ({ moveX: 0, moveZ: 0, speedMul: 1, faceYaw: NaN, targetId: undefined, decoy: undefined, jump: false, medic: false });
 
 export function resetIntent(i: UnitIntent): UnitIntent {
   i.moveX = 0;
@@ -31,6 +34,7 @@ export function resetIntent(i: UnitIntent): UnitIntent {
   i.speedMul = 1;
   i.faceYaw = NaN;
   i.targetId = undefined;
+  i.decoy = undefined;
   i.jump = false;
   i.medic = false;
   return i;

@@ -13,6 +13,8 @@
 //     turns translucent wherever it stands (they follow you around in formation);
 //   - a character standing on the line between the camera and the hero it follows
 //     turns translucent.
+//   - in first person the camera is your eye: only a body it is all but inside of goes (a man you cut
+//     with the blade stands 1–2 m away and must be seen).
 // Enemies are only faded when they are practically inside the camera: you must
 // always be able to see what is shooting you.
 // Pure math: unit-tested in tests/unit/render/camFade.test.ts.
@@ -27,6 +29,9 @@ export interface P3 {
 export const CAM_FADE_HIDE = 1.1;
 /** Fully opaque from this distance (m) of the body surface to the camera. */
 export const CAM_FADE_NEAR = 2.4;
+/** First person: only a body the eye is all but inside of is hidden / fading (m). */
+export const CAM_FADE_EYE_HIDE = 0.12;
+export const CAM_FADE_EYE_NEAR = 0.35;
 /** Own squad: fully opaque only from this distance (m). */
 export const CAM_FADE_SQUAD_NEAR = 3.5;
 /** Downed (low camera), troops / NPCs: hidden closer than this (m)… */
@@ -59,6 +64,8 @@ export interface CamFadeOptions {
   fovDeg?: number;
   /** the local hero is downed (low crawling camera) and this is a troop / NPC: larger near volume */
   downedCam?: boolean;
+  /** first person: the camera is an eye, not a lens behind a shoulder — a man at arm's length is solid */
+  eye?: boolean;
 }
 
 /**
@@ -75,7 +82,8 @@ export function cameraFadeTarget(cam: P3, focus: P3 | null, p: P3, height: numbe
   const hide = opts.downedCam ? CAM_FADE_DOWNED_HIDE : CAM_FADE_HIDE;
   let near = opts.squad ? CAM_FADE_SQUAD_NEAR : CAM_FADE_NEAR;
   if (opts.downedCam) near = Math.max(near, CAM_FADE_DOWNED_NEAR);
-  let fade = smooth01((d - hide) / (near - hide));
+  const eye = !!opts.eye && !opts.squad;
+  let fade = eye ? smooth01((d - CAM_FADE_EYE_HIDE) / (CAM_FADE_EYE_NEAR - CAM_FADE_EYE_HIDE)) : smooth01((d - hide) / (near - hide));
   if (fade <= 0) return 0;
   // 2. own squad: projected height on screen (fraction of the viewport height)
   if (opts.squad && opts.camDir && opts.fovDeg) {

@@ -51,6 +51,7 @@ export function sanitizeAction(raw: unknown): InputAction | null {
     case 'dodge':
     case 'reload':
     case 'interact':
+    case 'melee':
     case 'mark':
       return { a: a.a };
     case 'ability':

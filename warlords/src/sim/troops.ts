@@ -21,6 +21,8 @@ import type { Vec3 } from '../core/math';
 import type { Entity, EntityId } from '../core/types';
 import type { TroopTypeDef, WeaponDef } from '../data/types';
 import { UNIT_KINDS } from './ai/perception';
+import { fallBack } from './ai/recall';
+import { heedElements } from './ai/elements';
 import { newIntent, resetIntent } from './ai/types';
 import type { TroopBrain, UnitIntent } from './ai/types';
 import { unitFire } from './combat';
@@ -421,6 +423,7 @@ function enforceClearance(w: World, u: Entity, cmd: Entity, st: MoveState): void
 
 const cs: ControlState = { stunned: false, rooted: false, silenced: false, disarmed: false, dancing: false, frozen: false };
 const intent = newIntent();
+const heeded = { x: 0, z: 0 };
 const moveSt: MoveState = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, onGround: true };
 
 interface FireState {
@@ -563,13 +566,33 @@ export function updateTroops(w: World, list: readonly Entity[], brain: TroopBrai
     const def = troopDef(tr.troopType);
     resetIntent(intent);
     try {
-      brain.think(w, u, dt, intent);
+      if (!(w.react && fallBack(w, u, intent))) brain.think(w, u, dt, intent);
     } catch (err) {
       w.warn('troopBrain', `troop brain threw: ${String(err)}`);
     }
+    if (w.react && heedElements(w, u, intent.moveX, intent.moveZ, heeded)) {
+      intent.moveX = heeded.x;
+      intent.moveZ = heeded.z;
+    }
     const weapon = weaponDef(def.weapon);
     driveUnit(w, u, intent, def.speed, weapon, def.accuracy, def.attackRange, tr, 1, dt);
+    if (intent.decoy && w.react) shootStraw(w, u, intent.decoy, weapon, tr);
   }
+}
+
+/** A round into a straw man taken for a person: real, seen and heard like any other, and it sticks. */
+function shootStraw(w: World, u: Entity, at: Vec3, weapon: WeaponDef, fire: FireState): void {
+  if (weapon.melee || weapon.projectile || fire.reloadUntil > 0 || w.time < fire.nextFireAt) return;
+  const from = w.eyePos(u);
+  const to = { x: at.x + (w.rng.next() - 0.5) * 0.8, y: at.y + (w.rng.next() - 0.5) * 0.5, z: at.z + (w.rng.next() - 0.5) * 0.8 };
+  const l = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) || 1;
+  const d = { x: (to.x - from.x) / l, y: (to.y - from.y) / l, z: (to.z - from.z) / l };
+  const hit = w.raycast(from, d, Math.min(weapon.maxRange, l + 10), { ignore: [u.id], entities: false });
+  if (u.troop) u.troop.ai.lastShot = w.time;
+  w.emit({ t: 'shot', src: u.id, weapon: weapon.id, from, to: hit?.point ?? to });
+  w.react!.onShot(from, d, hit ? hit.dist : l + 10, hit, weapon.damage, weapon.dtype, u.id);
+  fire.nextFireAt = w.time + 1 / Math.max(0.05, weapon.fireRate);
+  if (weapon.magSize > 0 && --fire.mag <= 0) fire.reloadUntil = w.time + weapon.reloadTime;
 }
 
 // ── turrets ─────────────────────────────────────────────────────────────────
@@ -594,7 +617,7 @@ export function updateTurrets(w: World, list: readonly Entity[], dt: number): vo
       for (const c of w.queryRadius(t.pos, range, { kinds: UNIT_KINDS, exclude: [t.id] })) {
         if (c.hero?.dead || !w.isHostileTo(t, c) || findStatus(c, 'untargetable', now) || !w.canSee(t, c)) continue;
         const d = Math.hypot(c.pos.x - t.pos.x, c.pos.z - t.pos.z);
-        if (d < bd && w.lineOfSight(w.eyePos(t), w.centerOf(c))) {
+        if (d < bd && w.sightLine(w.eyePos(t), w.centerOf(c))) {
           bd = d;
           best = c;
         }

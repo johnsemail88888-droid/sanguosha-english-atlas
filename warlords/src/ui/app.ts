@@ -1,6 +1,8 @@
 // App shell: owns the layer stack (3D game, HUD, screens, modals, toasts),
 // routes screens from GameSession phases/events, and exposes the UiCtx that
 // every screen uses. Public entry point: mountApp().
+import { PLAYGROUND_SEED } from '../core/map';
+import { defaultSettings } from '../core/types';
 import type { GameEvent, HeroSelectView, MatchPhase, MatchSettings, Vec3 } from '../core/types';
 import type { GameSession } from '../game/session';
 import type { InputSink } from '../game/input-types';
@@ -98,8 +100,12 @@ export interface GameHandle {
   cycleZoom?(dir: number): boolean;
   /** Optional: the renderer's aim aids this frame (range, impact diamond, blocked shot, 方天 locks — render/aimAids.ts). */
   aimAids?(): Readonly<AimAidsView> | null;
+  /** Optional: the unit under the crosshair (what aimTargetId of the last frame said), for 指认 on the T wheel. */
+  aimTarget?(): number | null;
   /** Optional: every predicted local shot (the crosshair's bloom); returns the unsubscribe. */
   onLocalFire?(cb: (weaponId: string) => void): () => void;
+  /** the trigger would swing the blade now (empty magazine, somebody at arm's length): the fire button shows it */
+  bladeReady?(): boolean;
 }
 
 /** The 3D view's live performance numbers (render/renderer.ts PerfSnapshot). */
@@ -352,6 +358,8 @@ class App implements UiCtx {
       this.attachSession(session, kind);
       if (kind === 'single' && session.phase === 'lobby') this.go('single');
     }
+    // ?patch=1 (or a page built for it): straight into 演武场·水战
+    else if (!this.roomCode && this.webgl.ok && (urlFlag('patch') || (globalThis as { SGWL_PATCH?: boolean }).SGWL_PATCH === true)) this.startRiver();
     if (opts.initialSettings) this.openSettings(opts.initialSettings);
     this.autoPerfCheckOn = opts.autoPerfCheck ?? !navigatorIsAutomated();
     this.autoTune = opts.autoTune ?? (!navigatorIsAutomated() || urlFlag('autotune'));
@@ -854,8 +862,14 @@ class App implements UiCtx {
       }
       this.attachSession(s, 'single');
     }
-    s.updateSettings(patch);
+    // (a session still in its lobby keeps what the last match set: an ordinary match is not a river battle)
+    s.updateSettings({ open: false, passive: false, mapSeed: defaultSettings().mapSeed, ...patch });
     s.start();
+  }
+
+  /** 演武场·水战: 吴 against 魏 on the proving ground, roles open, straight into the fight (`practice`: nobody shoots back). */
+  startRiver(practice = false): void {
+    this.startSingle({ playerCount: practice ? 5 : 8, mode: 'standard', botDifficulty: 'normal', freePick: false, open: true, passive: practice, mapSeed: PLAYGROUND_SEED });
   }
 
   async hostOnline(mode: 'peer' | 'ws'): Promise<void> {

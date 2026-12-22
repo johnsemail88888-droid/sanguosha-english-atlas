@@ -46,8 +46,8 @@ export function wearsCrown(sim: SimApi, e: Entity): boolean {
 }
 
 /**
- * Role of `target` as `viewer` knows it: own role, public roles, and the 主公's
- * knowledge of his 影武者. undefined = hidden to this viewer.
+ * Role of `target` as `viewer` knows it: own role, public roles, the 主公's
+ * knowledge of his 影武者, and what the viewer read in a 密诏. undefined = hidden to this viewer.
  */
 export function roleKnownTo(sim: SimApi, viewer: Entity, target: Entity): RoleId | undefined {
   if (!target.hero) return undefined;
@@ -57,6 +57,9 @@ export function roleKnownTo(sim: SimApi, viewer: Entity, target: Entity): RoleId
     // the lord knows which crown is his decoy (PrivateHeroView.knownAllies)
     return sim.roleOf(target) === 'double' ? 'double' : 'lord';
   }
+  // read in a 密诏 (his own secret, like the player's private nameplate seal)
+  const read = viewer.hero?.intel?.[target.id];
+  if (read !== undefined && !target.hero.dead) return read;
   return pub;
 }
 
@@ -218,4 +221,15 @@ export function tableKnowledge(sim: SimApi, viewer: Entity): TableKnowledge {
     traitorAlive: unknown.traitor + knownTraitorAlive + (mine === 'traitor' ? 1 : 0),
     nonNeutralOthersAlive: Math.max(0, nonNeutral),
   };
+}
+
+/** Open war: every living hero's card lies face up (吴打魏, or a table where everybody has come back once). */
+export function openWar(sim: SimApi): boolean {
+  let n = 0;
+  for (const e of sim.heroes()) {
+    if (!e.hero || e.hero.dead) continue;
+    if (!e.hero.roleRevealed && !wearsCrown(sim, e)) return false;
+    n++;
+  }
+  return n > 1;
 }

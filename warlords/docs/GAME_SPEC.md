@@ -19,7 +19,7 @@ A **third-person hero shooter** that fuses:
 - **带兵 (squad command)** — every hero leads AI soldiers of their kingdom and can order them
   (follow / hold / attack / charge, mark target).
 
-Target: **5–8 player matches (humans + bots), 8–12 minutes**, playable in a browser with zero
+Target: **5–8 player matches (humans + bots), 6–10 minutes**, playable in a browser with zero
 install, as a desktop app, single-player vs bots, and online with friends via a room code.
 
 ## 2. Tech & repository
@@ -132,7 +132,9 @@ since both crowns carry the lord's bonus), swapping in:
 ### Life, dying, rewards
 
 - HP = 三国杀 体力 × 100 (3 → 300, 4 → 400). Lord (and Double) +100 max HP in all counts.
-- No passive regen. Healing comes from 桃 / abilities.
+- **休整**: a standing hero who was hurt and then left alone for 10 s recovers 4 HP/s, up to half his max HP
+  (`sim/rules.ts REST_AFTER / REST_RATE / REST_CAP`; the clock restarts when he is hit, gets up from a knock
+  or pays HP with 苦肉). Beyond half, healing comes from 桃 / abilities only.
 - **濒死 (downed)** at 0 HP: bleed-out of **30 s** on the first knock in one life, **20 s** on the
   second, **12 s** from the third on (`sim/rules.ts BLEED_OUT_TIMES`); crawling at 25 % speed, cannot
   shoot. Anyone can revive with a 桃 (hold F on them, 1.5 s → 100 HP) — the bleed-out pauses while a
@@ -163,13 +165,29 @@ since both crowns carry the lord's bonus), swapping in:
 
 Players may publicly claim a role at any time (T wheel: 我是忠臣 / 我是反贼 / 我是内奸 / 保护主公 /
 集火此人 / 需要桃 / 跟我来). Claims show as a small tag above the nameplate and in the scoreboard.
-Lies are allowed. Bots claim too: most bot rebels 跳反 after the opening loot (a few bluff 忠,
+Lies are allowed. Bots claim too: one bot rebel in five or so 跳反 in the first three minutes (a quarter bluff 忠,
 the rest keep quiet until the push), the 内奸 bluffs 忠. Loyalists hunt a rebel who admitted it
 and rebels stand by one who is being shot. A bot standing in for a dropped player never claims
 (or sends identity quick-chat) in his name. A bot Lord holds his post: before the endgame he
 leaves a hero farther than 40 m that is not hurting the lord side to his loyalists. A field /
 burn someone laid is not read as an attack on whoever walks into it, and nobody is executed over
 a scuffle in the opening minute (bots stop at 35 % on a hero whose role they don't know).
+
+Bots leave a downed stranger alone until 4:00 (`heroBot.ts EARLY_MERCY`), unless he has just shot a crown:
+a new player's match should not end in its third minute. The bot rebels' shared push comes 205–290 s after
+the loot phase (`strategy.ts PUSH_AFTER_LOOT / PUSH_SPREAD`).
+
+### 指认 / 担保 / 喊冤 / 遗言 (`world.ts speakAbout`, `ai/talk.ts`)
+
+- A living hero may say 「X 是反贼」 (accuse) or 「X 是忠臣」 (vouch) about any living hero: quick-chat ids
+  `accuse:SEAT` / `vouch:SEAT`, or without a seat the hero under the crosshair. One line every 6 s
+  (`SPEAK_GAP`); 「冤枉！」 (`deny`) runs on its own 6 s clock. A claim can change once a second.
+- **遗言**: a dead hero may accuse or vouch once, within 40 s of his death (`WILL_TIME`).
+- A bot gives its reason (`why`: hitLord, killedLoyal, edict …; rebels and the 内奸 may lie). A player's line
+  carries a reason only when the host can vouch for it: 遗言, or he read that hero's 密诏.
+- Bots weigh a line by how much they trust the speaker (`beliefs.ts hearsay`): a stranger counts a little, a
+  known rebel's word counts the other way round, and repeating a line adds nothing.
+- `GameResult.recap` tells the story at the end (claims, 指认, 密诏, kills, damage, 称号), lies marked.
 
 ### Zone 烽火圈 (`sim/zone.ts`)
 
@@ -182,7 +200,7 @@ a scuffle in the opening minute (bots stop at 35 % on a hero whose role they don
 | 4 | 45 | 40 | 25 | 30 | 9:10 |
 | 5 | 45 | 45 | 0 | 60 | 10:40 |
 
-The circle reaches 0 at 10:40 (paced for the 8–12 minute target); the 15:00 hard cap below is
+The circle reaches 0 at 10:40 (most matches end before the last two circles); the 15:00 hard cap below is
 only a backstop (collapse + escalating damage).
 
 Next center is random but inside the current circle, biased towards the map center.
@@ -192,8 +210,12 @@ Zone damage is type `zone` (ignores armor/dodge/shields; troops/NPCs take it too
 
 - ~40 tier-1 wooden 锦囊 crates (1–2 items, common/rare), ~12 tier-2 bronze crates in camps and
   important buildings (2–3 items incl. rare/epic weapons), ~60 ground loot spots.
-- **天降锦囊 airdrop** every 100 s from 2:00, announced and marked on the minimap; lands after a
-  12 s fall (visible smoke + flare): 1 legendary/epic weapon + armor or mount + 2 items.
+- **天降锦囊 airdrop** every 90 s from 1:40, announced and marked on the minimap; lands after a
+  12 s fall (visible smoke + flare): 1 legendary/epic weapon + armor or mount + items, and one **密诏**.
+  It lands at least 58 m from a living crown and takes 3 s to open. The 密诏 goes straight into the opener's
+  hand (a full hand lays down its commonest card).
+- **密诏**: used on a hero within 60 m it shows his role to the reader alone; everybody sees who read whom.
+  无懈可击 cancels it. The host sends that role only in the reader's own snapshot, without `VF_REVEALED`.
 - Picking up: walk over ammo/items auto-pickup if a slot is free; weapons/armor/mounts need F
   (swaps with current, dropping the old one beside you — never behind you, in front of the camera).
   Items stack up to `maxStack`. A card you discarded (X + slot) or swapped out with F is never
@@ -283,6 +305,16 @@ tesla staff, `chainLightning`), wushuang (吕布 heavy battle rifle), huben (许
 (华佗 dart pistol). Troop weapons (non-lootable): troop_rifle, troop_smg, troop_crossbow,
 troop_shotgun, troop_melee, turret_smg.
 
+**白刃, the blade on every gun** (`src/sim/blade.ts`, weapon id `hero_blade`, never loot): 55 damage,
+2.2 m, 100° arc, one stroke per 0.45 s, the gun back up 0.3 s after it. With an **empty magazine and
+somebody who is not yours in reach, the fire button strikes** (held on: again and again; the reload goes
+on underneath); key **3** or a mouse side button (`InputAction {a:'melee'}`) strikes at any time. Not
+while disarmed, stunned, dancing or down. It goes through the same swing as every melee weapon, so it cuts
+lantern strings, chains and bridge ropes. Your own client draws the stroke on the frame you press
+(`src/render/localBlade.ts`); the host's 'melee' event is then not drawn twice. **Hit stop** exists only
+here: your picture's figures hold 60 ms on a hit, 100 ms on a knock; the sim, bullets, the camera and
+your input never stop. Touch: a small blade shows on the fire button while it would strike.
+
 ## 7. Items — 三国杀 cards as consumables (`src/data/items.ts`)
 
 Four item slots (keys 4–7). Basic cards: **杀** ammo box (refill 50 % reserve), **闪** +1 dodge
@@ -305,7 +337,7 @@ removed). Mounts: offensive −1 马 赤兔/大宛/紫骍 (+30–40 % speed); de
 
 ## 8. Troops & NPCs (带兵)
 
-- Squad size = `settings.troopsPerHero` (4) + hero `troopBonus` (+2 if Lord). Troop types by
+- Squad size = `settings.troopsPerHero` (4) + hero `troopBonus` (+2 for the Lord at 6 and 8 seats: `data/roles.ts LORD_SQUAD_BONUS`). Troop types by
   kingdom: 蜀 白毦兵 riflemen · 魏 虎豹骑 shield troopers (SMG, 120 HP) · 吴 解烦军 crossbow
   marksmen · 群 飞熊军 shotgun raiders. NPCs: 黄巾贼 (SMG), 黄巾力士 (melee brute), 南蛮勇士
   (spear rusher), 战象 (600 HP trampler), temporary militia/guards/crossbowmen from abilities.
@@ -315,11 +347,17 @@ removed). Mounts: offensive −1 马 赤兔/大宛/紫骍 (+30–40 % speed); de
 - Hostility (identity-aware!): troops engage (a) anyone who damaged their commander or them in
   the last 10 s, (b) whatever their commander is shooting at / marked, (c) NPCs that aggro,
   (d) heroes whose **known** role is hostile to the commander's role (e.g. revealed rebels for the
-  Lord's troops). They never attack heroes they have no reason to — this keeps the hidden-role
-  tension. One stray hit on a hero on the commander's side (the public lord; a revealed / claimed
-  fellow 忠 or 反) is no reason either: (a)/(b) need the commander's sustained fire (~90 damage by
-  his own hand in the last few seconds), a mark or an order. A charm duel (离间 / 反间) is no reason: the hits and aim it forces don't count, both
-  heroes' squads (and turrets) sit it out, and both sides forget it when the charm ends.
+  Lord's troops). That holds for a commander whose own role is public. **A hidden role is never read**,
+  neither the commander's nor anybody's: his soldiers and turrets engage another hero's side only on his
+  order or mark, in a feud (`World.feud`: he dealt that hero ≥ 75 by his own hand, or took ≥ 60 from
+  him, in the last 8 s), or to answer soldiers who shoot at them. An idle player's squad does exactly the
+  same whatever card he holds (`tests/unit/ai/squadTell.test.ts`); it used to open fire on the Lord by
+  itself when he was a rebel. For public commanders one stray hit on a hero on their side is no reason
+  either: (a)/(b) need their sustained fire (~90 damage by hand), a mark or an order. A charm duel
+  (离间 / 反间) is no reason: the hits and aim it forces don't count, both heroes' squads (and turrets) sit
+  it out, and both sides forget it when the charm ends.
+- **伏兵**: a squad told to hold (X) where it stands in reeds lies low: no shot until its commander fires,
+  one of them or he is hit, or an enemy is 6 m away; then it fights for 12 s, whom he shoots at first.
   Troops don't respawn; recruit with 征兵令 / abilities.
 - **Troops vs heroes** (`sim/combat.ts TROOP_VS_HERO`): units a hero commands (troops, summons,
   turrets; not the wild camps) deal 80 % of their weapon damage to heroes, and past 55 damage a second
@@ -363,6 +401,7 @@ removed). Mounts: offensive −1 马 赤兔/大宛/紫骍 (+30–40 % speed); de
 | Q / E | abilities · **G** lord skill |
 | F | interact: pick up / open crate / revive (hold) |
 | 1 / 2 / wheel | primary / secondary weapon |
+| 3 / mouse side buttons | blade (白刃); fire does it by itself when empty and at arm's length |
 | 4 5 6 7 | use item slots |
 | Z X C V | squad: follow / hold / attack / charge |
 | B / MMB | mark target |
@@ -380,6 +419,12 @@ the held weapon is a viewmodel drawn over the world (never clips into walls) wit
 sprint, sway and ADS poses; scoped weapons show the scope. Dead / spectating: the third-person
 spectator camera.
 
+**What your movement does to the picture** (`src/render/camera/leads.ts`, render only; the centre keeps
+looking along the aim ray): a landing dips the camera 2–6 cm by falling speed (60 ms down, 180 ms back),
+a sprint opens the view by 5° within 0.2 s, a dodge leans it 3° to its side (about 1° straight on).
+设置 → 画面晃动 (`cameraMotion`, 0–100 %) scales these and the blast shake, not the recoil: 100 % with a
+mouse, 60 % on a phone, 0 % when the system asks for reduced motion.
+
 Touch (mobile): left virtual stick, right side drag = aim, buttons: fire, ADS, jump, dodge,
 reload, Q, E, G, interact, item bar, squad button (cycles order). Auto-detected.
 
@@ -387,19 +432,24 @@ reload, Q, E, G, interact, item bar, squad button (cycles order). Auto-detected.
 
 - **Host-authoritative**: the host runs the sim at 30 Hz. The host player is local (zero latency).
 - Clients send `InputFrame` at 30 Hz (unreliable channel; actions duplicated across the next 3
-  frames with seq-based dedup so edge events survive loss).
-- Host sends each client a `Snapshot` at 20 Hz (unreliable; binary-encoded, quantized) and all
-  `GameEvent`s on the reliable channel.
-- Clients render remote entities `INTERP_DELAY` (100 ms) in the past with interpolation; the local
-  hero is **predicted** using the shared movement function from `sim/physics.ts`
+  frames with seq-based dedup so edge events survive loss). The host plays one numbered frame per
+  tick (`net/inputPlayout.ts`): a late frame is stood in for by the newest one, its key presses
+  come with the next; how long frames wait follows the link.
+- Host sends each client a `Snapshot` every tick (30 Hz; unreliable; binary-encoded, quantized,
+  only what changed since one the client has) and all `GameEvent`s on the reliable channel. A
+  client that does not say `CAP_COMPACT` in its hello gets the older, bigger form at 20 Hz.
+- Clients render remote entities 40–250 ms in the past (`net/snapshotClock.ts`: as little as the
+  link allows; `INTERP_DELAY` 100 ms is the first guess) with interpolation; the local hero is
+  **predicted** — dodges included — using the shared movement function from `sim/physics.ts`
   (`predictMove`) and reconciled with `ackSeq` + replay; small errors are smoothed.
 - Local shots play muzzle/tracer/sound instantly; the host resolves hits with **lag
-  compensation** (rewind hero/troop positions to `viewTick`, max 250 ms).
+  compensation** (rewind hero/troop positions to `viewTick`, max 400 ms).
 - Hidden information: snapshots never contain another player's role unless public.
 - Transports (`src/net/`): `LoopbackTransport` (single player / tests), `PeerTransport`
   (PeerJS; host id `sgwl-<ROOM>`; configurable signalling server; ICE servers include
   China-reachable STUN: stun.miwifi.com, stun.chat.bilibili.com, stun.cloudflare.com, Google),
-  `WsTransport` (relay through `server/server.mjs` rooms). Disconnected humans are replaced by bots;
+  `WsTransport` (relay through `server/server.mjs` rooms; a guest has two sockets, snapshots take
+  turns on them, so that a lost packet holds up one of them only). Disconnected humans are replaced by bots;
   rejoining with the same name reclaims the seat.
 
 ## 12. Art direction
@@ -413,6 +463,11 @@ reload, Q, E, G, interact, item bar, squad button (cycles order). Auto-detected.
   chest). Height ≈ 1.8 m. Procedural animation (walk/run cycle, aim pose, recoil, reload, dodge
   roll, downed crawl, death ragdoll-ish fall, dance for 乐不思蜀). If `public/assets/heroes/<id>.glb`
   exists it replaces the procedural model (future AI-generated assets).
+- **Bodies answer a hit** (`src/render/anim/flinch.ts`, `src/render/vfx/hitDir.ts`): the upper body is
+  thrown the way the shot flew — 6° under 25 damage, 12° at 40, 20° from 80, out in 40 ms, back in
+  200 ms, never beyond 24° under a fast gun; a headshot snaps the head 25°. Your own body in third person
+  takes 35 % of it; your aim is never touched. A man falls the way of the last shot (0.6 s memory): back,
+  forward, left or right. Damage without a direction (zone, burning, poison) uses the old flinch.
 - Weapons: procedural guns fused with ancient ornaments (dragon heads, crescent blades, tassels,
   phoenix feathers) per `WeaponModelSpec`.
 - Nameplates: hero name + player name, HP bar, crown for Lord, role badge when public, claim tag.
@@ -424,6 +479,18 @@ Procedural WebAudio (no files needed): per-weapon-class gunshots (noise bursts +
 explosions, fire crackle, thunder, sword swings, footsteps, UI clicks, heartbeat when downed, zone
 warning horn, war drums (战鼓) + pentatonic guzheng/erhu-like synth music for menus & battle,
 intensity rising with zone phase. 3D positional audio for world events. Master/music/sfx volume.
+Combat cues only you hear: hit tick (climbs on consecutive hits of one target), headshot bell, armor /
+shield tick, shield break, knock confirm, kill confirm (climbs with the streak), assist bell — each in
+its own throttle group (`src/audio/voices.ts`), so none is dropped next to another.
+**Footsteps by danger** (`src/audio/steps.ts`): six slots; whoever holds his gun on you within 40 m
+first (+6 dB), then every hero that is not you within 28 m — all alike, so a step never hints at a role —
+then other people's soldiers, your own squad last (two slots, a third of the volume).
+**Guns**: the first shot after 0.5 s of quiet is +3 dB with a deeper layer; the last five rounds of a
+magazine (a quarter of a small one) lose 4 dB of powder and gain metal; phones hear a cheap outdoor echo.
+Six guns have a voice of their own (`src/audio/recipes/famous.ts`): 诸葛连弩 string and wood, over at
+once; 青龙偃月刀 a ringing blade; 丈八蛇矛 a hissing spread and the pump; 方天画戟 three rockets one after
+the other; 麒麟弓 a crack and a long cry; 贯石斧 a thud and iron. Hits of your
+soldiers / turrets / summons (`hit.squad`) make none of them.
 
 ## 14. UI screens (`src/ui/`)
 
@@ -432,10 +499,16 @@ display font stack (`"STKaiti","KaiTi","Kaiti SC","楷体",serif`) — **no web 
 Screens: Title (animated), Lobby (seats, settings, room code + copy link, chat), Role reveal (card
 flip), Hero select (cards with portrait render, abilities, kingdom), HUD (HP/shield bar, weapon +
 ammo, ability icons with cooldown sweeps, item slots, dodge charges, squad panel with order,
-minimap + zone, kill feed with role reveals, announcements, damage numbers, hit marker, crosshair
+minimap + zone, kill feed with role reveals, announcements, damage numbers, hit marker (a shape per
+layer, not only a colour: shield 「( )」, flesh ✕, head ✕ with a dot, knock ✕ in a ring), crosshair
 per weapon, downed overlay, spectate bar), Scoreboard (Tab), Big map (M), Pause/settings (Esc),
 Game over, 武将图鉴 gallery (3D model turntable + skills), 玩法说明 (rules + controls), Settings
 (language, sensitivity, FOV, volume, graphics quality, server config). Mobile touch overlay.
+
+Combat feel (`src/ui/hud/hitFeel.ts`, `src/game/killMoments.ts`): kill moments under the 斩 stamp —
+双杀 / 三杀 / 四杀 / 无双 (each kill within 12 s of the last), 首杀, 复仇, 终结 (2+ kills in this life),
+助攻 (≥ 40 damage of your own in the last 10 s). They use your own hits and public events only and
+never hint at a hidden role or a bounty.
 
 ## 15. Testing requirements
 

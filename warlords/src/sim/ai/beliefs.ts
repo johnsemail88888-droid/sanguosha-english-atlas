@@ -18,7 +18,7 @@
 // Evidence decays (half-life per difficulty). Probabilities combine the
 // evidence likelihoods with the public role table and are made consistent
 // with it by a few Sinkhorn iterations (rows = heroes, columns = roles).
-import type { Entity, EntityId, RoleId } from '../../core/types';
+import type { AccuseWhy, Entity, EntityId, RoleId } from '../../core/types';
 import type { SimApi } from '../api';
 import type { DifficultyProfile } from './difficulty';
 import { HIDDEN_ROLES, ownRole, roleKnownTo, tableKnowledge, wearsCrown } from './knowledge';
@@ -66,6 +66,20 @@ const LORD_FINISH_HARM = 250;
 /** seconds a hero who killed a revealed rebel gets the benefit of the doubt for fire that caught the lord side */
 const REBEL_KILL_GRACE = 20;
 
+/** evidence of a fully trusted speaker's word, by the reason he gives ('said': a player's bare 指认) */
+const HEARSAY: Record<AccuseWhy | 'said', number> = {
+  edict: 2,
+  will: 1.2,
+  hitLord: 0.8,
+  killedLoyal: 0.8,
+  foughtRebel: 0.8,
+  savedLord: 0.8,
+  said: 0.8,
+  hitLoyal: 0.6,
+  helpedRebel: 0.6,
+  hunch: 0.35,
+};
+
 const LORD_SIDE: ReadonlySet<RoleId> = new Set<RoleId>(['lord', 'loyalist', 'double']);
 
 export class Beliefs {
@@ -88,6 +102,8 @@ export class Beliefs {
   private dirty = true;
   table: TableKnowledge | null = null;
   /** table base rates of the hidden roles among the unknown heroes */
+  /** 指认 / 担保 already weighed (speaker, hero, kind) */
+  private readonly heardLines = new Set<string>();
   private baseLoyal = 0.3;
   private baseRebel = 0.5;
 
@@ -284,8 +300,61 @@ export class Beliefs {
         this.dirty = true;
         return;
       }
+      case 'accuse':
+      case 'vouch':
+        this.hearsay(sim, self, ev);
+        return;
       default:
         return;
+    }
+  }
+
+  /**
+   * 指认 / 担保: somebody says what he thinks (or wants others to think) of a hero. It weighs as much
+   * as this seat trusts the speaker — a known rebel's word counts the other way round — and it falls
+   * back on him: whoever blames a hero this seat believes loyal looks a little worse himself.
+   */
+  private hearsay(sim: SimApi, self: Entity, ev: ObsEvent): void {
+    const speaker = ev.actor !== undefined ? sim.get(ev.actor) : undefined;
+    const target = sim.get(ev.target);
+    if (!speaker?.hero || !target?.hero || speaker === self) return;
+    // saying it again proves nothing new (a 密诏 or a dying man's word is worth hearing once more)
+    const line = `${ev.kind}:${speaker.id}:${target.id}:${ev.why === 'edict' || ev.why === 'will' ? ev.why : ''}`;
+    if (this.heardLines.has(line)) return;
+    this.heardLines.add(line);
+    const g = this.prof.evidenceGain;
+    const blame = ev.kind === 'accuse';
+    const w = g * HEARSAY[ev.why ?? 'said'];
+    if (this.hidden(sim, self, target.id)) {
+      const known = roleKnownTo(sim, self, speaker);
+      const trust =
+        known !== undefined
+          ? LORD_SIDE.has(known)
+            ? 1
+            : known === 'rebel'
+              ? -0.6
+              : 0
+          : // a stranger is worth a little; more (or nothing) as he stands out from the table's odds
+            Math.max(0, Math.min(0.5, 0.08 + this.lordSideness(sim, self, speaker) - this.baseLoyal - this.rebelness(sim, self, speaker) + this.baseRebel));
+      const e = this.evOf(target.id);
+      const add = w * Math.abs(trust);
+      if (blame === trust > 0) e.anti += add;
+      else e.pro += add;
+      this.dirty = true;
+    }
+    if (this.hidden(sim, self, speaker.id)) {
+      // what this seat already thinks of the hero he talks about judges the speaker
+      const ls = this.lordSideness(sim, self, target) - this.baseLoyal;
+      const rb = this.rebelness(sim, self, target) - this.baseRebel;
+      const e = this.evOf(speaker.id);
+      if (blame) {
+        e.anti += 0.5 * g * Math.max(0, ls);
+        e.pro += 0.35 * g * Math.max(0, rb);
+      } else {
+        e.pro += 0.25 * g * Math.max(0, ls);
+        e.anti += 0.45 * g * Math.max(0, rb);
+      }
+      this.dirty = true;
     }
   }
 

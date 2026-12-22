@@ -30,7 +30,7 @@ describe('PLATFORM-5: touch button labels', () => {
 
   it('the interact button says what a tap does now, 互动 when nothing is in reach', () => {
     // downed (selfRevive): the button calls for a 桃 — F while downed is 「需要桃！」 (sim/world callForHelp)
-    const zh: Record<InteractKind, string> = { pickup: '拾取', full: '替换', crate: '打开', airdrop: '打开', revive: '救援', recall: '招魂', selfRevive: '呼救' };
+    const zh: Record<InteractKind, string> = { pickup: '拾取', full: '替换', crate: '打开', airdrop: '打开', revive: '救援', recall: '招魂', pull: '拔箭', drum: '擂鼓', gong: '敲锣', play: '抚琴', gate: '开门', selfRevive: '呼救' };
     for (const [k, v] of Object.entries(zh)) expect(interactLabel(k as InteractKind, 'zh'), k).toBe(v);
     expect(interactLabel(null, 'zh')).toBe('互动');
     expect(interactLabel(undefined, 'en')).toBe('Use');
@@ -60,13 +60,13 @@ describe('PLATFORM-10: the touch guide', () => {
   it('touch lines are the short wording (no 「触屏：」 on a touch screen), desktop keeps the long one', () => {
     const touch = guideLines(true, 'zh');
     const desk = guideLines(false, 'zh');
-    expect(touch).toHaveLength(desk.length);
+    // (a phone card carries only what counts)
+    expect(touch.length).toBeLessThan(desk.length);
     expect(touch.find((l) => l.keys[0] === 'Shift')?.text).toBe('冲刺：摇杆推到底');
-    expect(desk.find((l) => l.keys[0] === 'Shift')?.text).toBe('冲刺（触屏：摇杆推到底）');
+    expect(desk.find((l) => l.keys[0] === 'Shift')?.text).toBe('冲刺');
     expect(touch.every((l) => !l.text.includes('触屏'))).toBe(true);
-    // English on touch: every line shorter than (or as long as) the desktop one
-    const en = guideLines(true, 'en');
-    guideLines(false, 'en').forEach((l, i) => expect(en[i].text.length, l.text).toBeLessThanOrEqual(l.text.length));
+    // English on touch: short enough to run several to a line
+    for (const l of guideLines(true, 'en')) expect(l.text.length, l.text).toBeLessThanOrEqual(32);
   });
 
   /** a card whose content height depends on the fit classes applied */
@@ -87,7 +87,7 @@ describe('PLATFORM-10: the touch guide', () => {
   };
 
   it('fitGuideCard steps through tighter / wider layouts only until nothing is clipped', () => {
-    const savings = { 'fit-tight': 20, 'fit-wide': 40, 'fit-lean': 30 };
+    const savings = { 'fit-tight': 20, 'fit-wide': 40, 'fit-lean': 30, 'fit-min': 20 };
     // fits as it is (844×390 in Chinese … on a tablet): no step
     let card = fakeCard(150, 190, savings);
     expect(fitGuideCard(card as unknown as HTMLElement)).toEqual([]);
@@ -95,7 +95,10 @@ describe('PLATFORM-10: the touch guide', () => {
     card = fakeCard(205, 190, savings);
     expect(fitGuideCard(card as unknown as HTMLElement)).toEqual(['fit-tight']);
     // English on a small phone: wider, then into the stick zone's edge
-    card = fakeCard(270, 190, savings);
+    card = fakeCard(295, 190, savings);
+    expect(fitGuideCard(card as unknown as HTMLElement)).toEqual(['fit-tight', 'fit-wide', 'fit-lean', 'fit-min']);
+    // the longest: your role's three lines alone
+    card = fakeCard(320, 190, savings);
     expect(fitGuideCard(card as unknown as HTMLElement)).toEqual([...GUIDE_FIT_STEPS]);
     // refitting (the screen turned / grew) starts again from the default layout
     card.cls.add('stale');
@@ -103,6 +106,14 @@ describe('PLATFORM-10: the touch guide', () => {
     for (const c of GUIDE_FIT_STEPS) big.cls.add(c);
     expect(fitGuideCard(big as unknown as HTMLElement)).toEqual([]);
     expect([...big.cls]).toEqual([]);
+  });
+
+  it('fitGuideCard keeps the card above the health bar', () => {
+    const style = { maxHeight: '' };
+    const card = { ...fakeCard(100, 190, {}), style, getBoundingClientRect: () => ({ top: 60, bottom: 250 }) };
+    const bar = { getBoundingClientRect: () => ({ top: 240, height: 40 }) };
+    fitGuideCard(card as unknown as HTMLElement, bar as unknown as HTMLElement);
+    expect(style.maxHeight).toBe('178px');
   });
 });
 

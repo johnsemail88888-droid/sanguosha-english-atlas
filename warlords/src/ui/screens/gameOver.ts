@@ -1,5 +1,6 @@
-// Game over: victory / defeat for your side, every role revealed in a seat
-// table with heroes, stats, MVP, and navigation back to the lobby / title.
+// Game over: victory / defeat for your side and the story of the match (recap.ts: 称号, key
+// moments with the lies marked, every role revealed). Without a recap (an older host): the seat
+// table with heroes, stats and MVP. Navigation back to the lobby / title stays on screen.
 import type { EntityId, GameResult, PublicPlayerView, RoleId } from '../../core/types';
 import { HERO_BY_ID } from '../../data';
 import { canManageRoom, type GameSession } from '../../game/session';
@@ -11,6 +12,8 @@ import { displayName } from '../../game/names';
 import { roleInk } from '../theme';
 import { heroIcon, roleSeal, seal } from '../widgets';
 import { roleCardBadge } from '../artIcons';
+import { betOf, betResult } from '../hud/bet';
+import { hasStory, renderStory } from './recap';
 
 export interface OverRow {
   entityId: EntityId;
@@ -91,13 +94,18 @@ export function createGameOverScreen(ctx: UiCtx, session: GameSession, view: Vie
       ctx.sfx(outcome === 'victory' ? 'reveal' : 'flip');
     }
 
+    // 押宝: the guess you made as a spectator (hud/will.ts)
+    const bet = betOf(view);
+    const guess = bet ? betResult(bet, result.winner) : null;
+    const betLine = guess ? h('div', { class: `ob-bet${guess.won ? ' won' : ''}` }, tx(guess.zh, guess.en)) : null;
     const glyph = outcome === 'victory' ? '胜' : outcome === 'defeat' ? '败' : '和';
     const big = h('div', { class: 'over-banner' },
       seal(glyph, { size: '5.4em', color: outcome === 'victory' ? '#b3261e' : outcome === 'defeat' ? '#3b3530' : '#8c6a26' }),
       h('div', { class: 'ob-text' },
         h('div', { class: 'ob-title' }, t(outcome === 'victory' ? 'over.victory' : outcome === 'defeat' ? 'over.defeat' : 'over.draw')),
         h('div', { class: 'ob-reason' }, tx(result.reasonZh, result.reasonEn)),
-        h('div', { class: 'ob-meta sg-mute' }, t('over.winners', { faction: factionLabel(result.winner) }), ' · ', t('over.duration', { t: fmtTime(result.durationSec) })),
+        h('div', { class: 'ob-meta sg-mute' }, session.lobby?.settings.open ? tx('演武场·水战', 'River Battle') : t('over.winners', { faction: factionLabel(result.winner) }), ' · ', t('over.duration', { t: fmtTime(result.durationSec) })),
+        betLine,
       ),
     );
 
@@ -155,6 +163,11 @@ export function createGameOverScreen(ctx: UiCtx, session: GameSession, view: Vie
       else actions.append(h('span', { class: 'sg-mute wait' }, h('span', { class: 'sg-spinner' }), ' ', t('over.waitHost')));
     }
 
+    if (hasStory(result) && !session.lobby?.settings.open) {
+      if (statBox) big.append(statBox);
+      el.replaceChildren(h('div', { class: 'over-sheet story sg-panel sg-corners' }, big, renderStory(result, rows, players, me, ctx.portraits), actions));
+      return;
+    }
     el.replaceChildren(
       h('div', { class: 'over-sheet sg-panel sg-corners' },
         big,

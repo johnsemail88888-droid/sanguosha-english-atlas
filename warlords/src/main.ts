@@ -86,7 +86,9 @@ function mountGame(container: HTMLElement, view: ViewSource, session: GameSessio
     cycleZoom: (dir) => handle.input.aim.cycleZoom(dir),
     // the HUD's aim marks and bloom: the renderer's world queries, the predicted local shots
     aimAids: () => handle.renderer?.aimAids() ?? null,
+    aimTarget: () => handle.renderer?.aimTarget() ?? null,
     onLocalFire: (cb) => handle.onLocalFire(cb),
+    bladeReady: () => handle.renderer?.bladeReady ?? false,
     dispose: () => {
       offDebug?.();
       offProgress();

@@ -2,8 +2,10 @@
 // and penalties, bounty targets, win conditions, MVP.
 import type { Entity, EntityId, Faction, GameResult, RoleId } from '../core/types';
 import { ROLE_BY_ID } from '../data';
+import { buildRecap } from './recap';
 import { clearStatuses } from './status';
-import type { World } from './world';
+import { OPEN_BLEED } from './openTimes';
+import type { Blow, World } from './world';
 
 /**
  * Bleed-out of the 1st, 2nd and every later knock in one life (s): long enough for a teammate to
@@ -41,6 +43,14 @@ export const RECALL_TIME = 5;
 export const RECALL_HP = 150;
 /** spawn protection after a 招魂 (s) */
 const RECALL_INVULN = 2;
+/**
+ * 休整: a standing hero left alone for REST_AFTER s slowly recovers — REST_RATE HP a second, and only up
+ * to REST_CAP of his max HP. A 桃 (or a healer) is still the only way back to full; but nobody has to
+ * spend the rest of the match hiding on his last 50 HP.
+ */
+export const REST_AFTER = 10;
+export const REST_RATE = 4;
+export const REST_CAP = 0.5;
 export const REVIVE_TIME = 1.5;
 export const REVIVE_HP = 100;
 export const SQUAD_DISBAND_TIME = 20;
@@ -54,7 +64,7 @@ const BOUNTY_REWARD_ITEMS = 2;
 export const factionOf = (role: RoleId): Faction => ROLE_BY_ID[role]?.faction ?? 'neutral';
 
 // ── 濒死 (downed) ────────────────────────────────────────────────────────────
-export function downHero(w: World, e: Entity, creditId: EntityId | undefined, sourceId: EntityId | undefined): void {
+export function downHero(w: World, e: Entity, creditId: EntityId | undefined, sourceId: EntityId | undefined, how?: Blow): void {
   const h = e.hero;
   if (!h || h.dead || h.downed) return;
   // self-saves (孟获 再起 …)
@@ -64,7 +74,7 @@ export function downHero(w: World, e: Entity, creditId: EntityId | undefined, so
   }
   const rt = w.heroRt(e.id);
   // every knock in one life bleeds out faster (30 → 20 → 12 s)
-  const total = bleedOutTime(rt?.knocks ?? 0);
+  const total = w.settings.open ? OPEN_BLEED : bleedOutTime(rt?.knocks ?? 0);
   if (rt) rt.knocks = (rt.knocks ?? 0) + 1;
   h.downed = true;
   h.downedTotal = total;
@@ -81,10 +91,12 @@ export function downHero(w: World, e: Entity, creditId: EntityId | undefined, so
   if (rt) {
     rt.downedBy = creditId;
     rt.downedBySource = sourceId;
+    rt.downedHow = how;
+    rt.lent = undefined;
     const by = creditId !== undefined ? w.get(creditId) : undefined;
     rt.downedDirect = by?.hero ? w.isDirectSource(sourceId, by) : true;
   }
-  w.emit({ t: 'downed', target: e.id, src: creditId });
+  w.emit({ t: 'downed', target: e.id, src: creditId, ...how });
   w.hooks.onOtherDowned(e);
 }
 
@@ -96,6 +108,7 @@ export function reviveHero(w: World, e: Entity, hp: number, byId: EntityId | und
   h.downedTotal = undefined;
   h.rescue = undefined;
   e.hp = Math.max(1, Math.min(e.maxHp, hp));
+  e.lastDamagedAt = w.time; // 休整 starts counting when he is back on his feet
   w.emit(squad ? { t: 'revived', target: e.id, by: byId, squad: true } : { t: 'revived', target: e.id, by: byId });
   if (byId !== undefined && byId !== e.id) {
     const by = w.get(byId);
@@ -184,12 +197,16 @@ function tickSoul(w: World, e: Entity, heroes: readonly Entity[]): void {
   if (by === undefined && w.time >= soul.until) h.soul = undefined;
 }
 
-/** A hero hostile to `e` (hit him lately, a known enemy…) stands within SQUAD_AID_CLEAR m. */
+/**
+ * A hero hostile to `e` (hit him lately, a known enemy…) stands within SQUAD_AID_CLEAR m. Judged as his
+ * soldiers judge it: whether they come must not give his card away (hostility.ts).
+ */
 function squadAidBlocked(w: World, e: Entity, heroes: readonly Entity[]): boolean {
+  const eyes = w.get(e.hero!.squad.find((id) => w.get(id)?.alive)) ?? e;
   for (const o of heroes) {
     if (o === e || !o.alive || o.hero!.dead || o.hero!.downed) continue;
     if (Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z) > SQUAD_AID_CLEAR) continue;
-    if (w.isHostileTo(e, o)) return true;
+    if (w.isHostileTo(eyes, o)) return true;
   }
   return false;
 }
@@ -272,6 +289,7 @@ export function recallHero(w: World, e: Entity, byId: EntityId | undefined): boo
   rt.recalled = true;
   rt.knocks = 0;
   rt.deathAt = undefined;
+  rt.willSpent = undefined;
   rt.downedBy = undefined;
   rt.downedBySource = undefined;
   h.dead = false;
@@ -302,12 +320,13 @@ export function recallHero(w: World, e: Entity, byId: EntityId | undefined): boo
 }
 
 // ── Death ───────────────────────────────────────────────────────────────────
-export function killHero(w: World, e: Entity, creditId: EntityId | undefined, sourceId: EntityId | undefined): void {
+export function killHero(w: World, e: Entity, creditId: EntityId | undefined, sourceId: EntityId | undefined, last?: Blow): void {
   const h = e.hero;
   if (!h || h.dead) return;
   const rt = w.heroRt(e.id);
   const killerId = creditId ?? rt?.downedBy;
   const killerSource = creditId !== undefined ? sourceId : rt?.downedBySource;
+  const how = creditId !== undefined ? last : rt?.downedHow;
   h.dead = true;
   h.downed = false;
   h.downedUntil = 0;
@@ -325,7 +344,7 @@ export function killHero(w: World, e: Entity, creditId: EntityId | undefined, so
   e.forced = undefined;
   clearStatuses(e);
   if (rt) rt.deathAt = w.time;
-  w.emit({ t: 'death', target: e.id, killer: h.killerId, kind: 'hero', role: h.role, heroId: h.heroId, name: h.name });
+  w.emit({ t: 'death', target: e.id, killer: h.killerId, kind: 'hero', role: h.role, heroId: h.heroId, name: h.name, ...how });
 
   const killer = killerId !== undefined && killerId !== e.id ? w.get(killerId) : undefined;
   // "by his own hand" (not via troops / summons); if the source already despawned, trust the record from when it downed us
@@ -340,8 +359,15 @@ export function killHero(w: World, e: Entity, creditId: EntityId | undefined, so
   }
   if (killer?.hero) {
     killer.hero.stats.kills++;
+    const krt = how?.cause ? w.heroRt(killer.id) : undefined;
+    if (krt) krt.quietKills = (krt.quietKills ?? 0) + 1;
     if (direct) w.hooks.onKill(killer, e);
-    applyRewards(w, killer, e, direct);
+    if (!w.settings.open) applyRewards(w, killer, e, direct, how?.cause !== undefined);
+  }
+  // 明阵营: he comes back with what he carried (openBattle.ts)
+  if (w.settings.open) {
+    disbandSquad(w, e);
+    return;
   }
   processBounties(w, e, killer, direct);
   // PUBG death box: his cards, armor, mount and sidearm lie at the body for anyone to take
@@ -352,14 +378,14 @@ export function killHero(w: World, e: Entity, creditId: EntityId | undefined, so
   w.requestWinCheck();
 }
 
-function applyRewards(w: World, killer: Entity, victim: Entity, direct: boolean): void {
+function applyRewards(w: World, killer: Entity, victim: Entity, direct: boolean, quiet: boolean): void {
   const kh = killer.hero!;
   const vRole = victim.hero!.role;
   // 杀反贼 → 摸三张牌
   if (vRole === 'rebel' && !kh.dead) {
     const items = w.rollRewardItems(REBEL_REWARD_ITEMS);
     for (const id of items) w.giveOrDrop(killer, id);
-    w.emit({ t: 'reward', who: killer.id, kind: 'rebelKill', items });
+    w.emit({ t: 'reward', who: killer.id, kind: 'rebelKill', items, ...(quiet ? { privateTo: killer.id } : null) });
   }
   // 主公杀忠臣 → 弃置所有牌 — only the lord's own hand: kills by his troops or
   // summoned NPCs (黄天 黄巾力士) don't count; his projectiles / hazards / turrets do
@@ -504,7 +530,7 @@ export function buildResult(w: World, partial: Omit<GameResult, 'roles' | 'mvp' 
       mvp = id;
     }
   }
-  return { ...partial, roles, mvp, durationSec: Math.round(w.time * 10) / 10 };
+  return { ...partial, roles, mvp, durationSec: Math.round(w.time * 10) / 10, recap: buildRecap(w, w.matchLog, partial.winners) };
 }
 
 export function checkWin(w: World): GameResult | null {

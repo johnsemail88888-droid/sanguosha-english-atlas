@@ -879,7 +879,7 @@ describe('袁绍 Yuan Shao', () => {
   });
 
   it('四世三公: 4 crossbowmen (with 名门 HP) join the squad for 25 s and fight for him', () => {
-    // a loyalist 袁绍: his crossbowmen only engage what he shoots / known enemies
+    // a loyalist 袁绍: his role is hidden, so his crossbowmen engage only on his order (or in a feud)
     const a = arena(['dummy', 'yuanshao', 'dummy', 'dummy', 'dummy']);
     const { w } = a;
     const ys = a.at(1);
@@ -889,10 +889,10 @@ describe('袁绍 Yuan Shao', () => {
     const cb = ys.hero!.squad.map((id) => w.get(id)!).filter((t) => t.troop?.troopType === 'qun_crossbowman');
     expect(cb).toHaveLength(4);
     for (const t of cb) expect(t.maxHp).toBe(96);
-    // a revealed rebel in range gets shot
     const rebel = a.at(2);
     rebel.hero!.roleRevealed = true;
     place(w, rebel, 0, 15);
+    ys.hero!.order = { kind: 'attack', targetId: rebel.id };
     stepN(w, T(6));
     expect(rebel.hp).toBeLessThan(rebel.maxHp);
     stepN(w, T(19.5));
@@ -918,10 +918,10 @@ describe('袁绍 Yuan Shao', () => {
     const c = arena(['guanyu', 'yuanshao', 'lubu', 'diaochan', 'huatuo'], STD5);
     expect(c.at(1).maxHp).toBe(400);
     expect(c.w.modifiers(c.at(1).id).squadBonus).toBe(0);
-    // squads: lord 袁绍 = 4 + 名门 1 + lord 2 + 血裔 1; a loyalist 袁绍 = 4 + 1
+    // squads: lord 袁绍 (5 seats) = 4 + 名门 1 + 血裔 1; a loyalist 袁绍 = 4 + 1
     const d = makeWorld(STD5, { heroes: ['yuanshao', 'yuanshao', 'guanyu', 'dummy', 'dummy'], squads: true, onWarn: () => {} });
     const base = defaultSettings().troopsPerHero;
-    expect(hero(d, 0).hero!.squad).toHaveLength(base + 1 + 2 + 1);
+    expect(hero(d, 0).hero!.squad).toHaveLength(base + 1 + 1);
     expect(hero(d, 1).hero!.squad).toHaveLength(base + 1);
   });
 });

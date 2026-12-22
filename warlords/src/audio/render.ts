@@ -250,7 +250,8 @@ export function fakeView(entities: ViewSource['entities'] extends () => infer R 
   };
 }
 
-function offlineSink(s: OfflineSession): SoundSink {
+/** The live sink of an offline session: what an EventRouter needs to play into it. */
+export function offlineSink(s: OfflineSession): SoundSink {
   return {
     now: () => s.ctx.currentTime,
     listener: () => s.graph.listenerPos,

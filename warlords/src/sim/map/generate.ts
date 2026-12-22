@@ -208,6 +208,8 @@ import {
   VILLAGE,
   WUCHAO,
 } from './regions';
+import { PLAYGROUND_SEED } from '../react/playground';
+import { riverBattle } from './riverBattle';
 import { decorateRim, plantBamboo, scatterCover } from './scatter';
 import { chooseSpawns, chooseSpots, type Poi } from './spots';
 import { BOUNDARY, FORTRESS_Z, MAP_RES, MAP_SIZE, makeRiver, type Pad, Terrain, WATER_LEVEL } from './terrain';
@@ -219,6 +221,7 @@ const circle = (x: number, z: number, r: number): Pad['shape'] => ({ kind: 'circ
 
 /** Build the 虎牢·赤壁 battlefield for a seed. Pure and deterministic. */
 export function generateMap(seed: number): MapData {
+  if (seed === PLAYGROUND_SEED) return riverBattle();
   return generateMapDetailed(seed).map;
 }
 

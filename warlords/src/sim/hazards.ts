@@ -212,7 +212,12 @@ function applyHazardEffects(w: World, h: Entity, rt: HazardRuntime, enemies: Ent
   if ((p.strike ?? 0) > 0 && enemies.length > 0) {
     const victim = enemies[Math.floor(w.rng.next() * enemies.length)];
     if (victim.alive) {
+      if (w.react) w.react.mute++;
       w.emit({ t: 'explosion', pos: { x: victim.pos.x, y: victim.pos.y, z: victim.pos.z }, radius: 1.5, kind: 'thunder' });
+      if (w.react) {
+        w.react.mute--;
+        w.react.onExplosion(victim.pos, 1.5, 0, 'thunder', owner);
+      }
       w.dealDamage({ targetId: victim.id, sourceId: owner, amount: p.strike, type: 'thunder', canDodge: false, abilityId: hz.kind, pos: w.centerOf(victim) });
       if ((p.stun ?? 0) > 0 && victim.alive) w.applyStatus(victim.id, 'stun', p.stun, { sourceId: owner });
     }
@@ -235,7 +240,7 @@ function fieldEffects(w: World, h: Entity, rt: HazardRuntime, enemies: Entity[],
         if (seen.has(k)) continue;
         seen.add(k);
       }
-      w.dealDamage({ targetId: u.id, sourceId: owner, amount: p.damage, type: rt.dtype, canDodge: false, abilityId: hz.kind, pos: w.centerOf(u) });
+      w.dealDamage({ targetId: u.id, sourceId: owner, amount: p.damage, type: rt.dtype, canDodge: false, abilityId: hz.kind, pos: w.centerOf(u), ...((p.element ?? 0) > 0 ? { cause: 'fire' as const } : null) });
     }
   }
   if ((p.heal ?? 0) > 0) {

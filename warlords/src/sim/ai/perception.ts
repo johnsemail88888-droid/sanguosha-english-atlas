@@ -3,6 +3,8 @@ import type { Vec3 } from '../../core/math';
 import type { Entity } from '../../core/types';
 import type { SimApi } from '../api';
 import { ext } from '../ext';
+import { fireEscape } from './elements';
+import type { Escape } from './elements';
 
 export const UNIT_KINDS: Entity['kind'][] = ['hero', 'troop', 'npc', 'turret'];
 
@@ -19,7 +21,7 @@ export function isTargetable(sim: SimApi, viewer: Entity, e: Entity): boolean {
 }
 
 export function hasLineOfSight(sim: SimApi, a: Entity, b: Entity): boolean {
-  return sim.lineOfSight(sim.eyePos(a), aimPointOf(b));
+  return ext(sim).sightLine(sim.eyePos(a), aimPointOf(b));
 }
 
 export const dist2d = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
@@ -72,14 +74,17 @@ export function harmfulHazard(h: Entity): boolean {
  * Direction (unit x/z) out of the harmful hazard `self` stands in, or null.
  * Own side's hazards are ignored (they never hurt their owner's side).
  */
-export function hazardEscape(sim: SimApi, self: Entity): { x: number; z: number } | null {
+export function hazardEscape(sim: SimApi, self: Entity, notice?: number): Escape | null {
+  const out = fireEscape(sim, self, notice);
+  if (out) return out;
   let ex = 0;
   let ez = 0;
   let found = false;
   for (const h of sim.queryRadius(self.pos, 10, { kinds: ['hazard'] })) {
     const hz = h.hazard;
-    if (!hz || !harmfulHazard(h)) continue;
-    if (sim.isOwnSide(self, h)) continue;
+    // (fire on the ground: fireEscape)
+    if (!hz || !harmfulHazard(h) || hz.kind === 'blaze') continue;
+    if (sim.isOwnSide(self, h) && !hz.params.everyone) continue;
     const dx = self.pos.x - h.pos.x;
     const dz = self.pos.z - h.pos.z;
     const d = Math.hypot(dx, dz);

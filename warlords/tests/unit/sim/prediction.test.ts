@@ -280,7 +280,7 @@ describe('airdrops', () => {
     expect(w.result()).toBeNull();
     const drops = w.kindList('airdrop');
     expect(drops.length).toBe(1);
-    expect(announcedAt).toBeCloseTo(120, 0);
+    expect(announcedAt).toBeCloseTo(100, 0);
     expect(landedAt - announcedAt).toBeCloseTo(12, 0);
     const d = drops[0];
     expect(d.onGround).toBe(true);

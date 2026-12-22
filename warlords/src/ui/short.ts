@@ -152,6 +152,7 @@ export const ITEM_SHORT: Readonly<Record<string, readonly [string, string]>> = {
   bingliang: ['兵粮', 'Starve'],
   shandian: ['闪电', 'Storm'],
   zhengbing: ['征兵', 'Recruit'],
+  mizhao: ['密诏', 'Edict'],
 };
 
 export function itemShort(id: string, lang: Lang): string {
@@ -175,16 +176,15 @@ export function itemLabel(id: string, lang: Lang): { text: string; dup: boolean 
 export type TouchKey = 'fire' | 'ads' | 'jump' | 'dodge' | 'reload' | 'swap' | 'interact' | 'mark' | 'wheel' | 'chat' | 'map' | 'score' | 'menu';
 
 /**
- * Touch button labels: one glyph in Chinese where it cannot be misread, a short word in
- * English. Reload / swap / interact read as two glyphs (PLATFORM-5): a lone 「换」 reads
- * as 换弹 to shooter players (it switches to the pistol mid-fight), 「装」 alone is vague,
- * and a phone has no F key.
+ * Touch button labels. The shooting buttons say what mobile shooter players call them, under
+ * an icon (开火 / 开镜 / 跳跃 / 闪避 / 装弹); the small bar and the marker keep one glyph in
+ * Chinese; a short word in English. Never a key name: a phone has no F.
  */
 export const TOUCH_LABEL: Readonly<Record<TouchKey, readonly [string, string]>> = {
-  fire: ['射', 'Fire'],
-  ads: ['镜', 'Aim'],
-  jump: ['跃', 'Jump'],
-  dodge: ['闪', 'Roll'],
+  fire: ['开火', 'Fire'],
+  ads: ['开镜', 'Aim'],
+  jump: ['跳跃', 'Jump'],
+  dodge: ['闪避', 'Roll'],
   reload: ['装弹', 'Reload'],
   swap: ['切枪', 'Swap'],
   interact: ['互动', 'Use'],
@@ -202,7 +202,7 @@ export function touchLabel(key: TouchKey, lang: Lang): string {
 }
 
 /** What the touch interact button does right now (the HUD's F prompt), null: nothing in reach. */
-export type InteractKind = 'revive' | 'recall' | 'airdrop' | 'crate' | 'pickup' | 'full' | 'selfRevive';
+export type InteractKind = 'revive' | 'recall' | 'airdrop' | 'crate' | 'pickup' | 'full' | 'selfRevive' | 'pull' | 'drum' | 'gong' | 'play' | 'gate';
 
 const INTERACT_LABEL: Readonly<Record<InteractKind, readonly [string, string]>> = {
   pickup: ['拾取', 'Take'],
@@ -213,7 +213,16 @@ const INTERACT_LABEL: Readonly<Record<InteractKind, readonly [string, string]>> 
   recall: ['招魂', 'Recall'],
   // downed: the button calls for a 桃 (「需要桃！」; the card slot drinks the Wine)
   selfRevive: ['呼救', 'Help'],
+  // the map's things (sim/react): 草船借箭, 借东风, 鸣金 …
+  pull: ['拔箭', 'Pull'],
+  drum: ['擂鼓', 'Drum'],
+  gong: ['敲锣', 'Gong'],
+  play: ['抚琴', 'Play'],
+  gate: ['开门', 'Gate'],
 };
+
+/** The button's word for a thing of the map. */
+export const thingInteract = (type: string): InteractKind => (type === 'altar' ? 'drum' : type === 'gong' ? 'gong' : type === 'qin' ? 'play' : type === 'gate' ? 'gate' : 'pull');
 
 /** The touch interact button's label: what a tap does now (拾取 / 打开 / 救援 …), else 「互动」. */
 export function interactLabel(kind: InteractKind | null | undefined, lang: Lang): string {

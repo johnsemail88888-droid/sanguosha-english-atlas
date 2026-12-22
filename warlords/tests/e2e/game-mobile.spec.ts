@@ -118,7 +118,8 @@ test('phone 844×390: fresh profile is low quality; title, setup and lobby fit t
     });
     expect(visibleSeats, '≥ 4 seats visible at 960×540').toBeGreaterThanOrEqual(4);
     await page.screenshot({ path: test.info().outputPath('lobby-960x540.png') });
-    expect(relevantErrors(errors)).toEqual([]);
+    // (this relay runs no rooms itself, HEADLESS=0: it answers 503 and the page hosts, by design)
+    expect(relevantErrors(errors).filter((e) => !/status of 503 .*\/api\/rooms$/.test(e))).toEqual([]);
   } finally {
     await g.ctx.close();
   }
@@ -238,7 +239,8 @@ test('phone 844×390 with touch: the touch HUD drives the hero, overlays never t
       const r = e.getBoundingClientRect();
       return { x: r.x, y: r.y, width: r.width, height: r.height };
     }));
-    expect(items.length).toBe(8);
+    // 3 claims, 指认 / 担保, 4 quick lines (冤枉 is a tenth while somebody accuses you)
+    expect(items.length).toBeGreaterThanOrEqual(9);
     for (const it of items) expect(overlap(it, banner), 'wheel item vs zone banner').toBe(false);
     await page.waitForTimeout(600); // let the pop-in finish for the screenshot
     await page.screenshot({ path: test.info().outputPath('wheel-640x360.png') });

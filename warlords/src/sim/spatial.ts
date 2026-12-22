@@ -40,6 +40,25 @@ export class StaticGrid {
     for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) this.cells[z * this.dim + x].push(index);
   }
 
+  /** Take `index` out of (or put it back into) the cells its rectangle overlaps; the order inside a cell stays by index. */
+  setOn(index: number, on: boolean, minX: number, minZ: number, maxX: number, maxZ: number): void {
+    const x1 = this.cellCoord(maxX);
+    const z1 = this.cellCoord(maxZ);
+    for (let z = this.cellCoord(minZ); z <= z1; z++) {
+      for (let x = this.cellCoord(minX); x <= x1; x++) {
+        const list = this.cells[z * this.dim + x];
+        const at = list.indexOf(index);
+        if (on === at >= 0) continue;
+        if (!on) list.splice(at, 1);
+        else {
+          let i = list.length;
+          while (i > 0 && list[i - 1] > index) i--;
+          list.splice(i, 0, index);
+        }
+      }
+    }
+  }
+
   /** Start a de-duplicated query; use `visit(index)` to test-and-mark. */
   beginQuery(): void {
     this.stamp = (this.stamp + 1) >>> 0;
@@ -123,6 +142,7 @@ export class EntityGrid {
     this.head.fill(-1);
     this.items.length = 0;
     for (const e of entities) {
+      if (e.kind === 'thing') continue; // part of the map: sim/react knows where they are
       const i = this.items.length;
       this.items.push(e);
       if (i >= this.next.length) {

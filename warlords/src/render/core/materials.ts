@@ -1,14 +1,17 @@
 // Shared materials. Static world geometry uses ONE vertex-coloured standard
 // material (so merged chunks batch well); vegetation adds a cheap wind sway.
+import { releaseParticleTextures } from './textures';
 import * as THREE from 'three';
 import { disposeWorldArt } from './worldArt';
 import { disposeStructureMaterial } from './structureMaterial';
+import { disposeFoliageMaterials } from './foliageMaterial';
+import { applyCharacterLook, applyInkEdge, applyWear, type Wear } from './characterLook';
 import { applySkyArtFog, skyArtFogKey } from './skyArtFog';
+import { WIND_GLSL, bindWind, windSwayGlsl } from '../react/wind';
 
 /** Uniforms shared by every animated shader (updated once per frame by the renderer). */
 export const sharedUniforms = {
   uTime: { value: 0 },
-  uWind: { value: new THREE.Vector2(0.8, 0.35) },
 };
 
 let worldMat: THREE.MeshStandardMaterial | null = null;
@@ -100,6 +103,16 @@ function withSkyArtFog(mat: THREE.Material, key: string): void {
   mat.customProgramCacheKey = () => `${key}${skyArtFogKey()}`;
 }
 
+/** A material of its own that looks like worldMaterial() / its lite twin (react/thingMaterial.ts builds on it). */
+export function makeWorldMaterial(double: boolean, lite: boolean): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+  const side = double ? THREE.DoubleSide : THREE.FrontSide;
+  const m = lite
+    ? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side })
+    : new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.86, metalness: 0, side });
+  withSkyArtFog(m, `world${lite ? 'Lite' : ''}${double ? '2' : ''}`);
+  return m;
+}
+
 /** Unlit vertex-coloured material for emissive details (lanterns, embers, gold glints). */
 export function glowMaterial(): THREE.MeshBasicMaterial {
   if (!glowMat) {
@@ -117,13 +130,13 @@ export function addWindSway(mat: THREE.Material, strength = 0.06, heightScale = 
   mat.onBeforeCompile = (shader) => {
     applySkyArtFog(shader, mat);
     shader.uniforms.uTime = sharedUniforms.uTime;
-    shader.uniforms.uWind = sharedUniforms.uWind;
+    bindWind(shader);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
 uniform float uTime;
-uniform vec2 uWind;`,
+${WIND_GLSL}`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -136,7 +149,8 @@ uniform vec2 uWind;`,
   float h = max(position.y, 0.0) * ${heightScale.toFixed(3)};
   float ph = basePos.x * 0.21 + basePos.z * 0.17;
   float sway = sin(uTime * 1.7 + ph) * 0.6 + sin(uTime * 2.9 + ph * 1.7) * 0.4;
-  transformed.xz += uWind * sway * h * h * ${strength.toFixed(3)} * 10.0;
+  ${windSwayGlsl('basePos.xz', 'sway', `h * h * ${(strength * 10).toFixed(3)}`)}
+  transformed.xz += windOff;
 }`,
       );
   };
@@ -170,6 +184,26 @@ export const CHARACTER_FOG_MAX = 0.45;
  */
 export const CHARACTER_INK_EDGE = 0.3;
 
+/**
+ * The painted light (core/characterLook.ts) + ink edge + painted-sky fog on an
+ * AI-art character part (body, held weapon). The hooks read `this`, so clones
+ * that carry them over register themselves (like useSkyArtFog).
+ */
+export function useCharacterLook(mat: THREE.Material, key: string, edge = CHARACTER_INK_EDGE): void {
+  mat.onBeforeCompile = function (this: THREE.Material, shader) {
+    applySkyArtFog(shader, this);
+    applyInkEdge(shader, edge);
+    const d = this.userData as { wear?: Wear; relief?: boolean; gun?: boolean };
+    // (a barrel pointed at you is all grazing angles: a full rim gilds it from end to end)
+    applyCharacterLook(shader, d.gun ? 0.34 : undefined, d.gun === true);
+    if (d.wear) applyWear(shader, d.wear, d.relief === true);
+  };
+  mat.customProgramCacheKey = function (this: THREE.Material) {
+    const d = this.userData as { wear?: Wear; relief?: boolean };
+    return `${key}4${d.wear ? (d.relief ? '_wearR' : '_wear') : ''}${skyArtFogKey()}`;
+  };
+}
+
 export function characterMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -184,12 +218,10 @@ export function characterMaterial(): THREE.MeshStandardMaterial {
   // painted-sky fog colour like the AI-art bodies and the world around them, plus the ink edge
   m.onBeforeCompile = function (this: THREE.Material, shader) {
     applySkyArtFog(shader, this);
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `outgoingLight *= 1.0 - ${CHARACTER_INK_EDGE.toFixed(2)} * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.5);\n#include <opaque_fragment>`,
-    );
+    applyInkEdge(shader, CHARACTER_INK_EDGE);
+    applyCharacterLook(shader);
   };
-  m.customProgramCacheKey = () => `characterInk${skyArtFogKey()}`;
+  m.customProgramCacheKey = () => `characterInk4${skyArtFogKey()}`;
   return m;
 }
 
@@ -206,5 +238,7 @@ export function disposeSharedMaterials(): void {
   worldLite = worldLiteDouble = foliageLite = null;
   glowMat = null;
   disposeStructureMaterial();
+  disposeFoliageMaterials();
   disposeWorldArt();
+  releaseParticleTextures();
 }

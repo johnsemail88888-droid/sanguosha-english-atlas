@@ -11,18 +11,20 @@
 //  - KnockStamp: 「击倒」 when your damage downs someone — distinct from the 斩 kill stamp
 //  - DeathCard: 被 X 用 Y 击杀 (or 被 X 击倒，失血而亡), the damage you took — from 10 s before the
 //    knock — by source, the killer's remaining HP, your role now public, your cards lying at the body,
-//    your 魂幡 (招魂: who is calling you back, the seconds left); 继续观战 / 返回大厅
+//    your 魂幡 (招魂: who is calling you back, the seconds left), 遗言 / 押宝 (will.ts); 继续观战 / leave
 //  - SpectatePanel: whose view it is (HP, public role only), ◀ ▶ / ← → / mouse buttons, the recap
-//    and 返回大厅 at hand; online you keep spectating until the match ends
-import type { EntityId, PrivateHeroView, PublicPlayerView, RoleId, ViewEntity } from '../../core/types';
+//    and leaving at hand; online you keep spectating until the match ends
+import type { EntityId, PrivateHeroView, PublicPlayerView, RoleId, ViewEntity, ElementCause } from '../../core/types';
+import { arrowText, elementLine, elementTip } from './elementCause';
 import { VF_DEAD, VF_DOWNED } from '../../core/types';
 import { BLEED_OUT_TIME, SQUAD_AID_TIME } from '../../sim/rules';
 import { ABILITY_BY_ID } from '../../data';
 import { displayName } from '../../game/names';
 import { h, setClass, setText } from '../dom';
-import { gearName, heroName, roleName, tx } from '../i18n';
+import { gearName, heroName, roleName, t, tx } from '../i18n';
 import { roleColor } from '../theme';
-import { button, keyCap, roleSeal, type PortraitCache } from '../widgets';
+import { button, keyCap, roleSeal, secretMark, type PortraitCache } from '../widgets';
+import { isSecretPlayer, isSecretRole } from '../secret';
 import { causeIcon } from './feed';
 import { bleedText, type DeathRecap, type DownedMarker } from './deathlog';
 import type { KillCause } from './killcause';
@@ -47,6 +49,11 @@ export function causeName(c: KillCause | null | undefined): string {
     return a ? tx(a.nameZh, a.nameEn) : c.id;
   }
   return gearName(c.id);
+}
+
+/** Leaving goes to the title in single player; online it leaves the room (never 「返回大厅」: nobody gets back to a lobby alone). */
+export function leaveLabel(online: boolean): string {
+  return t(online ? 'pause.leave' : 'over.toTitle');
 }
 
 function faceOf(portraits: PortraitCache | null, heroId: string | undefined, cls = ''): HTMLElement | null {
@@ -380,12 +387,18 @@ export interface DeathCardInput {
   recap: DeathRecap;
   /** knocked down and bled out (the last hit landed well before death): 「被 X 击倒，失血而亡」 */
   bledOut?: boolean;
+  /** an element did it: no name, and the way out for next time */
+  element?: ElementCause;
+  /** shot with rounds pulled out of straw: whose they were */
+  arrow?: { owner: string; own: boolean };
+  /** 明阵营: no secret to give away, and you are back in a moment */
+  open?: boolean;
   /** what you carried (it lies at your body now) */
   dropped?: { cards: number; gear: number };
   /** your role (now public) */
   role: RoleId | undefined;
   /** the killer's hero + public view as it was at the moment of death (null: the zone / nobody) */
-  killer: { id: EntityId; heroId?: string; hp: number; maxHp: number; role?: RoleId; claim?: RoleId; dist: number | null } | null;
+  killer: { id: EntityId; heroId?: string; hp: number; maxHp: number; role?: RoleId; /** the role is your own secret (密诏) */ secret?: boolean; claim?: RoleId; dist: number | null } | null;
   label(id: EntityId): string | null;
   heroOf(id: EntityId): string | undefined;
   /** online: the match goes on without you (keep spectating till the end) */
@@ -397,6 +410,8 @@ export class DeathCard {
   private readonly body: HTMLElement;
   /** live: 招魂 — the seconds your 魂幡 has left, who is calling you back */
   private readonly soulEl: HTMLElement;
+  /** 遗言 / 押宝 (hud/will.ts) sit here while the card is open */
+  readonly slot = h('div', { class: 'dc-slot' });
   private soulKey = '';
   private open = false;
   private last: DeathCardInput | null = null;
@@ -412,6 +427,17 @@ export class DeathCard {
   }
 
   /** The 魂幡 line (every frame while dead): seconds left, or who is calling you back. */
+  /** 明阵营: seconds until you are back at your own bank. */
+  updateBack(secs: number): void {
+    const k = `back|${Math.ceil(secs)}|${this.soulKey === '' ? 1 : 0}`;
+    if (this.soulEl.dataset.k === k) return;
+    this.soulEl.dataset.k = k;
+    this.soulKey = 'back';
+    setClass(this.soulEl, 'sg-hidden', false);
+    setClass(this.soulEl, 'active', true);
+    setText(this.soulEl, tx('{s} 秒后回到岸边', 'Back at your bank in {s} s', { s: Math.max(0, Math.ceil(secs)) }));
+  }
+
   updateSoul(soul: PrivateHeroView['soul'] | undefined): void {
     const k = soul ? `${Math.ceil(soul.remaining)}|${soul.by ?? ''}|${Math.round((soul.progress ?? 0) * 20)}` : '';
     if (k === this.soulKey) return;
@@ -481,19 +507,22 @@ export class DeathCard {
     const how = causeName(r.cause);
     // headline: 被 X 用 Y 击杀 / 被 X 击倒，失血而亡 / 倒在烽火圈里 / 失血而亡
     let line: string;
-    if (k && inp.bledOut) line = how ? tx('被 {k} 用「{w}」击倒，失血而亡', 'Knocked down by {k} with {w}, bled out', { k: killerName, w: how }) : tx('被 {k} 击倒，失血而亡', 'Knocked down by {k}, bled out', { k: killerName });
+    if (inp.element) line = elementLine(inp.element);
+    else if (inp.arrow) line = arrowText(inp.arrow.owner, inp.arrow.own);
+    else if (k && inp.bledOut) line = how ? tx('被 {k} 用「{w}」击倒，失血而亡', 'Knocked down by {k} with {w}, bled out', { k: killerName, w: how }) : tx('被 {k} 击倒，失血而亡', 'Knocked down by {k}, bled out', { k: killerName });
     else if (k) line = how ? tx('被 {k} 用「{w}」击杀', 'Killed by {k} with {w}', { k: killerName, w: how }) : tx('被 {k} 击杀', 'Killed by {k}', { k: killerName });
     else if (r.rows.some((x) => x.zone)) line = tx('倒在了烽火圈外', 'Fell to the beacon fire zone');
     else line = tx('失血而亡', 'Bled out');
     const head = h('div', { class: 'dc-head' },
       h('div', { class: 'dc-ttl' }, tx('阵亡', 'ELIMINATED')),
-      inp.role ? h('div', { class: 'dc-role' }, h('span', null, tx('你的身份已公开', 'Your role is now public')), roleSeal(inp.role, '1.5em'), h('b', { style: `color:${roleColor(inp.role)}` }, roleName(inp.role))) : null,
+      inp.role && !inp.open ? h('div', { class: 'dc-role' }, h('span', null, tx('你的身份已公开', 'Your role is now public')), roleSeal(inp.role, '1.5em'), h('b', { style: `color:${roleColor(inp.role)}` }, roleName(inp.role))) : null,
     );
     const killerBox = h('div', { class: 'dc-killer' },
       k ? faceOf(this.portraits, k.heroId, 'dc-ava') : null,
       h('div', { class: 'dc-kinfo' },
         h('div', { class: 'dc-line' }, line, k && r.cause ? causeIcon(r.cause) : null),
         k ? this.killerStats(k) : null,
+        inp.element ? h('div', { class: 'dc-sub' }, elementTip(inp.element)) : null,
         r.downedBy !== null && r.downedBy !== k?.id ? h('div', { class: 'dc-sub' }, tx('先被 {n} 击倒', 'Knocked down first by {n}', { n: inp.label(r.downedBy) ?? '?' })) : null,
       ),
     );
@@ -527,19 +556,19 @@ export class DeathCard {
               : tx('你的装备掉落在尸体旁', 'Your gear lies at your body'))
       : null;
     const spectate = button(h('span', null, tx('继续观战', 'Keep spectating'), ' ', keyCap('Space')), () => this.onSpectate(), { cls: 'gold small' });
-    const leave = button(tx('返回大厅', 'Back to lobby'), () => this.onLeave(), { cls: 'dark small' });
-    const note = h('div', { class: 'dc-note' },
+    const leave = button(leaveLabel(inp.online), () => this.onLeave(), { cls: 'dark small' });
+    const note = inp.open ? h('div', { class: 'dc-note' }) : h('div', { class: 'dc-note' },
       inp.online
         ? tx('对局仍在进行：你可以一直观战到结束，身份依旧保密。', 'The match goes on: spectate until it ends. Hidden roles stay hidden.')
         : tx('←/→ 或鼠标左/右键切换观战对象', '←/→ or left/right mouse button to switch view'),
     );
     this.soulKey = '';
-    this.body.replaceChildren(head, killerBox, recap, ...(dropped ? [dropped] : []), this.soulEl, h('div', { class: 'dc-actions' }, spectate, leave), note);
+    this.body.replaceChildren(head, killerBox, recap, ...(dropped ? [dropped] : []), this.soulEl, this.slot, h('div', { class: 'dc-actions' }, spectate, leave), note);
   }
 
   private killerStats(k: NonNullable<DeathCardInput['killer']>): HTMLElement {
     const frac = k.maxHp > 0 ? Math.max(0, Math.min(1, k.hp / k.maxHp)) : 0;
-    const role = k.role ? h('span', { class: 'dc-krole', style: `color:${roleColor(k.role)}` }, roleName(k.role)) : k.claim ? h('span', { class: 'dc-krole claim' }, tx('自称{r}', 'claims {r}', { r: roleName(k.claim) })) : h('span', { class: 'dc-krole unknown' }, tx('身份未知', 'role hidden'));
+    const role = k.role ? h('span', { class: 'dc-krole', style: `color:${roleColor(k.role)}` }, roleName(k.role), k.secret ? secretMark() : null) : k.claim ? h('span', { class: 'dc-krole claim' }, tx('自称{r}', 'claims {r}', { r: roleName(k.claim) })) : h('span', { class: 'dc-krole unknown' }, tx('身份未知', 'role hidden'));
     return h('div', { class: 'dc-kstats' },
       h('span', null, tx('对方剩余体力', 'Their HP')),
       h('span', { class: 'dc-hp' }, h('i', { style: `transform:scaleX(${frac.toFixed(3)})` })),
@@ -567,6 +596,9 @@ export class SpectatePanel {
   private readonly hint: HTMLElement;
   private readonly soul: HTMLElement;
   private readonly recapBtn: HTMLButtonElement;
+  private readonly leaveBtn: HTMLButtonElement;
+  /** 遗言 / 押宝 (hud/will.ts) sit here while the death card is closed */
+  readonly slot = h('div', { class: 'sp-slot' });
   private on = false;
   private key = '';
   private hpKey = '';
@@ -579,6 +611,7 @@ export class SpectatePanel {
     private readonly portraits: PortraitCache | null,
     private readonly onRecap: () => void,
     private readonly onLeave: () => void,
+    private readonly online: () => boolean = () => true,
   ) {
     this.title = h('div', { class: 'sp-ttl' });
     this.face = h('span', { class: 'sp-face' });
@@ -594,7 +627,7 @@ export class SpectatePanel {
     prev.addEventListener('click', () => this.cycle(-1));
     next.addEventListener('click', () => this.cycle(1));
     this.recapBtn = button(tx('死亡回顾', 'Death recap'), () => this.onRecap(), { cls: 'dark small' });
-    const leave = button(tx('返回大厅', 'Back to lobby'), () => this.onLeave(), { cls: 'dark small' });
+    this.leaveBtn = button(leaveLabel(this.online()), () => this.onLeave(), { cls: 'dark small' });
     this.el = h('div', { class: 'hud-spectate2' },
       this.title,
       h('div', { class: 'sp-main' },
@@ -603,7 +636,8 @@ export class SpectatePanel {
         next,
       ),
       this.soul,
-      h('div', { class: 'sp-foot' }, this.hint, this.recapBtn, leave),
+      this.slot,
+      h('div', { class: 'sp-foot' }, this.hint, this.recapBtn, this.leaveBtn),
     );
   }
 
@@ -627,7 +661,8 @@ export class SpectatePanel {
     const ent: ViewEntity | undefined = target ? f.ents.find((e) => e.id === target!.entityId) : undefined;
     const killerId = this.killer && 'entityId' in this.killer ? this.killer.entityId : null;
     const role = target?.role ?? ent?.role;
-    const k = `${f.lang}|${f.touch}|${target?.entityId ?? -1}|${killerId}|${role ?? ''}|${target?.claim ?? ''}|${hasRecap}|${ent ? ent.flags & VF_DOWNED : 0}|${dying ? 1 : 0}`;
+    const secret = isSecretRole(ent, f.me?.entityId) || (!!target && isSecretPlayer(target, ent, f.me?.entityId));
+    const k = `${secret}|${f.lang}|${f.touch}|${target?.entityId ?? -1}|${killerId}|${role ?? ''}|${target?.claim ?? ''}|${hasRecap}|${ent ? ent.flags & VF_DOWNED : 0}|${dying ? 1 : 0}`;
     if (k !== this.key) {
       this.key = k;
       setText(this.title, dying ? tx('你已阵亡', 'You have fallen') : tx('你已阵亡 · 观战中', 'You have fallen · spectating'));
@@ -635,9 +670,9 @@ export class SpectatePanel {
       const isKiller = target !== undefined && target.entityId === killerId;
       setText(this.tag, isKiller ? tx('击杀你的人', 'your killer') : '');
       setClass(this.tag, 'sg-hidden', !isKiller);
-      // public roles only (the Lord, the dead, a claim) — a spectator learns nothing hidden
+      // public roles only (the Lord, the dead, a claim), plus what he read himself (密) — a spectator learns nothing hidden
       this.role.replaceChildren(
-        ...(role ? [roleSeal(role, '1.2em'), h('span', { style: `color:${roleColor(role)}` }, roleName(role))] : target?.claim ? [h('span', { class: 'claim' }, tx('自称{r}', 'claims {r}', { r: roleName(target.claim) }))] : []),
+        ...(role ? [roleSeal(role, '1.2em'), h('span', { style: `color:${roleColor(role)}` }, roleName(role)), ...(secret ? [secretMark()] : [])] : target?.claim ? [h('span', { class: 'claim' }, tx('自称{r}', 'claims {r}', { r: roleName(target.claim) }))] : []),
       );
       const heroId = target?.heroId ?? '';
       if (this.face.dataset.hero !== heroId) {
@@ -647,6 +682,7 @@ export class SpectatePanel {
       }
       setText(this.hint, f.touch ? tx('点 ◀ ▶ 切换', 'Tap ◀ ▶ to switch') : tx('←/→ 或鼠标左/右键切换 · V 第一/第三人称', '←/→ or left/right click to switch · V first / third person'));
       setClass(this.recapBtn, 'sg-hidden', !hasRecap);
+      setText(this.leaveBtn, leaveLabel(this.online()));
     }
     // 招魂: your 魂幡's seconds, or who is calling you back
     const sl = f.me?.soul;
@@ -691,6 +727,7 @@ export function killerSnapshot(id: EntityId | undefined, ents: readonly ViewEnti
     hp: e?.hp ?? 0,
     maxHp: e?.maxHp ?? 0,
     role: p?.role ?? e?.role,
+    secret: isSecretRole(e, null) || (!!p && isSecretPlayer(p, e, null)),
     claim: p?.claim ?? e?.claim,
     dist: e && from ? Math.hypot(e.x - from.x, e.z - from.z) : null,
   };

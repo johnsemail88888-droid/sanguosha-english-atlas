@@ -50,7 +50,7 @@ export const ARCH = {
   wallPlaster: '#d8cdb6',
   roofTile: '#4b5059',
   roofTileDark: '#363a41',
-  roofGlazed: '#c8962e',
+  roofGlazed: '#c28a28',
   roofGreen: '#3f6b55',
   gold: '#d8ac4c',
   goldDark: '#a37a2c',
@@ -69,6 +69,20 @@ export const ARCH = {
   cloth: '#c9bda0',
   rope: '#b39a6a',
   ink: '#1c1a18',
+  /** 青绿彩画: mineral blue / green of painted beams and brackets */
+  azurite: '#2b6390',
+  malachite: '#2f8068',
+  /** 朱漆 of the palace and the gates */
+  lacquer: '#a52d1f',
+  lacquerDeep: '#6f1c14',
+  marble: '#d9cdb4',
+  marbleShade: '#a9a294',
+  thatch: '#b08f4c',
+  thatchDark: '#6f5628',
+  mudWall: '#b0946b',
+  /** paper windows: daylight / lamp-lit from inside */
+  paperDim: '#d9c79c',
+  paperLit: '#f0a24a',
 } as const;
 
 export const NATURE = {

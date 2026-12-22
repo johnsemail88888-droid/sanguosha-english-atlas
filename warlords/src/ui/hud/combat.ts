@@ -1,4 +1,5 @@
-// Combat feedback: floating damage numbers, damage direction arcs, interaction
+// Combat feedback: the kill stamp, short words beside the crosshair, floating
+// damage numbers, damage direction arcs, interaction
 // prompt, channel bar, outside-zone warning (the crosshair, hit markers and
 // sights: ./aim.ts; downed / death / spectate: ./fallen.ts).
 import type { EntityId, Vec3 } from '../../core/types';
@@ -7,35 +8,43 @@ import { h, setClass, setText } from '../dom';
 import { gearName, getLang, heroName, t, tx, type I18nKey } from '../i18n';
 import { displayName } from '../../game/names';
 import { CRATE_NAME } from '../theme';
+import { THINGS } from '../../sim/react/materials';
 import { SquadFocusTracker, deriveInteract, distanceOutsideZone, relativeBearing, type InteractPrompt } from './logic';
+import { play } from './motion';
 import type { HudFrame } from './types';
 import { viewport } from './viewport';
 import type { PortraitCache } from '../widgets';
 import { gearArt } from '../cardArt';
 import { setArt } from '../artIcons';
 
-const canAnimate = typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
-
-function play(el: Element, frames: Keyframe[], opts: KeyframeAnimationOptions): void {
-  if (canAnimate) el.animate(frames, opts);
-}
-
 // (the crosshair, hit markers and sights live in ./aim.ts)
 
 // ── Kill stamp (斩) ───────────────────────────────────────────────────────────
+
+/** The stamp / a lone assist line shows this long (s). */
+const STAMP_TIME = 1.5;
+const NOTE_TIME = 1.2;
 
 export class KillStamp {
   readonly el: HTMLElement;
   private readonly label: HTMLElement;
   private readonly face: HTMLElement;
+  /** 「双杀 · 复仇」 (ui/hud/hitFeel.ts momentLine), and an assist that came while the stamp was up */
+  private readonly line: HTMLElement;
+  private until = -99;
   /** `portraits`: the victim's painted face under the seal when the art ships */
   constructor(private readonly portraits: PortraitCache | null = null) {
     this.label = h('span', { class: 'lbl' });
     this.face = h('span', { class: 'ks-face' });
-    this.el = h('div', { class: 'hud-killstamp' }, h('span', { class: 'sg-seal', style: '--sz:3.2em' }, h('span', null, '斩')), this.face, this.label);
+    this.el = h('div', { class: 'hud-killstamp' }, h('span', { class: 'sg-seal', style: '--sz:3.2em' }, h('span', null, '斩')), this.face, this.label, (this.line = h('span', { class: 'ks-line' })));
   }
-  show(victim: string, heroId?: string): void {
+  /** `line`: what the kill was (streak, 首杀 …), `tier` 1–5: its streak (the line grows with it). */
+  show(victim: string, heroId?: string, line = '', tier = 1, now = performance.now() / 1000): void {
+    // (an assist on screen right now stays readable under the kill)
+    const assist = this.el.classList.contains('assist') && now < this.until ? this.label.textContent : '';
+    setClass(this.el, 'assist', false);
     this.label.textContent = victim;
+    this.setLine([line, assist].filter(Boolean).join(' · '), tier);
     const pc = this.portraits;
     if (heroId && pc?.hasArt(heroId)) this.face.replaceChildren(pc.avatar(heroId));
     else this.face.replaceChildren();
@@ -44,7 +53,76 @@ export class KillStamp {
       { opacity: 1, transform: 'translate(-50%, -50%) scale(1) rotate(-6deg)', offset: 0.18 },
       { opacity: 1, transform: 'translate(-50%, -50%) scale(1) rotate(-6deg)', offset: 0.8 },
       { opacity: 0, transform: 'translate(-50%, -50%) scale(0.95) rotate(-6deg)' },
-    ], { duration: 1500, easing: 'ease-out' });
+    ], { duration: STAMP_TIME * 1000, easing: 'ease-out' });
+    this.until = now + STAMP_TIME;
+  }
+
+  /** A kill (not a lone 助攻 line) is on screen. */
+  up(now: number): boolean {
+    return now < this.until && !this.el.classList.contains('assist');
+  }
+
+  /** 「助攻 关羽」: the line alone, small; while a kill is on screen it joins that stamp instead of replacing it. */
+  note(text: string, now = performance.now() / 1000): void {
+    if (now < this.until) {
+      const el = this.el.classList.contains('assist') ? this.label : this.line;
+      el.textContent = [el.textContent, text].filter(Boolean).join(' · ');
+      setClass(this.el, 'lined', el === this.line);
+    } else {
+      setClass(this.el, 'assist', true);
+      this.face.replaceChildren();
+      this.label.textContent = text;
+      this.setLine('', 1);
+    }
+    play(this.el, [
+      { opacity: 1, transform: 'translate(-50%, -50%)' },
+      { opacity: 1, transform: 'translate(-50%, -50%)', offset: 0.8 },
+      { opacity: 0, transform: 'translate(-50%, -50%)' },
+    ], { duration: NOTE_TIME * 1000, easing: 'ease-out' });
+    this.until = now + NOTE_TIME;
+  }
+
+  private setLine(text: string, tier: number): void {
+    this.line.textContent = text;
+    this.line.dataset.tier = String(tier);
+    setClass(this.el, 'lined', !!text);
+  }
+}
+
+// ── Words beside the crosshair ───────────────────────────────────────────────
+
+/** 'break': your hit broke his shield (right of the crosshair); 'dodge' / 'armor': your dodge / armor stopped a shot at you (left). */
+export type WordKind = 'break' | 'dodge' | 'armor';
+/** The same word stays put this long before it starts over (s): a burst you dodge is one 闪！ */
+const WORD_REPEAT = 0.3;
+
+/** Short words either side of the crosshair, clear of its arms, the hit marker and its ring. */
+export class CrossWords {
+  readonly el: HTMLElement;
+  private readonly out: HTMLElement;
+  private readonly inn: HTMLElement;
+  private last: { kind: WordKind; at: number }[] = [];
+
+  constructor() {
+    this.out = h('b', { class: 'out' });
+    this.inn = h('b', { class: 'in' });
+    this.el = h('div', { class: 'hud-cwords' }, this.out, this.inn);
+  }
+
+  show(kind: WordKind, now: number): void {
+    this.last = this.last.filter((w) => now - w.at < WORD_REPEAT);
+    if (this.last.some((w) => w.kind === kind)) return;
+    this.last.push({ kind, at: now });
+    const el = kind === 'break' ? this.out : this.inn;
+    el.textContent = kind === 'break' ? tx('破盾', 'BREAK') : kind === 'dodge' ? tx('闪！', 'DODGED') : tx('格挡！', 'BLOCKED');
+    const from = kind === 'break' ? 'translateX(0) scale(1.35)' : 'translateX(-100%) scale(1.2)';
+    const rest = kind === 'break' ? 'translateX(0) scale(1)' : 'translateX(-100%) scale(1)';
+    play(el, [
+      { opacity: 0, transform: from },
+      { opacity: 1, transform: rest, offset: 0.15 },
+      { opacity: 1, transform: rest, offset: 0.65 },
+      { opacity: 0, transform: rest },
+    ], { duration: kind === 'break' ? 750 : 600, easing: 'ease-out' });
   }
 }
 
@@ -124,9 +202,27 @@ export class DamageNumbers {
 
 // ── Damage direction ─────────────────────────────────────────────────────────
 
+/** The hit an arc stands for. */
+export interface ArcHit {
+  /** the shooter: his next hits feed the same arc */
+  from: EntityId;
+  amount: number;
+  /** yours: a hit weighs by the share of your health it took */
+  maxHp: number;
+  head: boolean;
+}
+
+/** Hits of one shooter this close together add up in his arc (s). */
+export const ARC_MERGE = 0.6;
+
+/** Thickness of a damage arc: a scratch 0.6×, a tenth of your health 1×, a third or more 2×. */
+export function arcScale(amount: number, maxHp: number): number {
+  return Math.max(0.6, Math.min(2, 0.6 + (4 * amount) / Math.max(1, maxHp || 400)));
+}
+
 export class DamageDirection {
   readonly el: HTMLElement;
-  private readonly arcs: { el: HTMLElement; src: Vec3; until: number }[] = [];
+  private readonly arcs: { el: HTMLElement; src: Vec3; until: number; from: EntityId | undefined; sum: number; at: number }[] = [];
   private next = 0;
 
   constructor() {
@@ -134,15 +230,25 @@ export class DamageDirection {
     for (let i = 0; i < 4; i++) {
       const el = h('i');
       this.el.appendChild(el);
-      this.arcs.push({ el, src: { x: 0, y: 0, z: 0 }, until: 0 });
+      this.arcs.push({ el, src: { x: 0, y: 0, z: 0 }, until: 0, from: undefined, sum: 0, at: -99 });
     }
   }
 
-  add(src: Vec3, now: number): void {
-    const a = this.arcs[this.next];
-    this.next = (this.next + 1) % this.arcs.length;
+  /** `hit`: how hard, and by whom — one arc per shooter, thicker the more he took off you lately. */
+  add(src: Vec3, now: number, hit?: ArcHit): void {
+    let a = hit && this.arcs.find((x) => x.until > now && x.from === hit.from);
+    if (!a) {
+      a = this.arcs[this.next];
+      this.next = (this.next + 1) % this.arcs.length;
+      a.at = -99;
+    }
+    a.sum = (now - a.at <= ARC_MERGE ? a.sum : 0) + (hit?.amount ?? 0);
+    a.at = now;
+    a.from = hit?.from;
     a.src = { ...src };
     a.until = now + 1.3;
+    a.el.style.setProperty('--arc', (hit ? arcScale(a.sum, hit.maxHp) : 1).toFixed(2));
+    setClass(a.el, 'head', !!hit?.head);
     play(a.el, [{ opacity: 0.95 }, { opacity: 0.95, offset: 0.4 }, { opacity: 0 }], { duration: 1300, easing: 'ease-in', fill: 'forwards' });
   }
 
@@ -244,6 +350,15 @@ export function interactText(p: InteractPrompt, lang: 'zh' | 'en', touch = false
       if (p.swapSlot < 0) return { key: '', text: gearName(p.itemId), sub: t('hud.interact.full') };
       return { key: 'F', text: t('hud.interact.swapCard', { name: gearName(p.itemId), slot: String(4 + p.swapSlot), old: gearName(p.swapId) }), sub: `${t('hud.interact.full')} · ${hint}` };
     }
+    case 'thing': {
+      const d = THINGS[p.type];
+      const act = tx(d.useZh ?? '', d.useEn ?? '');
+      return {
+        key: p.hold && !touch ? '' : touch ? '' : 'F',
+        text: p.hold ? (touch ? tx('按住{a}', 'Hold: {a}', { a: act }) : tx('按住 F {a}', 'Hold F: {a}', { a: act })) : act,
+        sub: p.rounds ? tx('草里插着 {n} 支', '{n} rounds stuck in it', { n: p.rounds }) : p.type === 'altar' ? tx('风往你面朝的方向吹', 'The wind will blow the way you face') : p.type === 'gong' ? tx('鸣金收兵：附近的兵都会退', 'Soldiers near by fall back') : '',
+      };
+    }
     case 'selfRevive':
       return { key: '', text: t('hud.interact.selfRevive', { key: String(4 + p.slot) }), sub: '' };
   }
@@ -268,10 +383,10 @@ export class InteractPromptView {
   }
 
   update(f: HudFrame): InteractPrompt | null {
-    const derived = deriveInteract(f.me, f.myEnt, f.ents);
+    const derived = deriveInteract(f.me, f.myEnt, f.ents, f.things);
     // the downed overlay already explains self-revive
     const p = derived?.kind === 'selfRevive' ? null : derived;
-    const k = p ? `${p.kind}|${'targetId' in p ? p.targetId : ''}|${'itemId' in p ? p.itemId : ''}|${p.kind === 'revive' ? p.needPeach : ''}|${p.kind === 'full' ? `${p.swapSlot}:${p.swapId}` : ''}|${f.lang}|${f.touch}` : '';
+    const k = p ? `${p.kind}|${'targetId' in p ? p.targetId : ''}|${'itemId' in p ? p.itemId : ''}|${p.kind === 'revive' ? p.needPeach : ''}|${p.kind === 'full' ? `${p.swapSlot}:${p.swapId}` : p.kind === 'thing' ? (p.rounds ?? '') : ''}|${f.lang}|${f.touch}` : '';
     if (k !== this.key) {
       this.key = k;
       setClass(this.el, 'off', !p);
@@ -310,11 +425,14 @@ export class ChannelBar {
   }
   update(f: HudFrame): void {
     const ch = f.me && !f.me.dead ? f.me.channel : null;
-    const kind = ch ? `${ch.kind}|${f.lang}` : '';
+    // (a thing's own word while it is held: 擂鼓, 拔箭)
+    const near = ch?.kind === 'open' ? deriveInteract({ ...f.me!, channel: null }, f.myEnt, f.ents, f.things) : null;
+    const def = near?.kind === 'thing' ? THINGS[near.type] : null;
+    const kind = ch ? `${ch.kind}|${def?.nameZh ?? ''}|${f.lang}` : '';
     if (kind !== this.kind) {
       this.kind = kind;
       setClass(this.el, 'off', !ch);
-      if (ch) setText(this.label, t(`hud.channel.${ch.kind}` as I18nKey));
+      if (ch) setText(this.label, def ? tx(def.useZh ?? '', def.useEn ?? '') : t(`hud.channel.${ch.kind}` as I18nKey));
     }
     if (ch) this.fill.style.transform = `scaleX(${Math.max(0, Math.min(1, ch.progress)).toFixed(3)})`;
   }

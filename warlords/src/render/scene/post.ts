@@ -1,14 +1,16 @@
 // Post-processing chain. The scene is ALWAYS rendered into a linear HDR target
-// and tone-mapped (ACES) + sRGB-encoded by OutputPass, so fog, sky and lit
+// and tone-mapped (ACES), sRGB-encoded and graded by FinishPass, so fog, sky and lit
 // surfaces share one colour pipeline on every quality level.
-//   WorldPass (sky layer + main scene) → [UnrealBloom] → OutputPass → [Vignette]
+//   WorldPass (sky layer + main scene) → [UnrealBloom] → FinishPass
+// FinishPass is one full-screen draw: tone mapping, sRGB, the colour grade and (tiers with
+// `post`) the vignette / damage rim that used to be a pass of their own.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import type { SkyLayer } from './sky';
+import { sharedUniforms } from '../core/materials';
 
 /** A full-screen triangle with exactly the attributes of three's FullScreenQuad (position + uv). */
 export function fullscreenTriangle(): THREE.BufferGeometry {
@@ -58,12 +60,47 @@ class WorldPass extends Pass {
   }
 }
 
-const VignetteShader = {
-  name: 'VignetteShader',
+/**
+ * The colour grade (display space, after ACES): 青绿 + 金 — ink-blue shade, gold light.
+ * The painted sky and its fog LUT are pre-compensated for ACES only, so they take the
+ * same grade as the world and stay seamless with it.
+ */
+export const GRADE_GLSL = /* glsl */ `
+vec3 grade(vec3 c) {
+  const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+  // painted greens lean to neon under a warm sun: fold their excess toward jade / olive
+  float gx = max(0.0, c.g - max(c.r, c.b));
+  c += gx * vec3(0.20, -0.13, 0.07);
+  float l = dot(c, LUMA);
+  // split tone: cool ink in the shade, gold in the light
+  float sh = (1.0 - l) * (1.0 - l);
+  c += sh * vec3(-0.010, 0.006, 0.030) + l * l * vec3(0.030, 0.012, -0.026);
+  // soft S-curve around middle grey, blacks lifted off zero like ink on paper
+  c = clamp(c, 0.0, 1.0);
+  c = mix(c, c * c * (3.0 - 2.0 * c), 0.28);
+  c = c * 0.975 + vec3(0.010, 0.012, 0.018);
+  // a touch of vibrance: muted colours gain, saturated ones do not
+  float mx = max(c.r, max(c.g, c.b));
+  float mn = min(c.r, min(c.g, c.b));
+  float sat = mx - mn;
+  c = mix(vec3(dot(c, LUMA)), c, 1.0 + 0.22 * (1.0 - sat));
+  return clamp(c, 0.0, 1.0);
+}`;
+
+/** Heat haze spots the finishing pass takes (react/reactLayer.ts fills them). */
+export const HEAT_SPOTS = 3;
+
+const FinishShader = {
+  name: 'FinishShader',
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    uStrength: { value: 0.32 },
+    toneMappingExposure: { value: 1 },
+    uStrength: { value: 0.3 },
     uDamage: { value: 0 },
+    /** heat haze over fires near by: screen x, y, radius (of the height), strength */
+    uHeat: { value: Array.from({ length: HEAT_SPOTS }, () => new THREE.Vector4()) },
+    uHeatTime: sharedUniforms.uTime,
+    uAspect: { value: 1 },
   },
   vertexShader: /* glsl */ `
 varying vec2 vUv;
@@ -73,16 +110,45 @@ uniform sampler2D tDiffuse;
 uniform float uStrength;
 uniform float uDamage;
 varying vec2 vUv;
+#ifdef HEAT
+uniform vec4 uHeat[${HEAT_SPOTS}];
+uniform float uHeatTime;
+uniform float uAspect;
+vec2 haze(vec2 uv) {
+  vec2 off = vec2(0.0);
+  for (int i = 0; i < ${HEAT_SPOTS}; i++) {
+    vec4 h = uHeat[i];
+    if (h.w <= 0.0) continue;
+    // a column of trembling air over each fire, rising
+    vec2 d = (uv - h.xy) * vec2(uAspect, 1.0) / h.z;
+    d.y = d.y > 0.0 ? d.y * 0.45 : d.y * 1.6;
+    float a = h.w * smoothstep(1.0, 0.15, length(d));
+    if (a <= 0.0) continue;
+    vec2 q = uv / h.z;
+    off += a * h.z * vec2(sin(q.y * 17.0 - uHeatTime * 9.0 + sin(q.x * 11.0) * 1.5), 0.6 * sin(q.x * 14.0 + q.y * 9.0 - uHeatTime * 7.0));
+  }
+  return off * 0.0075;
+}
+#endif
+#include <tonemapping_pars_fragment>
+${GRADE_GLSL}
 void main() {
-  vec4 c = texture2D(tDiffuse, vUv);
+  vec2 suv = vUv;
+#ifdef HEAT
+  suv += haze(vUv);
+#endif
+  vec3 c = ACESFilmicToneMapping(texture2D(tDiffuse, suv).rgb);
+  c = grade(sRGBTransferOETF(vec4(c, 1.0)).rgb);
+#ifdef VIGNETTE
   vec2 d = vUv - 0.5;
   float v = smoothstep(0.28, 0.85, length(d * vec2(1.15, 1.0)));
-  c.rgb *= 1.0 - v * uStrength;
+  c *= 1.0 - v * uStrength;
   // warm ink-paper tint in the corners
-  c.rgb = mix(c.rgb, c.rgb * vec3(1.02, 0.97, 0.9), v * 0.5);
+  c = mix(c, c * vec3(1.02, 0.97, 0.9), v * 0.5);
   // damage flash (red rim)
-  c.rgb = mix(c.rgb, vec3(0.6, 0.05, 0.04), v * uDamage * 0.8);
-  gl_FragColor = c;
+  c = mix(c, vec3(0.6, 0.05, 0.04), v * uDamage * 0.8);
+#endif
+  gl_FragColor = vec4(c, 1.0);
 }`,
 };
 
@@ -90,14 +156,15 @@ export interface PostOptions {
   bloom: boolean;
   vignette: boolean;
   msaa: number;
+  /** heat haze over fires (the best tiers, on maps where things burn) */
+  heat?: boolean;
 }
 
 export class PostChain {
   readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
   private readonly worldPass: WorldPass;
-  private readonly vignettePass: ShaderPass;
-  private readonly outputPass: OutputPass;
+  private readonly finishPass: ShaderPass;
   private readonly target: THREE.WebGLRenderTarget;
   private readonly renderer: THREE.WebGLRenderer;
   /**
@@ -125,12 +192,12 @@ export class PostChain {
     this.composer = new EffectComposer(renderer, this.target);
     this.worldPass = new WorldPass(sky, scene, camera);
     this.composer.addPass(this.worldPass);
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.55, 0.45, 0.92);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.42, 1.0);
     this.composer.addPass(this.bloomPass);
-    this.outputPass = new OutputPass();
-    this.composer.addPass(this.outputPass);
-    this.vignettePass = new ShaderPass(VignetteShader);
-    this.composer.addPass(this.vignettePass);
+    this.finishPass = new ShaderPass(FinishShader);
+    // (the pass tone-maps itself: three must not add its own to the program)
+    this.finishPass.material.toneMapped = false;
+    this.composer.addPass(this.finishPass);
     this.configure(opts);
   }
 
@@ -148,7 +215,11 @@ export class PostChain {
       this.bloomWarm = null;
       this.bloomPass.enabled = opts.bloom;
     }
-    this.vignettePass.enabled = opts.vignette;
+    const m = this.finishPass.material;
+    if ((m.defines?.VIGNETTE !== undefined) !== opts.vignette || (m.defines?.HEAT !== undefined) !== !!opts.heat) {
+      m.defines = { ...(opts.vignette ? { VIGNETTE: '' } : {}), ...(opts.heat ? { HEAT: '' } : {}) };
+      m.needsUpdate = true;
+    }
     if (this.target.samples !== opts.msaa) {
       this.target.samples = opts.msaa;
       this.composer.renderTarget1.samples = opts.msaa;
@@ -161,6 +232,7 @@ export class PostChain {
   setSize(w: number, h: number, pixelRatio: number): void {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(w, h);
+    this.finishPass.uniforms.uAspect.value = w / Math.max(1, h);
   }
 
   /** Draw `overlay` over the world every frame while it is visible (null: none). */
@@ -170,14 +242,20 @@ export class PostChain {
 
   /** 0..1 red damage vignette pulse. */
   setDamage(v: number): void {
-    this.vignettePass.uniforms.uDamage.value = v;
+    this.finishPass.uniforms.uDamage.value = v;
+  }
+
+  /** Where the air trembles over a fire (react/reactLayer.ts): screen x, y (0..1), radius, strength (0: nothing). */
+  setHeat(spots: readonly THREE.Vector4[]): void {
+    const u = this.finishPass.uniforms.uHeat.value as THREE.Vector4[];
+    spots.forEach((s, i) => u[i]?.copy(s));
   }
 
   /**
    * The target the world pass (sky + scene) draws into. Programs compiled ahead of
    * time must be compiled with it bound: tone mapping and output colour space are
    * part of every program's key, and the world is drawn linear into this HDR
-   * target (OutputPass tone-maps afterwards) — compiled for the canvas, the
+   * target (FinishPass tone-maps afterwards) — compiled for the canvas, the
    * warm-up would build variants the first frame never uses.
    */
   get worldTarget(): THREE.WebGLRenderTarget {
@@ -191,6 +269,7 @@ export class PostChain {
 
   render(dt: number): void {
     if (this.bloomWarm) this.warmBloom(this.bloomWarm);
+    this.finishPass.uniforms.toneMappingExposure.value = this.renderer.toneMappingExposure;
     this.composer.render(dt);
   }
 
@@ -251,8 +330,7 @@ export class PostChain {
     this.warmMesh?.geometry.dispose();
     this.warmMesh = null;
     this.bloomPass.dispose();
-    this.vignettePass.dispose();
-    this.outputPass.dispose();
+    this.finishPass.dispose();
     this.composer.dispose();
     this.target.dispose();
   }

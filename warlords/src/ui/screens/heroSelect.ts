@@ -230,6 +230,8 @@ export function createHeroSelectScreen(ctx: UiCtx, session: GameSession): Screen
         ? t(lordWaitKey(v, crowns))
         : picked
           ? t('select.waitOthers')
+          : session.lobby?.settings.open
+            ? tx('你在吴军，从 {n} 名吴将里选一名，对岸是魏军', 'You fight for Wu: pick one of {n} heroes. Wei holds the far bank', { n })
           : v.lordPhase
             ? t(turn.iAmRealLord ? 'select.youAreLord' : 'select.youAreCrown')
             : n > 8

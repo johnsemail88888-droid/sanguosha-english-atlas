@@ -50,6 +50,7 @@ export const CONTROLS: readonly ControlRow[] = [
   { keys: ['G'], zh: '主公技（仅主公）', en: 'Lord skill (Lord only)' },
   { keys: ['F'], zh: '拾取 / 打开锦囊 / 按住救援 / 倒地时呼救', en: 'Pick up / open chest / hold to revive / call for help when downed' },
   { keys: ['1', '2'], zh: '切换主 / 副武器（或滚轮）', en: 'Primary / secondary weapon (or wheel)' },
+  { keys: ['3', '侧键'], zh: '白刃：挥砍，也能砍断绳子和铁索（弹匣打空、敌人贴身时，左键自己会砍）', en: 'Blade: a cut, also through ropes and chains (with an empty magazine and somebody at arm\'s length LMB does it by itself)' },
   { keys: ['4', '5', '6', '7'], zh: '使用锦囊栏', en: 'Use item slots' },
   { keys: ['X + 4–7'], zh: '丢弃该栏锦囊（按住 X 再按数字键）', en: 'Discard that card (hold X, then press the slot key)' },
   { keys: ['Z', 'X', 'C', 'V'], zh: '部曲：跟随 / 驻守 / 进攻 / 冲锋', en: 'Squad: follow / hold / attack / charge' },
@@ -117,22 +118,24 @@ export interface TouchControlRow {
 }
 
 export const TOUCH_CONTROLS: readonly TouchControlRow[] = [
-  { caps: [['摇杆', 'Stick']], zh: '左侧摇杆移动，推到底自动冲刺', en: 'Left stick: move; push it all the way to sprint' },
-  { caps: [['拖动', 'Drag']], zh: '在右半屏拖动瞄准', en: 'Drag on the right half of the screen to aim' },
-  { caps: ['fire'], zh: '开火（按住并拖动可同时瞄准）', en: 'Fire (hold and drag to aim at the same time)' },
-  { caps: ['ads'], zh: '开镜瞄准（再点一次收镜）', en: 'Aim down sights (tap again to lower)' },
+  { caps: [['摇杆', 'Stick']], zh: '左下摇杆移动，推到底冲刺；推到上方「锁定奔跑」图标再松手，会一直往前跑，再碰摇杆停下', en: 'Left stick: move, all the way up to sprint; let go on the run lock above it to keep running, touch the stick to stop' },
+  { caps: [['拖动', 'Drag']], zh: '在屏幕空处拖动转视角；按住开火、开镜、技能键也能拖着瞄', en: 'Drag on empty screen to look; you can also drag on the fire, aim and skill buttons' },
+  { caps: ['fire'], zh: '开火，左右各一个：右手按住拖动边打边瞄，或左手开火、右手瞄准', en: 'Fire, one on each side: hold and drag the right one, or fire with the left thumb and aim with the right' },
+  { caps: ['ads'], zh: '开镜（设置里可选点按、长按或混合）', en: 'Aim down sights (tap, hold or mixed: see Settings)' },
   { caps: ['jump'], zh: '跳跃', en: 'Jump' },
   { caps: ['dodge'], zh: '闪避翻滚，短暂无敌 · 2 次充能，8 秒恢复', en: 'Dodge roll, brief invulnerability · 2 charges, 8 s recharge' },
   { caps: ['reload'], zh: '装弹', en: 'Reload' },
-  { caps: ['swap'], zh: '切枪：主 / 副武器', en: 'Swap between primary and secondary weapon' },
-  { caps: [['Q', 'Q'], ['E', 'E'], ['G', 'G']], zh: '武将技能（G：主公技，仅主公）', en: 'Hero abilities (G: lord skill, Lord only)' },
-  { caps: ['interact'], zh: '拾取 / 打开锦囊 / 按住救援——按钮上写着现在能做什么', en: 'Pick up / open chests / hold to revive — the button says what a tap does now' },
+  { caps: ['swap'], zh: '屏幕下方的武器栏：点一下切枪，看子弹也在这里', en: 'The two weapons at the bottom, with their rounds: tap one to switch to it' },
+  { caps: [['Q', 'Q'], ['E', 'E'], ['G', 'G']], zh: '武将技能（G：主公技，仅主公）。要瞄准的技能按住看落点，拖动调整，松手施放；拖到「取消」再松手，就不放技能', en: 'Hero skills (G: lord skill, Lord only). Aimed ones: hold to see where it lands, drag to adjust, let go to cast, let go on Cancel to drop it' },
+  { caps: [['小眼睛', 'Eye']], zh: '小地图旁的小眼睛：按住拖动看四周，不改变跑的方向，松手回正', en: 'The eye by the minimap: hold and drag to look around without turning; let go to swing back' },
+  { caps: [['拾取', 'Take']], zh: '准星右侧的列表：点哪件拿哪件（脚边的锦囊会自动捡）', en: 'The list right of the crosshair: tap the thing you want (cards at your feet are picked up by themselves)' },
+  { caps: ['interact'], zh: '打开锦囊 / 按住救援 / 招魂：有事可做时才出现', en: 'Open chests / hold to revive / recall: it shows only when there is something to do' },
   { caps: [['4–7', '4–7']], zh: '锦囊栏：点击使用；长按查看说明，可「丢弃此锦囊」', en: 'Item slots: tap to use; long-press to read the card, with “Discard this card”' },
   { caps: ['order'], zh: '部曲命令：每点一次切换 随 跟随 → 守 驻守 → 攻 进攻 → 冲 冲锋', en: 'Squad order: each tap cycles Follow → Hold → Attack → Charge' },
   { caps: ['mark'], zh: '标记准星处目标（部曲会集火）', en: 'Mark the target under the crosshair (your troops focus it)' },
   { caps: ['wheel'], zh: '跳身份 & 快捷喊话轮盘', en: 'Claim & quick-chat wheel' },
   { caps: ['chat', 'map', 'score'], zh: '聊天 · 战场地图 · 战况', en: 'Chat · battle map · scoreboard' },
-  { caps: ['menu'], zh: '菜单（单机自动暂停，联机不暂停）', en: 'Menu (pauses single player; online matches keep running)' },
+  { caps: ['menu'], zh: '菜单（单机自动暂停，联机不暂停）；「设置 → 操作」里能改灵敏度、按键位置和大小', en: 'Menu (pauses single player; online matches keep running); Settings → Controls has the sensitivities and the button layout' },
 ];
 
 /** A touch control's caps as shown (the buttons' own labels in this language). */
@@ -227,7 +230,7 @@ function rulesTab(): HTMLElement {
   return h('div', null,
     section(tx('体力与濒死', 'Health & dying'),
       h('ul', null,
-        h('li', null, tx('体力 = 三国杀体力 × 100（3 勾玉 → 300）。主公（及影武者）体力 +100。没有自然回复。', 'HP = 三国杀 HP × 100 (3 → 300). The Lord (and Double) get +100. No passive regeneration.')),
+        h('li', null, tx('体力 = 三国杀体力 × 100（3 勾玉 → 300）。主公（及影武者）体力 +100。10 秒不受伤会慢慢恢复，最多回到一半。', 'HP = 三国杀 HP × 100 (3 → 300). The Lord (and Double) get +100. Unhurt for 10 s, you slowly recover, up to half.')),
         h('li', null, tx('体力归零即倒地（濒死）：失血倒计时 30 秒（同一条命里第二次倒地 20 秒、之后 12 秒），只能以 25% 速度爬行，不能开火；中弹会加速失血——敌人可以补刀。', 'At 0 HP you are downed: a 30 s bleed-out (20 s on your second knock in one life, 12 s after that), crawling at 25% speed, unable to shoot; every hit drains the bleed-out — enemies can finish you.')),
         h('li', null, tx('每条命第一次倒地时，只要 20 米内没有敌对武将，你的部曲会跑来为你包扎（5 秒，失血暂停，回复 60 体力；这名士兵随之倒下）——中弹会打断。', 'On your first knock in a life, with no hostile hero within 20 m, one of your own soldiers runs over and bandages you (5 s, bleed-out paused, back up with 60 HP; that soldier is spent) — a hit breaks it.')),
         h('li', null, tx('任何人可按住 F 用「桃」救起倒地者（1.5 秒，回复 100 体力），救援期间失血暂停；倒地者可饮「酒」自救（50 体力）或吃自己的「桃」。', 'Anyone can hold F with a Peach to revive (1.5 s → 100 HP) — the bleed-out pauses meanwhile; the downed hero may drink Wine (50 HP) or eat his own Peach.')),
@@ -244,10 +247,11 @@ function rulesTab(): HTMLElement {
       ),
     ),
     section(tx('跳身份', 'Claims'),
-      para('按 T 可公开宣称身份（我是忠臣 / 反贼 / 内奸）或快捷喊话。宣称会显示在名牌与战况中——谎言是允许的，AI 也会撒谎。', 'Press T to publicly claim a role (Loyalist / Rebel / Traitor) or send quick chat. Claims show on nameplates and the scoreboard — lies are allowed, and bots lie too.'),
+      para('按 T 可公开宣称身份（我是忠臣 / 反贼 / 内奸）或快捷喊话。宣称会显示在名牌与战况中——谎言是允许的，AI 也会撒谎。同一个轮盘还能指认反贼、担保忠臣：准星对着谁就说谁，没对准就从名单里挑。', 'Press T to publicly claim a role (Loyalist / Rebel / Traitor) or send quick chat. Claims show on nameplates and the scoreboard — lies are allowed, and bots lie too. The same wheel accuses a Rebel or vouches for a Loyalist: the hero under your crosshair, or one you pick from the ring.'),
+      para('阵亡后 40 秒内可以留一句遗言，指认或担保一个还活着的人。', 'For 40 s after you die you may leave last words: accuse or vouch for one living hero.'),
     ),
     section(tx('锦囊与空投', 'Loot & airdrops'),
-      para('木锦囊（1–2 件）遍布各地，铜锦囊（2–3 件，含稀有武器）位于营地和重要建筑。2:00 起每 100 秒会有天降锦囊，12 秒后落地，内含传说级武器。', 'Wooden chests (1–2 items) are everywhere; bronze chests (2–3 items incl. rare weapons) sit in camps and key buildings. From 2:00 an airdrop falls every 100 s, landing after 12 s with a legendary weapon.'),
+      para('木锦囊（1–2 件）遍布各地，铜锦囊（2–3 件，含稀有武器）位于营地和重要建筑。1:40 起每 90 秒会有天降锦囊，12 秒后落地，内含传说级武器和一道「密诏」：对准一人使用，只有你会看到他的真实身份，所有人都会知道你查了谁。', 'Wooden chests (1–2 items) are everywhere; bronze chests (2–3 items incl. rare weapons) sit in camps and key buildings. From 1:40 an airdrop falls every 90 s, landing after 12 s with a legendary weapon and a Secret Edict: use it on a hero and only you learn their true role, while everyone sees whom you read.'),
     ),
   );
 }
@@ -289,7 +293,7 @@ function squadTab(): HTMLElement {
   ];
   return h('div', null,
     section(tx('带兵', 'Squad command'),
-      para('每位武将统领本国士兵（基础 4 人，主公 +2）。士兵不会复活，可用「征兵令」或技能补充。', 'Every hero leads soldiers of their kingdom (4 base, Lord +2). Troops do not respawn; recruit more with Conscription orders or abilities.'),
+      para('每位武将统领本国士兵（基础 4 人，6、8 人局的主公 +2）。士兵不会复活，可用「征兵令」或技能补充。', 'Every hero leads soldiers of their kingdom (4 base, Lord +2 at 6 or 8 players). Troops do not respawn; recruit more with Conscription orders or abilities.'),
       h('div', { class: 'sg-table-wrap' },
         h('table', { class: 'sg-table orders' },
           h('tbody', null, orders.map(([o, key, zh, en]) => h('tr', null, h('td', null, keyCap(ORDER_KEYS[o])), h('td', null, h('b', null, t(key))), h('td', null, tx(zh, en))))),

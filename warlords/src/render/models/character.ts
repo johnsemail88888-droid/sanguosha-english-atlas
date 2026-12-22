@@ -440,8 +440,8 @@ export class CharacterRig {
   }
 
   /** Far LOD of a GLB body (fewer triangles, same animation); ignored for procedural bodies. */
-  setLod(far: boolean): void {
-    this.glb?.setLod(far);
+  setLod(far: boolean, close = !far): void {
+    this.glb?.setLod(far, close);
   }
 
   // one-shot animation events (both animators: the GLB body may swap in mid-action)
@@ -460,6 +460,11 @@ export class CharacterRig {
   hit(): void {
     this.animator.hit();
     this.glb?.animator.hit();
+  }
+  /** Shot: `dx, dz` = the way the round flew, in his frame (x right, z forward); `scale` 0..1 (your own body less). */
+  hitFrom(dx: number, dz: number, damage: number, head: boolean, scale = 1): void {
+    this.animator.hitFrom(dx, dz, damage, head, scale);
+    this.glb?.animator.hitFrom(dx, dz, damage, head, scale);
   }
 
   /** Translucent shimmer (stealth seen by yourself / your squad). */
@@ -508,7 +513,9 @@ export class CharacterRig {
   /** Fade the whole character (1 = opaque); used when the TPS camera is pushed into the local hero. */
   setFade(alpha: number): void {
     const a = Math.max(0.05, Math.min(1, alpha));
-    if (Math.abs(a - this.fade) < 0.01) return;
+    // (the last step to opaque always counts: stuck at 0.995 the body stayed in the translucent pass,
+    // without depth writes — a cape drawn behind its own hero)
+    if (a === this.fade || (a < 1 && Math.abs(a - this.fade) < 0.01)) return;
     this.fade = a;
     this.applyOpacity();
   }

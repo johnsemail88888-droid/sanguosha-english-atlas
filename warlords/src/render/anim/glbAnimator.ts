@@ -52,6 +52,7 @@ import type { HoldStyle } from '../models/weapons';
 import { CLOTH_BONES, type CharTemplate } from '../models/glb';
 import { RIDE_POSE, rideKindOf, type RidePose } from '../models/mounts';
 import { CLIP_SPECS, modelClip, type ClipId, type ModelClip } from './glbClips';
+import { FALL_YAW, Flinch } from './flinch';
 import { alignFrames, limbJoints, slideToReach, twoBoneReach } from './ik';
 
 // ── slots ────────────────────────────────────────────────────────────────────
@@ -111,8 +112,29 @@ export const WALK_BACK_MAX = 2;
 /** One-shot durations (s). */
 export const ROLL_TIME = 0.55;
 export const CAST_TIME = 0.9;
-export const MELEE_TIME = 0.62;
+export const MELEE_TIME = 0.42;
+/**
+ * A stroke hurts the moment it is swung (the sim has no wind-up), so the clips start a breath before the
+ * blade gets there: [clip time to start at, clip time of the contact, clip time to end at] (s).
+ */
+const STROKE = { meleeThrust: [0.8, 0.93, 1.3], meleeHeavy: [1.28, 1.44, 1.8] } as const;
+export const STROKE_HIT = 0.04;
+/** Clip time `age` seconds into a stroke: fast to the contact, the follow-through runs out. */
+export function strokeClipTime(slot: keyof typeof STROKE, age: number): number {
+  const [from, hit, to] = STROKE[slot];
+  if (age < STROKE_HIT) return from + (hit - from) * clamp(age / STROKE_HIT, 0, 1);
+  const k = clamp((age - STROKE_HIT) / (MELEE_TIME * 0.75 - STROKE_HIT), 0, 1);
+  return hit + (to - hit) * (1 - (1 - k) * (1 - k));
+}
 export const HIT_TIME = 0.4;
+/** a last hit from this much damage throws a man off his feet */
+export const HARD_HIT = 80;
+/** the death clip stands and wonders for this long (s) before the knees give: skipped */
+export const DEATH_FROM = 0.95;
+/** the fall clips' speed */
+export const FALL_RATE = 1.6;
+/** seconds from the last step to the face in the grass */
+export const TOPPLE_TIME = 0.6;
 export const BOW_SHOT_TIME = 0.7;
 /** Share of the thigh's rotation the cloth followers take (capes / robes / skirts, see models/glb.ts remapClothWeights). */
 export const CLOTH_FOLLOW = 0.35;
@@ -169,6 +191,16 @@ export interface GlbAnimMemory {
   shotT: number;
   recoil: number;
   fireTimer: number;
+  /** which way the last hit threw him (chest lean, head snap, the side he falls to) */
+  flinch: Flinch;
+  /** turn of the fall-on-the-back clips so he falls the way the shot went (rad, like GlbBlend.bodyYaw) */
+  fallYaw: number;
+  /** shot from behind: he topples onto his face instead */
+  fallProne: boolean;
+  /** seconds since the fall began */
+  fallT: number;
+  /** a heavy hit (or none we know of) throws him off his feet: the knockdown clip; else he drops where he stood */
+  fallHard: boolean;
 }
 
 export const newGlbMemory = (): GlbAnimMemory => ({
@@ -189,6 +221,11 @@ export const newGlbMemory = (): GlbAnimMemory => ({
   shotT: 0,
   recoil: 0,
   fireTimer: 0,
+  flinch: new Flinch(),
+  fallYaw: 0,
+  fallProne: false,
+  fallT: 0,
+  fallHard: true,
 });
 
 export interface GlbBlend {
@@ -220,6 +257,8 @@ export interface GlbBlend {
   leftHandIk: boolean;
   /** 0..1: weapon lowered to a low-ready carry (sprinting) instead of following the aim pitch */
   lowered: number;
+  /** 0..1: toppled forward onto his face (a fall no clip has: see GlbAnimator.topple) */
+  topple: number;
 }
 
 export const newGlbBlend = (): GlbBlend => ({
@@ -238,6 +277,7 @@ export const newGlbBlend = (): GlbBlend => ({
   stun: 0,
   leftHandIk: false,
   lowered: 0,
+  topple: 0,
 });
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -264,8 +304,26 @@ export function glbMelee(mem: GlbAnimMemory, style: 'heavy' | 'thrust'): void {
 export function glbCast(mem: GlbAnimMemory): void {
   mem.castT = CAST_TIME;
 }
+/** Something hurt him from nowhere in particular (fire, the zone): the flinch clip. */
 export function glbHit(mem: GlbAnimMemory): void {
   mem.hitT = HIT_TIME;
+}
+
+/** He starts to go down: onto his back, turned the way the shot went, or — shot from behind — onto his face. */
+function startFall(mem: GlbAnimMemory): void {
+  const side = mem.flinch.fall();
+  mem.fallProne = side === 'front';
+  mem.fallYaw = side === null || side === 'front' ? 0 : wrapAngle(FALL_YAW[side] - Math.PI);
+  mem.fallT = 0;
+  mem.fallHard = side === null || mem.flinch.damage >= HARD_HIT;
+}
+
+/** Forward topple 0..1 at `t` seconds: slow off the feet, fast at the end, one small bounce. */
+export function toppleCurve(t: number): number {
+  if (t <= 0) return 0;
+  if (t < TOPPLE_TIME) return Math.pow(t / TOPPLE_TIME, 2.2);
+  const b = (t - TOPPLE_TIME) / 0.18;
+  return b < 1 ? 1 - 0.045 * Math.sin(Math.PI * b) : 1;
 }
 
 /**
@@ -311,7 +369,10 @@ export function glbBlend(inp: GlbAnimInput, mem: GlbAnimMemory, out: GlbBlend): 
     if (mem.deadT < 0) {
       mem.deadT = 0;
       mem.deadFromDown = mem.downT >= 0;
-      if (!mem.deadFromDown) out.start |= 1 << L.death;
+      if (!mem.deadFromDown) {
+        startFall(mem);
+        out.start |= 1 << L.death;
+      }
     } else mem.deadT += dt;
   } else {
     mem.deadT = -1;
@@ -320,13 +381,17 @@ export function glbBlend(inp: GlbAnimInput, mem: GlbAnimMemory, out: GlbBlend): 
   if (downed) {
     if (mem.downT < 0) {
       mem.downT = 0;
-      out.start |= 1 << L.knockdown;
+      startFall(mem);
+      out.start |= 1 << (mem.fallHard || !inp.has('death') ? L.knockdown : L.death);
     } else mem.downT += dt;
   } else {
     mem.downT = -1;
     // (a prone corpse keeps its crawl pose)
     if (!dead) mem.crawled = false;
   }
+  if (dead || downed) mem.fallT += dt;
+  const prone = (dead || downed) && mem.fallProne && !mem.crawled;
+  out.topple = prone ? toppleCurve(mem.fallT) : 0;
   // dodge roll: rising edge of VF_DODGING, then the roll plays to its end
   if (dodge && !mem.prevDodge && inp.has('roll')) {
     mem.rollT = 0;
@@ -356,12 +421,14 @@ export function glbBlend(inp: GlbAnimInput, mem: GlbAnimMemory, out: GlbBlend): 
   let full = false; // full-body state: the lower clip also drives the upper body
   if (dead) {
     full = true;
-    if (mem.deadFromDown) {
+    if (!(mem.deadFromDown && mem.crawled)) out.bodyYaw = mem.fallYaw;
+    if (prone) lo[L.idle] = 1;
+    else if (mem.deadFromDown) {
       // finished off / bled out: stay as he lay (the crawl frame held, else the knockdown's end)
       if (mem.crawled && inp.has('crawl')) {
         lo[L.crawl] = 1;
         out.bodyYaw = mem.crawlYaw;
-      } else if (inp.has('knockdown')) lo[L.knockdown] = 1;
+      } else if (inp.has('knockdown') && (mem.fallHard || !inp.has('death'))) lo[L.knockdown] = 1;
       else if (inp.has('death')) lo[L.death] = 1;
       else lo[L.idle] = 1;
     } else if (inp.has('death')) lo[L.death] = 1;
@@ -375,10 +442,12 @@ export function glbBlend(inp: GlbAnimInput, mem: GlbAnimMemory, out: GlbBlend): 
       mem.crawled = true;
       mem.crawlYaw = wrapAngle(travel - inp.crawlHeading - Math.PI);
     }
+    if (!mem.crawled) out.bodyYaw = mem.fallYaw;
     if (mem.crawled && inp.has('crawl')) {
       lo[L.crawl] = 1;
       out.bodyYaw = mem.crawlYaw;
-    } else if (inp.has('knockdown')) lo[L.knockdown] = 1;
+    } else if (mem.fallProne) lo[L.idle] = 1;
+    else if (inp.has('knockdown') && (mem.fallHard || !inp.has('death'))) lo[L.knockdown] = 1;
     else if (inp.has('death')) lo[L.death] = 1;
     else lo[L.idle] = 1;
   } else if (dance && inp.has('dance')) {
@@ -477,6 +546,8 @@ export interface GlbWeaponAttach {
   grip: THREE.Quaternion;
   /** akimbo: the left gun's rotation in the left hand's frame; else null */
   gripL: THREE.Quaternion | null;
+  /** the support hand's shape (LeftHand bone's frame, refine.ts HandFrame) and rest rotation; `cup`: a pistol's, round the other hand. Null = only the wrist is placed */
+  support?: { axis: THREE.Vector3; palm: THREE.Vector3; hollow: THREE.Vector3; rest: THREE.Quaternion; cup: boolean } | null;
 }
 
 /**
@@ -561,6 +632,9 @@ type Bones = Partial<Record<string, THREE.Bone>>;
 const SPINE = ['Spine02', 'Spine01', 'Spine'] as const;
 /** Share of the torso solves taken by each spine joint. */
 const SPINE_SHARE = [0.3, 0.3, 0.4];
+/** A hit bends him from the belt, not from the neck (so the whole upper body is seen to go); the hips give this much (m per rad). */
+const LEAN_SHARE = [0.6, 0.25, 0.15];
+const LEAN_HIPS = 0.2;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const DOWN_AXIS = new THREE.Vector3(0, -1, 0);
 const RIGHT_AXIS = new THREE.Vector3(-1, 0, 0); // the model's right in armature space (it faces +Z)
@@ -594,6 +668,8 @@ const LIMB = {
   Left: { shoulder: 'LeftShoulder', arm: 'LeftArm', fore: 'LeftForeArm', hand: 'LeftHand', upLeg: 'LeftUpLeg', leg: 'LeftLeg', foot: 'LeftFoot', toe: 'LeftToeBase' },
   Right: { shoulder: 'RightShoulder', arm: 'RightArm', fore: 'RightForeArm', hand: 'RightHand', upLeg: 'RightUpLeg', leg: 'RightLeg', foot: 'RightFoot', toe: 'RightToeBase' },
 } as const;
+/** Bones post() turns on top of the clips. */
+const POSED: readonly string[] = ['Hips', ...SPINE, 'Head', ...Object.values(LIMB.Left), ...Object.values(LIMB.Right)];
 const _kneeT = new THREE.Vector3();
 const _ankleT = new THREE.Vector3();
 const _nA = new THREE.Vector3();
@@ -626,15 +702,21 @@ export class GlbAnimator {
   private faceW = 1;
   private recoilPitch = 0;
   private lowered = 0;
+  private toppleW = 0;
   private time = 0;
   /** model units → metres at this instance's scale (template.unit × normalisation scale) */
   private readonly unitM: number;
   private readonly hipsRest: THREE.Vector3;
+  private readonly hipsRestQ: THREE.Quaternion;
   /** input adapter for the pure blend (reused) */
   private readonly inp: GlbAnimInput;
   /** cloth followers (left, right), their thighs and rest rotations; empty when the model has none */
   private readonly cloth: { bone: THREE.Bone; thigh: THREE.Bone; rest: THREE.Quaternion }[] = [];
   private clothSettled = false;
+  /** the clips' own values of the bones post() turns, before it did */
+  private readonly raw: { bone: THREE.Bone; q: THREE.Quaternion }[] = [];
+  private readonly rawHips = new THREE.Vector3();
+  private rawSaved = false;
 
   constructor(tpl: CharTemplate, root: THREE.Object3D, bones: Bones, unitM: number) {
     this.tpl = tpl;
@@ -642,11 +724,16 @@ export class GlbAnimator {
     this.unitM = unitM;
     this.mixer = new THREE.AnimationMixer(root);
     this.hipsRest = (tpl.rest.get('Hips')?.p ?? new THREE.Vector3()).clone();
+    this.hipsRestQ = (tpl.rest.get('Hips')?.q ?? new THREE.Quaternion()).clone();
     for (const side of ['Left', 'Right'] as const) {
       const bone = bones[CLOTH_BONES[side]];
       const thigh = bones[`${side}UpLeg`];
       const rest = tpl.rest.get(CLOTH_BONES[side])?.q;
       if (bone && thigh && rest) this.cloth.push({ bone, thigh, rest });
+    }
+    for (const n of POSED) {
+      const bone = bones[n];
+      if (bone) this.raw.push({ bone, q: new THREE.Quaternion() });
     }
     const self = this;
     this.inp = {
@@ -723,6 +810,10 @@ export class GlbAnimator {
   hit(): void {
     glbHit(this.mem);
   }
+  /** Shot: `dx, dz` = the way the round flew, in his frame (x right, z forward). */
+  hitFrom(dx: number, dz: number, damage: number, head: boolean, scale = 1): void {
+    this.mem.flinch.hit(dx, dz, damage, head, scale);
+  }
 
   get weaponVisible(): boolean {
     return this.blend.weaponVisible;
@@ -766,6 +857,13 @@ export class GlbAnimator {
       const st = i === U.aim || i === U.bow ? stepUpSlow : stepUp;
       this.wUp[i] = w < tgt ? Math.min(tgt, w + st) : Math.max(tgt, w - st);
     }
+    // a stroke is there at once: no fading in over the very moment it lands
+    const stroke = b.start & ((1 << (16 + U.meleeHeavy)) | (1 << (16 + U.meleeThrust)));
+    if (stroke) {
+      for (let i = 0; i < this.wUp.length; i++) this.wUp[i] = b.upper[i] > 0 ? 1 : this.wUp[i] * 0.2;
+      this.wBase *= 0.2;
+      this.aimW *= 0.3;
+    }
     this.wBase = this.wBase < b.base ? Math.min(b.base, this.wBase + stepUpSlow) : Math.max(b.base, this.wBase - stepUpSlow);
     let sumUp = this.wBase;
     for (let i = 0; i < this.wUp.length; i++) sumUp += this.wUp[i];
@@ -804,7 +902,15 @@ export class GlbAnimator {
       this.drive(this.action('up', i), this.wUp[i] * nUp, restart, slot, fi);
     }
     mixer.timeScale = b.timeScale;
+    // The mixer writes a bone only when the clip's own value moved: what post() added last frame has to
+    // go first, or it adds up on a pose that stands still (a corpse on its last frame, a frozen man).
+    if (this.rawSaved) for (let i = 0; i < this.raw.length; i++) this.raw[i].bone.quaternion.copy(this.raw[i].q);
+    const hips = this.bones.Hips;
+    if (this.rawSaved && hips) hips.position.copy(this.rawHips);
     mixer.update(dt);
+    for (let i = 0; i < this.raw.length; i++) this.raw[i].q.copy(this.raw[i].bone.quaternion);
+    if (hips) this.rawHips.copy(hips.position);
+    this.rawSaved = true;
 
     this.post(fi, attach, dt);
   }
@@ -820,7 +926,10 @@ export class GlbAnimator {
       return;
     }
     if (restart || !a.isRunning()) {
-      if (restart) a.reset();
+      if (restart) {
+        a.reset();
+        if (slot === 'death') a.time = Math.min(DEATH_FROM, a.getClip().duration * 0.5);
+      }
       a.enabled = true;
       a.play();
     }
@@ -844,6 +953,11 @@ export class GlbAnimator {
         a.time = ((1 - this.phase + off) % 1) * dur;
         break;
       }
+      case 'knockdown':
+      case 'death':
+        // (mocap falls take 2.5–3.5 s: quicker off the feet, the same landing)
+        a.timeScale = FALL_RATE;
+        break;
       case 'jump': {
         a.timeScale = 0;
         a.time = Math.min(dur, JUMP_HOLD);
@@ -871,7 +985,8 @@ export class GlbAnimator {
         break;
       case 'meleeHeavy':
       case 'meleeThrust':
-        a.timeScale = dur / MELEE_TIME;
+        a.timeScale = 0;
+        a.time = Math.min(dur, strokeClipTime(slot, MELEE_TIME - this.mem.meleeT));
         break;
       case 'hit':
         a.timeScale = dur / HIT_TIME;
@@ -894,11 +1009,22 @@ export class GlbAnimator {
     const k = 1 - Math.exp(-dt * 12);
     this.warp += (b.warp - this.warp) * k;
     // body yaw: snap-free but quick (rolls turn within a few frames)
-    this.bodyYaw += wrapAngle(b.bodyYaw - this.bodyYaw) * (1 - Math.exp(-dt * 20));
+    // (a man falling is spun round by the shot rather than snapped)
+    const falling = b.bodyYaw !== 0 && b.lower[L.roll] === 0 && b.lower[L.crawl] === 0;
+    this.bodyYaw += wrapAngle(b.bodyYaw - this.bodyYaw) * (1 - Math.exp(-dt * (falling ? 9 : 20)));
     this.aimW += (b.aim - this.aimW) * (1 - Math.exp(-dt * 10));
     this.faceW += (b.face - this.faceW) * k;
     this.lowered += (b.lowered - this.lowered) * (1 - Math.exp(-dt * 8));
     this.recoilPitch = b.recoil;
+    // the knockdown clip throws a man two metres up: a bullet does not
+    const kd = this.wLo[L.knockdown];
+    if (kd > 1e-3) {
+      const over = hips.position.y - this.hipsRest.y * 0.95;
+      if (over > 0) hips.position.y -= over * kd;
+      // (flat in the air at belt height is still too high: it comes down as he turns over)
+      const flat = 1 - Math.abs(_v.copy(Y_AXIS).applyQuaternion(_q.copy(this.hipsRestQ).invert().premultiply(hips.quaternion)).y);
+      hips.position.y -= Math.max(0, hips.position.y - this.hipsRest.y * 0.45) * flat * kd;
+    }
 
     // 1. hips: turn toward the travel direction / roll heading (about the vertical)
     // warp + is toward the character's right = −X in armature space = a negative turn about +Y
@@ -966,6 +1092,8 @@ export class GlbAnimator {
     // recoil kick + hit flinch + stun wobble (torso)
     const kick = 0.05 * this.recoilPitch + 0.16 * b.flinch;
     if (kick > 1e-4) this.rotateWorld(bones.Spine, 'Spine01', RIGHT_AXIS, kick);
+    this.lean(dt);
+    this.topple(b.topple, dt);
     if (b.stun > 0) {
       const t = this.time;
       this.rotateWorld(bones.Spine01, 'Spine02', FWD_AXIS, Math.sin(t * 2.3) * 0.08);
@@ -1007,6 +1135,81 @@ export class GlbAnimator {
       }
       this.clothSettled = true;
     }
+  }
+
+  /** The last hit: chest thrown the way the shot went, head on top of it (anim/flinch.ts). */
+  private lean(dt: number): void {
+    const f = this.mem.flinch;
+    if (!f.active) {
+      f.update(dt);
+      return;
+    }
+    f.update(dt);
+    const k = 1 - this.toppleW;
+    const bones = this.bones;
+    // back = + about the model's right, to his right = + about the model's front
+    for (let i = 0; i < SPINE.length; i++) {
+      const parent = i === 0 ? 'Hips' : SPINE[i - 1];
+      this.rotateWorld(bones[SPINE[i]], parent, RIGHT_AXIS, -f.z * LEAN_SHARE[i] * k);
+      this.rotateWorld(bones[SPINE[i]], parent, FWD_AXIS, f.x * LEAN_SHARE[i] * k);
+    }
+    if (bones.Hips) {
+      const give = (LEAN_HIPS / this.unitM) * k;
+      bones.Hips.position.x -= f.x * give;
+      bones.Hips.position.z += f.z * give;
+    }
+    this.rotateWorld(bones.Head, 'neck', RIGHT_AXIS, -f.headZ * k);
+    this.rotateWorld(bones.Head, 'neck', FWD_AXIS, f.headX * k);
+  }
+
+  /** Shot from behind: the body goes over its toes onto the face, knees first, the arms thrown up beside the head. */
+  private topple(target: number, dt: number): void {
+    this.toppleW = target > this.toppleW || target > 0.9 ? target : Math.max(target, this.toppleW - dt / CROSSFADE);
+    const w = this.toppleW;
+    const hips = this.bones.Hips;
+    if (w < 1e-3 || !hips) return;
+    const a = (w * Math.PI) / 2;
+    const h = this.hipsRest.y;
+    // knees give way first and straighten as he lands
+    const knee = Math.sin(Math.PI * Math.min(1, w * 1.05)) * 0.7;
+    _v3.set(Math.cos(this.bodyYaw), 0, -Math.sin(this.bodyYaw)).negate(); // his right (−X, turned with him)
+    _q.setFromAxisAngle(_v3, -a);
+    hips.quaternion.premultiply(_q);
+    const y = hips.position.y * Math.cos(a) * (1 - 0.12 * knee) + (0.13 / this.unitM) * Math.sin(a);
+    const z = Math.sin(a) * h * 0.75;
+    hips.position.set(hips.position.x + Math.sin(-this.bodyYaw) * z, y, hips.position.z + Math.cos(this.bodyYaw) * z);
+    const bones = this.bones;
+    for (const n of [LIMB.Left, LIMB.Right]) {
+      const side = n === LIMB.Left ? 1 : -1;
+      this.rotateLocalX(bones[n.leg], knee);
+      // upper arms up and out, hands flat beside the head
+      _v.set(side * 0.75, 0.8, 0.12).normalize();
+      this.pointLimb(n.arm, n.fore, n.shoulder, _v, w);
+      _v.set(side * 0.1, 1, 0.1).normalize();
+      this.pointLimb(n.fore, n.hand, n.arm, _v, w);
+    }
+    // face to one side
+    this.rotateLocalY(bones.Head, 0.9 * w);
+  }
+
+  private rotateLocalX(bone: THREE.Bone | undefined, a: number): void {
+    if (bone && Math.abs(a) > 1e-4) bone.quaternion.multiply(_q.setFromAxisAngle(_v2.set(1, 0, 0), a));
+  }
+
+  private rotateLocalY(bone: THREE.Bone | undefined, a: number): void {
+    if (bone && Math.abs(a) > 1e-4) bone.quaternion.multiply(_q.setFromAxisAngle(_v2.set(0, 1, 0), a));
+  }
+
+  /** Turn a limb segment (bone → child) along `dir`, given in the HIPS' frame of the standing man (x left, y up, z front). */
+  private pointLimb(name: string, child: string, parent: string, dir: THREE.Vector3, w: number): void {
+    const bone = this.bones[name];
+    if (!bone || !this.bones.Hips) return;
+    this.chainPos(name, _pA);
+    this.chainPos(child, _pB);
+    _pB.sub(_pA).normalize();
+    _pC.copy(dir).applyQuaternion(_qa.copy(this.bones.Hips.quaternion).multiply(_q2.copy(this.hipsRestQ).invert()));
+    _qRide.setFromUnitVectors(_pB, _pC);
+    this.premultiplyWorld(bone, parent, _qRide, w);
   }
 
   /**
@@ -1126,8 +1329,41 @@ export class GlbAnimator {
     this.chainPos('LeftForeArm', _pB);
     this.chainPos('LeftHand', _pC);
     const reach = _pA.distanceTo(_pB) + _pB.distanceTo(_pC);
-    slideToReach(_pA, _gW, _pT, reach * LEFT_REACH, _pT);
-    this.handReach('Left', _pT, w);
+    const sup = attach.support;
+    if (!sup) {
+      slideToReach(_pA, _gW, _pT, reach * LEFT_REACH, _pT);
+      this.handReach('Left', _pT, w);
+      return;
+    }
+    // the closed hand is laid round the handguard: palm up from below (a pistol: against the
+    // other hand from the left), fingers across and a little forward, and the wrist goes to
+    // where that puts it — not the wrist onto the gun with the hand sticking out past it
+    _zW.copy(attach.dirInHand).applyQuaternion(_qb).normalize();
+    _yW.set(0, 1, 0).applyQuaternion(attach.grip).applyQuaternion(_qb).normalize();
+    _xW.crossVectors(_zW, _yW); // the shooter's right
+    const h = sup.cup ? SUPPORT_CUP : SUPPORT_HOLD;
+    _nA.copy(_yW).multiplyScalar(h.palm[1]).addScaledVector(_xW, h.palm[0]).normalize();
+    _dA.copy(_xW).multiplyScalar(h.fingers[0]).addScaledVector(_yW, h.fingers[1]).addScaledVector(_zW, h.fingers[2]);
+    _dA.addScaledVector(_nA, -_dA.dot(_nA)).normalize();
+    alignFrames(sup.axis, sup.palm, _dA, _nA, _qSup);
+    // wrist = held point − hollow; the reach is measured to the wrist
+    _v3.copy(sup.hollow).applyQuaternion(_qSup);
+    _pT.addScaledVector(_nA, -h.drop / this.unitM);
+    _pO.copy(_pA).add(_v3);
+    slideToReach(_pO, _gW, _pT, reach * LEFT_REACH, _pT);
+    this.handReach('Left', _pT.sub(_v3), w);
+    // part of the hand's twist is taken by the forearm (a wrist alone would wring like a cloth;
+    // more would turn a wide sleeve upside down with it)
+    const hand = this.bones.LeftHand!;
+    const fore = this.bones.LeftForeArm!;
+    this.chainQuat('LeftForeArm', _qp);
+    _qW.copy(_qp).invert().multiply(_qSup);
+    _q2.copy(sup.rest).invert().premultiply(_qW);
+    _v.copy(hand.position).normalize();
+    const t = 2 * Math.atan2(_q2.x * _v.x + _q2.y * _v.y + _q2.z * _v.z, _q2.w);
+    _q2.setFromAxisAngle(_v, clamp(wrapAngle(t) * 0.5, -SUPPORT_TWIST, SUPPORT_TWIST) * w);
+    fore.quaternion.multiply(_q2);
+    hand.quaternion.slerp(_qW.premultiply(_q2.invert()), w);
   }
 
   /** Two-bone reach of one arm to an armature-space target, bending in its current elbow plane. */
@@ -1248,6 +1484,15 @@ export const SPINE_PITCH_UP = 0.7;
 export const SPINE_PITCH_DOWN = 0.25;
 /** Weapon pitch (rad) of the low-ready carry while sprinting. */
 export const LOW_READY_PITCH = -0.62;
+const _qSup = new THREE.Quaternion();
+/**
+ * How the support hand lies on a gun (shooter's right, gun's up, forward): where the palm
+ * faces, where the fingers point, and how far under the foregrip point its hollow sits (m).
+ */
+export const SUPPORT_HOLD = { palm: [-0.3, 1], fingers: [1, 0.3, 0.7], drop: 0.02 } as const;
+export const SUPPORT_CUP = { palm: [1, 0.25], fingers: [0, -0.25, 1], drop: 0.02 } as const;
+/** Most of the support hand's twist the forearm takes (rad). */
+const SUPPORT_TWIST = 0.4;
 /** Share of the support arm's full length it reaches out to (a straight elbow reads as locked). */
 export const LEFT_REACH = 0.97;
 /** Clip time (s) of the jump clip's airborne tuck (held while VF_AIRBORNE). */

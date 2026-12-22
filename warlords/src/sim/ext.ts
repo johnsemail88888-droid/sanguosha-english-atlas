@@ -6,6 +6,8 @@
 import type { Vec3 } from '../core/math';
 import type { DamageType, DeniedReason, Entity, EntityId, GameEvent, GameMode, StatusId, StatusInstance, WeaponInstance, ZoneView } from '../core/types';
 import type { WeaponDef } from '../data/types';
+import type { NavGrid } from './map/nav';
+import type { Reactions } from './react/reactions';
 import type { AbilityCtx, AbilityImpl, DamageHookCtx, DamageRequest, DamageResult, ItemCtx, ItemImpl, RayHit, SimApi } from './api';
 
 /**
@@ -286,8 +288,16 @@ export interface SimExt extends SimApi {
    * per-tick path budget is spent (callers retry later).
    */
   findPath(from: Vec3, to: Vec3, requesterId?: EntityId): Vec3[] | null;
-  /** is `e` visible to `viewer` (stealth beyond 6 m hides it unless revealed) */
+  /** is `e` visible to `viewer` (stealth beyond 6 m hides it unless revealed; so do standing reeds: ai/elements.ts reedsHide) */
   canSee(viewer: Entity, e: Entity): boolean;
+  /** seconds since this unit last fired (Infinity: never) */
+  sinceFired(e: Entity): number;
+  /** lineOfSight for eyes: smoke and steam block it too */
+  sightLine(a: Vec3, b: Vec3): boolean;
+  /** the elements and the map's things (null on a map without them) */
+  readonly react: Reactions | null;
+  /** nav grid as it is now: decks that sank are gone from it, open gates are open */
+  navGrid(): NavGrid | null;
   /** current 烽火圈 state */
   zoneView(): ZoneView;
 
@@ -345,8 +355,10 @@ export interface SimExt extends SimApi {
    * newest seq (pass it back next time).
    */
   publicEventsSince(seq: number): { seq: number; events: readonly GameEvent[] };
+  /** 密诏: `who` reads `target`'s role card (public that he did, private what it says) */
+  readEdict(who: Entity, target: Entity): void;
   /** public match facts (the role table depends on them) */
-  matchInfo(): { playerCount: number; mode: GameMode };
+  matchInfo(): { playerCount: number; mode: GameMode; open?: boolean };
 }
 
 export const ext = (sim: SimApi): SimExt => sim as SimExt;

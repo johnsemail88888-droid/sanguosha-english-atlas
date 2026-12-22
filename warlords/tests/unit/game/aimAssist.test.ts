@@ -1,6 +1,6 @@
 // Aim assist (game/aimAssist.ts, weapons spec C9): touch / gamepad only (a mouse gets nothing),
-// slowdown inside 1.5 × the target's angular half-width (0.8–5°), a follow of 30 % / 40 % of the
-// target's angular velocity capped at 10°/s (none through a scope), never on your own squad, your
+// slowdown inside 1.5 × the target's angular half-width (0.8–5°), easing in from the edge; it never
+// turns the view by itself; never on your own squad, your
 // summons or allies you already know — and every other hero alike (no role leak).
 import { describe, expect, it } from 'vitest';
 import type { ViewEntity } from '../../../src/core/types';
@@ -9,7 +9,6 @@ import {
   AimAssist,
   CONE_MAX_DEG,
   CONE_MIN_DEG,
-  FOLLOW_MAX_DEG,
   SLOW_AIMED,
   SLOW_HIP,
   SLOW_SCOPE,
@@ -35,7 +34,6 @@ function frame(entities: ViewEntity[], o: Partial<AssistFrame> = {}): AssistFram
     pitch: 0,
     blend: 0,
     scoped: false,
-    active: true,
     dt: 1 / 60,
     viewer: { id: ME, role: 'rebel' },
     entities,
@@ -47,8 +45,8 @@ describe('aim assist', () => {
   it('does nothing with a mouse (or when off)', () => {
     const a = new AimAssist();
     const t = [ent(2, 0, -10)];
-    expect(a.update(frame(t, { device: 'mouse' }))).toMatchObject({ slow: 1, yaw: 0, pitch: 0, targetId: null });
-    expect(a.update(frame(t, { level: 'off' }))).toMatchObject({ slow: 1, yaw: 0, pitch: 0, targetId: null });
+    expect(a.update(frame(t, { device: 'mouse' }))).toMatchObject({ slow: 1, targetId: null });
+    expect(a.update(frame(t, { level: 'off' }))).toMatchObject({ slow: 1, targetId: null });
   });
 
   it('slows the look on a target: × 0.6 at the hip, × 0.5 aimed, × 0.75 through a scope; half as much on low', () => {
@@ -75,45 +73,24 @@ describe('aim assist', () => {
     expect(new AimAssist().update(frame([ent(2, 0, -60)], { blend: 1 })).targetId).toBe(2);
   });
 
-  it('follows a strafing target at 30 % / 40 % of its angular velocity, never faster than 10°/s', () => {
-    const dt = 1 / 60;
-    // a target 10 m out crossing at 2 m/s: ~11.5°/s of bearing change
-    const run = (blend: number, speed: number): number => {
-      const a = new AimAssist();
-      let x = 0;
-      let turn = 0;
-      for (let i = 0; i < 20; i++) {
-        // the player keeps the crosshair on the target (the follow's share is measured, not applied)
-        const r = a.update(frame([ent(2, x, -10)], { blend, dt, yaw: Math.atan2(-x, 10) }));
-        turn = r.yaw;
-        x += speed * dt;
-      }
-      return Math.abs(turn) / dt / DEG; // degrees / s
-    };
-    const hip = run(0, 2);
-    const aimed = run(1, 2);
-    expect(hip).toBeGreaterThan(0.3 * 11 * 0.9);
-    expect(hip).toBeLessThan(0.3 * 11.5 * 1.1);
-    expect(aimed / hip).toBeCloseTo(0.4 / 0.3, 1);
-    // a fast target (8 m/s at 10 m ≈ 46°/s): capped at 10°/s
-    expect(run(1, 8)).toBeLessThanOrEqual(FOLLOW_MAX_DEG + 1e-6);
-    expect(run(1, 8)).toBeGreaterThan(FOLLOW_MAX_DEG * 0.95);
+  it('eases in: nothing at the cone edge, full on the body, never a jump between', () => {
+    const cone = assistConeDeg(0.4, 10);
+    const slowAt = (deg: number): number => new AimAssist().update(frame([ent(2, Math.tan(deg * DEG) * 10, -10)])).slow;
+    expect(slowAt(cone * 0.98)).toBeGreaterThan(0.95);
+    expect(slowAt(cone * 0.5)).toBeCloseTo(SLOW_HIP, 9);
+    for (let d = 0; d < cone * 1.1; d += 0.05) {
+      expect(slowAt(d + 0.05)).toBeGreaterThanOrEqual(slowAt(d) - 1e-9);
+      expect(slowAt(d + 0.05) - slowAt(d)).toBeLessThan(0.06);
+    }
   });
 
-  it('no follow through a scope, nor without an active drag / stick', () => {
-    const run = (o: Partial<AssistFrame>): number => {
-      const a = new AimAssist();
-      let x = 0;
-      let turn = 0;
-      for (let i = 0; i < 10; i++) {
-        turn = a.update(frame([ent(2, x, -10)], { blend: 1, ...o })).yaw;
-        x += 2 / 60;
-      }
-      return turn;
-    };
-    expect(run({ scoped: true })).toBe(0);
-    expect(run({ active: false })).toBe(0);
-    expect(Math.abs(run({}))).toBeGreaterThan(0);
+  it('only slows: it has no turn of its own to give, a target crossing the view does not drag it along', () => {
+    const a = new AimAssist();
+    for (let i = 0, x = -0.3; i < 20; i++, x += 0.03) {
+      const r = a.update(frame([ent(2, x, -10), ent(3, 0.5 - x, -11)], { blend: 1 }));
+      expect(Object.keys(r).sort()).toEqual(['coneDeg', 'slow', 'targetId']);
+      expect(r.slow).toBeLessThanOrEqual(1);
+    }
   });
 
   it('skips your squad, your summons, known allies, the dead and the unseen — and treats every other hero alike', () => {

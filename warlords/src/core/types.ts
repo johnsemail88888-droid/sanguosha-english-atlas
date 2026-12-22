@@ -4,15 +4,17 @@
 // developed in parallel against this file.
 // Units: meters, seconds, radians. Sim runs at SIM_HZ fixed ticks on the host.
 // ─────────────────────────────────────────────────────────────────────────────
+import type { ThingType } from './map';
 import type { Vec3 } from './math';
 
 export type { Vec3 } from './math';
 
 export const SIM_HZ = 30;
 export const SIM_DT = 1 / SIM_HZ;
-export const SNAPSHOT_HZ = 20;
+/** Snapshots a second to every guest: one per tick (compact deltas, net/codec.ts). */
+export const SNAPSHOT_HZ = 30;
 export const INPUT_HZ = 30;
-/** Clients render remote entities this far in the past (seconds) for interpolation. */
+/** Clients start out rendering remote entities this far in the past (seconds); then the link decides (net/snapshotClock.ts). */
 export const INTERP_DELAY = 0.1;
 export const PROTOCOL_VERSION = 1;
 
@@ -47,7 +49,8 @@ export type EntityKind =
   | 'crate' // 锦囊 loot chest (opened with F)
   | 'airdrop' // 天降锦囊 falling / landed supply drop
   | 'turret' // deployables (黄月英 木牛流马 turret, etc.)
-  | 'hazard'; // area effects: fire field, lightning cloud, traps, smoke
+  | 'hazard' // area effects: fire field, lightning cloud, traps, smoke
+  | 'thing'; // map objects that react, break or answer F (sub = ThingType), and the wind (sub 'wind')
 
 // ── Status effects ───────────────────────────────────────────────────────────
 // Semantics are implemented generically in sim/status.ts; abilities/items only
@@ -175,6 +178,8 @@ export interface HeroState {
   burst: number;
   channel: ChannelState | null;
   bountyTargetId?: EntityId;
+  /** 密诏: roles this hero secretly learned (only his own snapshot shows them — ViewEntity.role without VF_REVEALED) */
+  intel?: Record<EntityId, RoleId>;
   stats: { kills: number; damage: number; healing: number; rescues: number };
 }
 
@@ -219,6 +224,8 @@ export interface ProjectileState {
   armAt?: number;
   /** lag compensation (a remote human's shot): the ticks units are rewound by when this projectile tests hits, all flight long */
   lagTicks?: number;
+  /** a borrowed arrow (还你的箭): the hero it belonged to */
+  arrow?: EntityId;
 }
 
 export interface LootState {
@@ -291,6 +298,8 @@ export interface Entity {
   crate?: CrateState;
   turret?: TurretState;
   hazard?: HazardState;
+  /** kind 'thing': which of the map's things (sim/react keeps the rest of its state), or the wind */
+  thing?: { id: string; type: ThingType | 'wind' };
 }
 
 export const ITEM_SLOTS = 4;
@@ -323,13 +332,19 @@ export type InputAction =
   | { a: 'reload' }
   | { a: 'ability'; slot: AbilitySlot }
   | { a: 'interact' }
+  /** 白刃: strike with the gun's blade (sim/blade.ts) */
+  | { a: 'melee' }
   | { a: 'weapon'; slot: number }
   | { a: 'item'; slot: number }
   | { a: 'drop'; slot: number; what: 'item' | 'weapon' }
   | { a: 'command'; order: SquadOrderKind }
   | { a: 'mark' }
   | { a: 'claim'; role: RoleId }
-  | { a: 'quickchat'; id: string };
+  /**
+   * `accuse` / `vouch` name the hero under the crosshair, or a seat as `accuse:3`; `target` and `why`
+   * are filled in by bot brains only (the host ignores them from a player).
+   */
+  | { a: 'quickchat'; id: string; target?: EntityId; why?: AccuseWhy };
 
 export interface InputFrame {
   seq: number;
@@ -368,15 +383,47 @@ export const emptyInput = (seq = 0): InputFrame => ({
  */
 export type DeniedReason = 'noTarget' | 'fullHp' | 'cap' | 'blocked' | 'needOther' | 'invalidTarget' | 'silenced' | 'outOfRange';
 
+/** quickchat id: 指认 — 「{target} 是反贼！」 (the host names the hero under the speaker's crosshair) */
+export const ACCUSE_CHAT = 'accuse';
+/** quickchat id: 担保 — 「{target} 是忠臣，我担保！」 */
+export const VOUCH_CHAT = 'vouch';
+/** quickchat id: an accused hero answers back — 「冤枉！」 (`target`: who accused him) */
+export const DENY_CHAT = 'deny';
+/**
+ * What a speaker gives as his reason (it may be a lie): saw him shoot the lord / a hero believed loyal,
+ * saw him help a rebel, saw him kill a loyalist, read his 密诏, a hunch, his own last words (遗言),
+ * or — for a 担保 — saw him fight rebels / protect the lord.
+ */
+export type AccuseWhy = 'hitLord' | 'hitLoyal' | 'helpedRebel' | 'killedLoyal' | 'edict' | 'hunch' | 'will' | 'foughtRebel' | 'savedLord';
+
 /** Optional routing shared by every GameEvent. */
 export interface EventRouting {
   /** hidden information: only this hero's player receives the event (private reveal, bounty reward). Absent = public. */
   privateTo?: EntityId;
 }
 
+/** What did it when nobody's hand did (docs/REACTIONS.md) */
+export type ElementCause = 'fire' | 'shock' | 'fall' | 'smoke';
+
+export type ReactKind =
+  | 'ignite' // a thing or a patch caught fire
+  | 'douse' // water met fire: steam
+  | 'snap' // a rope / chain gave
+  | 'creak' // …is about to
+  | 'collapse'
+  | 'shock' // lightning ran through water / iron
+  | 'ring' // gong, bell, drum
+  | 'spill' // a jar broke (water or oil)
+  | 'windWarn' // the wind is about to turn
+  | 'windTurn'
+  | 'stick' // an arrow / bullet stays in straw
+  | 'pluck' // …and is taken out
+  | 'rear' // a horse shies from the flames (id = the rider): 0.6 s later he is thrown
+  | 'birds'; // startled out of the bamboo
+
 export type GameEvent = EventRouting &
   (
-    | { t: 'shot'; src: EntityId; weapon: string; from: Vec3; to: Vec3; hit?: EntityId }
+    | { t: 'shot'; src: EntityId; weapon: string; from: Vec3; to: Vec3; hit?: EntityId; /** a borrowed round (还你的箭): whose it was */ arrow?: EntityId }
     | {
         t: 'hit';
         target: EntityId;
@@ -391,6 +438,11 @@ export type GameEvent = EventRouting &
         soak?: number;
         /** 'redirect': the victim handed the hit to another unit (大乔 流离) — the shooter sees "deflected" */
         blocked?: 'dodge' | 'armor' | 'invuln' | 'shield' | 'nullify' | 'redirect';
+        /** dealt by `src`'s soldier / turret / summon, not by his own hand (absent: his own) */
+        squad?: true;
+        cause?: ElementCause;
+        /** this hit used up the last of the target's shield */
+        broke?: true;
       }
     | { t: 'explosion'; pos: Vec3; radius: number; kind: string }
     | { t: 'melee'; src: EntityId; pos: Vec3; dir: Vec3; range: number; arc: number }
@@ -407,17 +459,27 @@ export type GameEvent = EventRouting &
     /** `dur`: seconds it lasts (an 'on' event of a timed status; nameplates count it down) */
     | { t: 'status'; target: EntityId; status: StatusId; on: boolean; dur?: number }
     | { t: 'heal'; target: EntityId; amount: number; src?: EntityId }
-    | { t: 'downed'; target: EntityId; src?: EntityId }
+    /**
+     * `cause` (here and on 'death' / 'hit'): an element did it, and an element has no name on it: `src` /
+     * `killer` are then missing for everybody but the one who lit it (his own copy is privateTo him).
+     * `arrow`: shot with rounds pulled out of straw — the hero they belonged to (还你的箭)
+     */
+    | { t: 'downed'; target: EntityId; src?: EntityId; cause?: ElementCause; arrow?: EntityId }
     /** `squad`: his own soldier bandaged him (战场急救); `recall`: called back from death at his 魂幡 (招魂) */
     | { t: 'revived'; target: EntityId; by?: EntityId; squad?: boolean; recall?: boolean }
-    | { t: 'death'; target: EntityId; killer?: EntityId; kind: EntityKind; role?: RoleId; heroId?: string; name?: string }
+    | { t: 'death'; target: EntityId; killer?: EntityId; cause?: ElementCause; arrow?: EntityId; kind: EntityKind; role?: RoleId; heroId?: string; name?: string }
     | { t: 'pickup'; who: EntityId; item: string }
     | { t: 'itemUse'; who: EntityId; item: string; pos?: Vec3; target?: EntityId }
     | { t: 'reward'; who: EntityId; kind: 'rebelKill' | 'lordPenalty' | 'bounty'; items?: string[] }
     | { t: 'zone'; phase: number; center: Vec3; radius: number; targetRadius: number; shrinkStart: number; shrinkEnd: number }
     | { t: 'airdrop'; pos: Vec3; id: EntityId }
     | { t: 'claim'; who: EntityId; role: RoleId }
-    | { t: 'quickchat'; who: EntityId; id: string }
+    /** the elements at work (sim/react): one-shot cues; the lasting state is in 'thing' / 'hazard' entities */
+    | { t: 'react'; k: ReactKind; pos: Vec3; id?: EntityId; src?: EntityId; /** windWarn / windTurn: where to */ yaw?: number; /** 'shock' in water: seconds until it strikes (the 0.6 s warning) */ delay?: number }
+    /** `target` / `why`: 指认 lines (ACCUSE_CHAT, VOUCH_CHAT) name a hero and say what the speaker saw */
+    | { t: 'quickchat'; who: EntityId; id: string; target?: EntityId; why?: AccuseWhy }
+    /** 密诏 read: public without `role` (everyone sees who read whom); the reader's own copy (privateTo) carries it */
+    | { t: 'edict'; who: EntityId; target: EntityId; role?: RoleId }
     | { t: 'chat'; from: string; text: string }
     | { t: 'command'; who: EntityId; order: SquadOrderKind; point?: Vec3; target?: EntityId }
     | { t: 'announce'; zh: string; en: string; kind?: 'info' | 'warn' | 'big' }
@@ -451,6 +513,50 @@ export interface GameResult {
   reasonZh: string;
   reasonEn: string;
   durationSec: number;
+  /** the story of the match for the end screen (sim/recap.ts); absent from older hosts */
+  recap?: MatchRecap;
+}
+
+/** One line of the match's story, in order. */
+export interface RecapMoment {
+  /** seconds since match start */
+  t: number;
+  k: 'claim' | 'accuse' | 'vouch' | 'edict' | 'kill' | 'down' | 'recall' | 'misfire';
+  who: EntityId;
+  on?: EntityId;
+  /** claim: the role claimed; edict: the role read */
+  role?: RoleId;
+  why?: AccuseWhy;
+  /** claim / accuse / vouch: it was untrue */
+  lie?: true;
+}
+
+export interface RecapHero {
+  id: EntityId;
+  damage: number;
+  healing: number;
+  rescues: number;
+  kills: number;
+  downs: number;
+  /** damage by his own hand and squad to heroes of his own side */
+  friendly: number;
+  /** seconds since match start (absent: survived) */
+  diedAt?: number;
+  killedBy?: EntityId;
+}
+
+/** 称号: the UI words them. `n` is the number behind it (seconds, damage, kills…), `on` the other hero it is about. */
+export interface RecapAward {
+  id: 'bestLiar' | 'detective' | 'framed' | 'lordSlayer' | 'bodyguard' | 'topDamage' | 'medic' | 'misfire' | 'comeback' | 'nemesis';
+  who: EntityId;
+  on?: EntityId;
+  n?: number;
+}
+
+export interface MatchRecap {
+  moments: RecapMoment[];
+  heroes: RecapHero[];
+  awards: RecapAward[];
 }
 
 // ── Views (what render/UI see; also the network snapshot format) ────────────
@@ -475,7 +581,7 @@ export const VF_CHANNELING = 1 << 16;
 export const VF_LORD = 1 << 17; // show crown (true lord, or 影武者 disguise)
 export const VF_REVEALED = 1 << 18; // role public (dead or lord)
 export const VF_MARKED = 1 << 19;
-export const VF_OPENED = 1 << 20; // crate opened
+export const VF_OPENED = 1 << 20; // crate opened; gate / altar / qin in use; on a soldier: lying in ambush in the reeds (伏兵: no nameplate, crouched)
 export const VF_MOUNTED = 1 << 21;
 export const VF_HASTE = 1 << 22;
 export const VF_ROOTED = 1 << 23;
@@ -484,6 +590,7 @@ export const VF_BOOSTED = 1 << 25; // dmgBoost active (glow)
 export const VF_EXPOSED = 1 << 26; // 'reveal' status: shown on the minimap / outlined through walls (public, or private to this viewer)
 export const VF_REVIVING = 1 << 27; // a downed hero someone else is reviving right now (bleed-out paused)
 export const VF_SOUL = 1 << 28; // a dead hero whose 魂幡 still stands: hold F at the body to call him back (招魂)
+export const VF_WET = 1 << 30; // soaked: burns badly, conducts
 export const VF_ZOOM2 = 1 << 29; // aiming through a scope's second (stronger) zoom step: a brighter scope glint
 
 export interface ViewEntity {
@@ -531,6 +638,8 @@ export interface PrivateHeroView {
   items: (ItemStack | null)[];
   armor: string | null;
   mount: string | null;
+  /** 还你的箭: the next `n` rounds he fires are hero `id`'s, pulled out of the straw */
+  lent?: { id: EntityId; n: number };
   /** abilityId -> seconds remaining (0 = ready) */
   cooldowns: Record<string, number>;
   charges: Record<string, number>;
@@ -611,6 +720,11 @@ export interface Snapshot {
   time: number;
   /** last InputFrame.seq processed for the receiving player */
   ackSeq: number;
+  /**
+   * (optional) bit i: input frame ackSeq − i had not arrived when its tick came — the host repeated
+   * the one before, and what was pressed in it (jump, dodge…) is still to happen.
+   */
+  ackGaps?: number;
   ents: ViewEntity[];
   zone: ZoneView;
   you: PrivateHeroView | null;
@@ -634,6 +748,13 @@ export interface MatchSettings {
   mapSeed: number;
   friendlyFire: boolean;
   troopsPerHero: number; // base squad size (lord +2)
+  /**
+   * 明阵营 (sim/openBattle.ts): no hidden roles. The lord's side (吴) against the rebels (魏), everybody's
+   * role public; the fallen come back; most knock-outs after OPEN_TIME s win. No zone, no airdrops.
+   */
+  open?: boolean;
+  /** …and nobody shoots back: the enemy stands about unarmed (free practice) */
+  passive?: boolean;
 }
 
 export const defaultSettings = (): MatchSettings => ({

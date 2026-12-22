@@ -15,6 +15,8 @@ export interface RoleDeal {
   doubleSeat: number | null;
   /** bounty hunter seat → secret target seat */
   bountyTargets: Record<number, number>;
+  /** 明阵营: everybody knows every role */
+  open?: true;
 }
 
 export const clampPlayerCount = (n: number): PlayerCount => Math.min(8, Math.max(5, Math.round(n))) as PlayerCount;
@@ -39,6 +41,26 @@ export function dealRoles(mode: GameMode, count: number, rng: Rng): RoleDeal {
   return { roles, lordSeat, doubleSeat: doubleIdx >= 0 ? doubleIdx : null, bountyTargets };
 }
 
+/**
+ * 明阵营 (MatchSettings.open): one lord with his loyalists against as many rebels, no other roles. The players
+ * stand together on the lord's side, as loyalists while there are bots to wear the crown.
+ */
+export function dealOpen(count: number, humans: readonly number[]): RoleDeal {
+  const n = clampPlayerCount(count);
+  const home = Math.ceil(n / 2);
+  const seats = Array.from({ length: n }, (_, i) => i);
+  const order = [...seats.filter((s) => humans.includes(s)), ...seats.filter((s) => !humans.includes(s))];
+  const roles: RoleId[] = new Array<RoleId>(n).fill('rebel');
+  const ours = order.slice(0, home);
+  for (const s of ours) roles[s] = 'loyalist';
+  const lordSeat = ours.find((s) => !humans.includes(s)) ?? ours[0];
+  roles[lordSeat] = 'lord';
+  return { roles, lordSeat, doubleSeat: null, bountyTargets: {}, open: true };
+}
+
+/** …and the kingdom each side picks its heroes from. */
+export const openKingdom = (role: RoleId): 'wu' | 'wei' => (role === 'rebel' ? 'wei' : 'wu');
+
 /** Seats that wear a crown publicly (lord + 影武者). Sorted ascending. */
 export const crownSeats = (deal: RoleDeal): number[] =>
   deal.doubleSeat === null ? [deal.lordSeat] : [deal.lordSeat, deal.doubleSeat].sort((a, b) => a - b);
@@ -51,6 +73,7 @@ export function roleDealViewFor(deal: RoleDeal, seat: number): RoleDealView {
   const yourRole = deal.roles[seat];
   const publicRoles: Record<number, RoleId> = { [deal.lordSeat]: 'lord' };
   if (deal.doubleSeat !== null) publicRoles[deal.doubleSeat] = yourRole === 'lord' ? 'double' : 'lord';
+  if (deal.open) deal.roles.forEach((r, s) => (publicRoles[s] = r));
   const view: RoleDealView = { yourRole, publicRoles };
   const target = deal.bountyTargets[seat];
   if (target !== undefined) view.bountySeat = target;

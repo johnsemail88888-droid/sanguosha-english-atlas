@@ -43,6 +43,7 @@ import {
   VF_SPRINTING,
   VF_STEALTH,
   VF_STUNNED,
+  VF_WET,
 } from '../core/types';
 import { troopDef } from './defs';
 import { BLEED_OUT_TIME, reviveTargetOf } from './rules';
@@ -115,8 +116,9 @@ export function roleVisibleTo(w: World, viewer: Entity | undefined, target: Enti
   if (w.result() || h.roleRevealed || h.dead) return h.role;
   if (viewer && viewer.id === target.id) return h.role;
   if (h.role === 'lord') return 'lord';
-  if (h.role === 'double') return viewer?.hero?.role === 'lord' ? 'double' : 'lord';
-  return undefined;
+  if (h.role === 'double') return viewer?.hero?.role === 'lord' ? 'double' : (viewer?.hero?.intel?.[target.id] ?? 'lord');
+  // read in a 密诏: only this viewer sees it (no VF_REVEALED — the HUD shows it as his own secret)
+  return viewer?.hero?.intel?.[target.id];
 }
 
 function subOf(e: Entity): string {
@@ -139,6 +141,8 @@ function subOf(e: Entity): string {
       return e.turret!.kind;
     case 'hazard':
       return e.hazard!.kind;
+    case 'thing':
+      return e.thing!.type;
     default:
       return '';
   }
@@ -149,7 +153,8 @@ export function viewEntity(w: World, e: Entity): ViewEntity {
   const now = w.time;
   let flags = statusFlags(e, now);
   if (!e.alive) flags |= VF_DEAD;
-  if (e.shield > 0) flags |= VF_SHIELDED;
+  if (e.shield > 0 && e.kind !== 'thing') flags |= VF_SHIELDED;
+  if (w.react?.isWet(e.id)) flags |= VF_WET;
   if (!e.onGround && (e.kind === 'hero' || e.kind === 'troop' || e.kind === 'npc' || e.kind === 'airdrop')) flags |= VF_AIRBORNE;
   if (e.forced?.invuln && now < e.forced.until) flags |= VF_INVULN;
   const v: ViewEntity = {
@@ -169,7 +174,8 @@ export function viewEntity(w: World, e: Entity): ViewEntity {
   };
   if (e.kingdom) v.kingdom = e.kingdom;
   const owner = e.troop?.commanderId ?? e.ownerId;
-  if (owner !== undefined) v.owner = owner;
+  // (an element's flames have no name on them: sim/react)
+  if (owner !== undefined && !(e.hazard?.params.element ?? 0)) v.owner = owner;
   const h = e.hero;
   if (h) {
     if (h.dead) v.flags |= VF_DEAD;
@@ -184,7 +190,8 @@ export function viewEntity(w: World, e: Entity): ViewEntity {
     if (h.dodgingUntil > now) v.flags |= VF_DODGING;
     if (h.channel) v.flags |= VF_CHANNELING;
     if (h.mount) v.flags |= VF_MOUNTED;
-    if (h.role === 'lord' || h.role === 'double') v.flags |= VF_LORD | VF_REVEALED;
+    // (a 影武者 whose card was turned over and who came back by 招魂 fools nobody: no crown any more)
+    if (h.role === 'lord' || (h.role === 'double' && (!h.roleRevealed || h.dead))) v.flags |= VF_LORD | VF_REVEALED;
     if (h.roleRevealed || h.dead) v.flags |= VF_REVEALED;
     const rt = w.heroRt(e.id);
     if (rt && now - rt.lastFireAt <= FIRING_FLAG_TIME) v.flags |= VF_FIRING;
@@ -199,6 +206,7 @@ export function viewEntity(w: World, e: Entity): ViewEntity {
   } else if (e.troop) {
     v.weapon = troopDef(e.troop.troopType).weapon;
     if (e.troop.reloadUntil > now) v.flags |= VF_RELOADING;
+    if ((e.troop.ai.low ?? 0) > 0) v.flags |= VF_OPENED;
     if (now - (e.troop.ai.lastShot ?? -9) <= FIRING_FLAG_TIME) v.flags |= VF_FIRING;
   } else if (e.npc) {
     v.weapon = troopDef(e.npc.npcType).weapon;
@@ -207,6 +215,14 @@ export function viewEntity(w: World, e: Entity): ViewEntity {
     v.weapon = e.turret.weaponId;
   } else if (e.crate) {
     if (e.crate.opened) v.flags |= VF_OPENED;
+  } else if (e.thing) {
+    // which of MapData.things it is, and what became of it (shield: rounds stuck in the straw)
+    v.name = e.thing.id;
+    const t = w.react?.things.byEntity(e.id);
+    if (t?.burning || (t && t.fall > 0)) v.flags |= VF_BURNING;
+    if (t?.opened) v.flags |= VF_OPENED;
+    if (t?.dead) v.flags |= VF_DEAD;
+    if (t && w.react!.things.isWet(t)) v.flags |= VF_WET;
   } else if (e.hazard) {
     v.radius = e.hazard.radius;
   } else if (e.proj) {
@@ -303,6 +319,7 @@ export function privateView(w: World, e: Entity): PrivateHeroView {
   };
   const forced = forcedForClient(e, w.tick);
   if (forced) view.forced = forced;
+  if (rt?.lent) view.lent = { ...rt.lent };
   if (h.role === 'bounty' && h.bountyTargetId !== undefined) view.bountyTargetId = h.bountyTargetId;
   if (knownAllies.length) view.knownAllies = knownAllies;
   if (rt?.lastMoveMods) view.moveMods = { ...rt.lastMoveMods };
@@ -342,7 +359,8 @@ export function publicPlayers(w: World, viewer: Entity | undefined): PublicPlaye
       kingdom: e.kingdom ?? 'qun',
       alive: !h.dead,
       downed: h.downed,
-      kills: h.stats.kills,
+      // (a kill by fire or lightning is his own secret until the end)
+      kills: h.stats.kills - (viewer === e || w.result() ? 0 : (w.heroRt(e.id)?.quietKills ?? 0)),
     };
     const role = roleVisibleTo(w, viewer, e);
     if (role) v.role = role;
@@ -367,7 +385,8 @@ export class ViewCache {
       this.tick = w.tick;
       w.viewDirty = false;
       this.list = [];
-      for (const e of w.ents.values()) this.list.push(viewEntity(w, e));
+      const build = (e: Entity): ViewEntity => viewEntity(w, e);
+      for (const e of w.ents.values()) this.list.push(e.kind === 'thing' && w.react ? w.react.viewOf(e, build) : viewEntity(w, e));
     }
     return this.list;
   }
@@ -382,6 +401,7 @@ export function buildSnapshot(w: World, playerId: PlayerId, cache: ViewCache): S
     const e = w.ents.get(v.id);
     if (!e) continue;
     if (hiddenFrom(w, viewer, e)) continue;
+    if (e.kind === 'thing' && w.react && !w.react.relevant(e, viewer)) continue;
     // private reveals (观星 / 狼顾) outline the target only for their viewer
     if (viewer && (v.flags & VF_EXPOSED) === 0 && e.statuses.length > 0 && hasPrivateRevealFor(e, viewer.id, w.time)) {
       const copy = { ...v, flags: v.flags | VF_EXPOSED };

@@ -1,6 +1,8 @@
 // NPCs: 黄巾 camps, summons (南蛮入侵, 黄巾力士…), disbanded squads.
 import type { Vec3 } from '../core/math';
 import type { Entity, EntityId } from '../core/types';
+import { fallBack } from './ai/recall';
+import { heedElements } from './ai/elements';
 import { newIntent, resetIntent } from './ai/types';
 import type { NpcBrain } from './ai/types';
 import { troopDef, weaponDef } from './defs';
@@ -42,6 +44,7 @@ export function spawnNpcEntity(
 }
 
 const intent = newIntent();
+const heeded = { x: 0, z: 0 };
 const fire = { nextFireAt: 0, mag: 0, reloadUntil: 0 };
 
 export function updateNpcs(w: World, list: readonly Entity[], brain: NpcBrain, dt: number): void {
@@ -57,9 +60,13 @@ export function updateNpcs(w: World, list: readonly Entity[], brain: NpcBrain, d
     const def = troopDef(npc.npcType);
     resetIntent(intent);
     try {
-      brain.think(w, u, dt, intent);
+      if (!(w.react && fallBack(w, u, intent))) brain.think(w, u, dt, intent);
     } catch (err) {
       w.warn('npcBrain', `npc brain threw: ${String(err)}`);
+    }
+    if (w.react && heedElements(w, u, intent.moveX, intent.moveZ, heeded)) {
+      intent.moveX = heeded.x;
+      intent.moveZ = heeded.z;
     }
     const weapon = weaponDef(def.weapon);
     fire.nextFireAt = npc.nextFireAt;

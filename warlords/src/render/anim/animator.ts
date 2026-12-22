@@ -8,6 +8,7 @@ import {
   VF_ADS,
   VF_AIRBORNE,
   VF_CHANNELING,
+  VF_OPENED,
   VF_DANCING,
   VF_DEAD,
   VF_DODGING,
@@ -20,6 +21,7 @@ import {
 } from '../../core/types';
 import { B, BONE_COUNT } from '../models/rig';
 import type { HoldStyle } from '../models/weapons';
+import { type FallSide, Flinch } from './flinch';
 import { solveTwoBone } from './ik';
 
 export interface AnimInput {
@@ -151,6 +153,9 @@ export class CharacterAnimator {
   private legYaw = 0;
   private legDir = 1;
   private deathTwist = 0;
+  /** which way the last hit threw him */
+  readonly flinch = new Flinch();
+  private fallSide: FallSide = 'back';
   /** died while downed (finished off / bled out): the corpse stays prone — no stagger, no standing up */
   private deathProne = false;
   private lastInput: AnimInput | null = null;
@@ -175,8 +180,13 @@ export class CharacterAnimator {
   cast(): void {
     this.castT = 0.7;
   }
+  /** Something hurt him from nowhere in particular (fire, the zone). */
   hit(): void {
     this.hitT = 0.25;
+  }
+  /** Shot: `dx, dz` = the way the round flew, in his frame (x right, z forward). */
+  hitFrom(dx: number, dz: number, damage: number, head: boolean, scale = 1): void {
+    this.flinch.hit(dx, dz, damage, head, scale);
   }
 
   /** Advance the state machine. */
@@ -194,6 +204,8 @@ export class CharacterAnimator {
         // finished off while prone: blend the crawl straight into a face-down corpse (a blend from
         // prone to the on-the-back fall would swing the body upright on the way)
         this.deathProne = w.downed > 0.5;
+        // …and on foot he falls the way the last shot went
+        this.fallSide = this.flinch.fall() ?? 'back';
       } else this.deadTime += dt;
     } else {
       this.deadTime = -1;
@@ -215,7 +227,7 @@ export class CharacterAnimator {
     w.air = approach(w.air, has(VF_AIRBORNE) && !mounted ? 1 : 0, 10, dt);
     w.stun = approach(w.stun, has(VF_STUNNED), 8, dt);
     w.dance = approach(w.dance, has(VF_DANCING), 6, dt);
-    w.channel = approach(w.channel, has(VF_CHANNELING) && !mounted ? 1 : 0, 8, dt);
+    w.channel = approach(w.channel, (has(VF_CHANNELING) || has(VF_OPENED)) && !mounted ? 1 : 0, 8, dt);
     w.frozen = approach(w.frozen, has(VF_FROZEN), 8, dt);
     // dodge roll: timer-driven, triggered on the rising edge of VF_DODGING
     if (has(VF_DODGING) && this.dodgeT < 0) {
@@ -240,6 +252,7 @@ export class CharacterAnimator {
     w.melee = this.meleeT >= 0 ? this.meleeT : 0;
     this.hitT = Math.max(0, this.hitT - dt);
     w.hit = this.hitT / 0.25;
+    this.flinch.update(dt);
     // firing flag without explicit shot events → synthesise recoil pulses
     if (has(VF_FIRING)) {
       this.fireTimer -= dt;
@@ -355,7 +368,8 @@ export class CharacterAnimator {
     wp.y -= 0.05 * w.reload;
     // melee: sweep (blades) or bayonet thrust (guns)
     if (w.melee > 0) {
-      const m = w.melee;
+      // (the stroke hurts as it is swung: a tenth of a second to the contact would come after the blood)
+      const m = w.melee < 0.13 ? (w.melee / 0.13) * 0.5 : 0.5 + ((w.melee - 0.13) / 0.87) * 0.5;
       if (inp.hold === 'pole' || inp.hold === 'sword') {
         const sweep = Math.cos(m * Math.PI); // +1 → −1
         wr.y += sweep * 1.3;
@@ -372,6 +386,13 @@ export class CharacterAnimator {
     // hit flinch
     set(B.chest, -0.14 * w.hit, 0, 0.05 * w.hit);
     set(B.head, -0.12 * w.hit, 0, 0);
+    // …and thrown the way the shot went (back = +x, to his right = −z)
+    const fl = this.flinch;
+    if (fl.active) {
+      set(B.spine, -fl.z * 0.45, 0, -fl.x * 0.45);
+      set(B.chest, -fl.z * 0.55, 0, -fl.x * 0.55);
+      set(B.head, -fl.headZ, 0, -fl.headX);
+    }
 
     // ── overrides ────────────────────────────────────────────────────────────
     // airborne: tucked legs
@@ -498,11 +519,29 @@ export class CharacterAnimator {
       this.blendBone(d, B.legLR, -0.35, 0, 0);
       root.y = root.y * (1 - d) + 0.12 * d;
     }
-    // dead: fall onto the back and stay down
-    if (w.dead > 0.001 && !this.deathProne) {
+    // shot from behind: over his toes, onto his face
+    if (w.dead > 0.001 && !this.deathProne && this.fallSide === 'front') {
+      const d = w.dead;
+      const stagger = clamp01(1 - this.deadTime / 0.4);
+      this.blendBone(d, B.root, -1.52, this.deathTwist * 0.6, 0);
+      this.blendBone(d, B.spine, -0.05, 0, 0);
+      this.blendBone(d, B.head, 0.2, 0.9 * Math.sign(this.deathTwist || 1), 0);
+      this.blendBone(d, B.armUL, 2.3, 0, -0.6);
+      this.blendBone(d, B.armUR, 2.0, 0, 0.7);
+      this.blendBone(d, B.armLL, 0.35, 0, 0);
+      this.blendBone(d, B.armLR, 0.5, 0, 0);
+      this.blendBone(d, B.legUL, 0.05 + stagger * 0.4, 0, -0.14);
+      this.blendBone(d, B.legUR, 0.02 + stagger * 0.2, 0, 0.12);
+      this.blendBone(d, B.legLL, -0.15 - stagger * 0.8, 0, 0);
+      this.blendBone(d, B.legLR, -0.3 - stagger * 0.6, 0, 0);
+      root.y = root.y * (1 - d) + 0.12 * d;
+    }
+    // dead: fall onto the back and stay down (shot from a side: turned, so he falls away from it)
+    if (w.dead > 0.001 && !this.deathProne && this.fallSide !== 'front') {
       const d = w.dead;
       const stagger = clamp01(1 - this.deadTime / 0.35);
-      this.blendBone(d, B.root, 1.5, this.deathTwist, 0);
+      const turn = this.fallSide === 'right' ? 1.35 : this.fallSide === 'left' ? -1.35 : 0;
+      this.blendBone(d, B.root, 1.5, turn + this.deathTwist * (turn ? 0.5 : 1), 0);
       this.blendBone(d, B.spine, 0.1, 0, 0);
       this.blendBone(d, B.head, -0.35, 0.4 * this.deathTwist, 0);
       this.blendBone(d, B.armUL, 0.5, 0, -1.25);

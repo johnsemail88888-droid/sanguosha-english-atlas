@@ -9,13 +9,14 @@
 // Worlds without the event tap fall back to reconstructing the same log by
 // polling public state (attack log, HP deltas, heal / rescue counters).
 import type { Vec3 } from '../../core/math';
-import type { Entity, EntityId, GameEvent, RoleId } from '../../core/types';
+import type { AccuseWhy, Entity, EntityId, GameEvent, RoleId } from '../../core/types';
+import { ACCUSE_CHAT, VOUCH_CHAT } from '../../core/types';
 import { ABILITY_BY_ID } from '../../data';
 import type { SimApi } from '../api';
 import { ext } from '../ext';
 import { publicRole } from './knowledge';
 
-export type ObsKind = 'attack' | 'heal' | 'revive' | 'downed' | 'death' | 'claim' | 'quickchat' | 'lordSkill';
+export type ObsKind = 'attack' | 'heal' | 'revive' | 'downed' | 'death' | 'claim' | 'quickchat' | 'accuse' | 'vouch' | 'lordSkill';
 
 export interface ObsEvent {
   seq: number;
@@ -37,6 +38,8 @@ export interface ObsEvent {
   role?: RoleId;
   /** quick-chat line id */
   chat?: string;
+  /** 指认 / 担保 (actor = the speaker, target = the hero he names): the reason he gives */
+  why?: AccuseWhy;
   /** where it happened (hit point / cast point), when known */
   pos?: Vec3;
   /** known to everyone at once (kill feed, chat, claims): no line of sight needed */
@@ -164,6 +167,10 @@ export class WorldObserver {
         this.push(sim, { kind: 'claim', actor: ev.who, target: ev.who, amount: 0, role: ev.role, public: true });
         return;
       case 'quickchat':
+        if ((ev.id === ACCUSE_CHAT || ev.id === VOUCH_CHAT) && ev.target !== undefined) {
+          this.push(sim, { kind: ev.id === ACCUSE_CHAT ? 'accuse' : 'vouch', actor: ev.who, target: ev.target, amount: 0, why: ev.why, public: true });
+          return;
+        }
         this.push(sim, { kind: 'quickchat', actor: ev.who, target: ev.who, amount: 0, chat: ev.id, public: true });
         return;
       case 'ability': {

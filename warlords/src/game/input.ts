@@ -20,6 +20,13 @@ import { AimAssist, NO_ASSIST, type AssistResult } from './aimAssist';
 /** Radians of yaw/pitch per pixel of mouse movement at sensitivity 1. */
 export const LOOK_RAD_PER_PX = 0.0022;
 export const PITCH_CLAMP = 1.45;
+/** Free look: how far the camera may turn away from the aim (yaw), and its own up / down limit. */
+export const FREE_LOOK_YAW = Math.PI * 0.95;
+export const FREE_LOOK_PITCH = 1.2;
+/** Frames that name a tapped pickup row as the crosshair's target (≈ 0.1 s: the action may reach the sim a tick later). */
+export const INTERACT_TARGET_FRAMES = 6;
+
+const touchSkillCode = (slot: AbilitySlot): string => `touch:${slot}`;
 
 export type UiKey = 'scoreboard' | 'map' | 'chat' | 'menu' | 'quickchat';
 
@@ -31,6 +38,8 @@ export interface InputRendererLike {
   setAim?(aim: Readonly<AimSnapshot>): void;
   /** the camera's unzoomed vertical FOV (settings.fov when absent) */
   readonly baseFov?: number;
+  /** free look (touch): radians the camera is turned away from the aim — the aim itself does not move */
+  setFreeLook?(yaw: number, pitch: number): void;
   /** the skill whose key is held (its targeting preview), null for none; returns what releasing now would do */
   setSkillAim?(slot: AbilitySlot | null): PreviewStatus;
   /** the crosshair ray the host rebuilds (third person: from behind the shoulder; first: the eye) — aim assist */
@@ -135,12 +144,14 @@ export const KEY_MAP: Readonly<Record<string, ActionKey>> = {
   KeyF: { kind: 'action', action: { a: 'interact' } },
   Digit1: { kind: 'action', action: { a: 'weapon', slot: 0 } },
   Digit2: { kind: 'action', action: { a: 'weapon', slot: 1 } },
+  Digit3: { kind: 'action', action: { a: 'melee' } },
   Digit4: { kind: 'action', action: { a: 'item', slot: 0 } },
   Digit5: { kind: 'action', action: { a: 'item', slot: 1 } },
   Digit6: { kind: 'action', action: { a: 'item', slot: 2 } },
   Digit7: { kind: 'action', action: { a: 'item', slot: 3 } },
   Numpad1: { kind: 'action', action: { a: 'weapon', slot: 0 } },
   Numpad2: { kind: 'action', action: { a: 'weapon', slot: 1 } },
+  Numpad3: { kind: 'action', action: { a: 'melee' } },
   Numpad4: { kind: 'action', action: { a: 'item', slot: 0 } },
   Numpad5: { kind: 'action', action: { a: 'item', slot: 1 } },
   Numpad6: { kind: 'action', action: { a: 'item', slot: 2 } },
@@ -260,6 +271,88 @@ export class InputState {
   suppressSprint = false;
   /** a scope's second zoom step is up: frames carry BTN_ZOOM2 (other players' glint) */
   zoom2 = false;
+  /** free look (the touch eye button): how far the camera is turned away from the aim, radians */
+  freeYaw = 0;
+  freePitch = 0;
+  freeLook = false;
+  private freeDx = 0;
+  private freeDy = 0;
+  /** a row of the touch pickup list: the next frames name this entity as the one under the crosshair */
+  private interactTarget: { id: EntityId; frames: number } | null = null;
+
+  setFreeLook(on: boolean): void {
+    this.freeLook = on && this.enabled;
+    this.freeDx = this.freeDy = 0;
+  }
+
+  addFreeLook(dx: number, dy: number): void {
+    if (!this.enabled || !this.freeLook) return;
+    this.freeDx += dx;
+    this.freeDy += dy;
+  }
+
+  /**
+   * Once per frame: turn the free camera by what the finger dragged, or — let go — swing it back
+   * behind the hero (about 0.2 s). The aim (yaw / pitch) is never touched.
+   */
+  stepFreeLook(sens: number, invertY: boolean, dt: number): void {
+    if (this.freeLook) {
+      const k = LOOK_RAD_PER_PX * sens;
+      this.freeYaw = clamp(this.freeYaw - this.freeDx * k, -FREE_LOOK_YAW, FREE_LOOK_YAW);
+      const p = this.pitch + this.freePitch - this.freeDy * k * (invertY ? -1 : 1);
+      this.freePitch = clamp(p, -FREE_LOOK_PITCH, FREE_LOOK_PITCH) - this.pitch;
+      this.freeDx = this.freeDy = 0;
+      return;
+    }
+    if (this.freeYaw === 0 && this.freePitch === 0) return;
+    const f = Math.exp(-Math.max(0, dt) * 14);
+    this.freeYaw *= f;
+    this.freePitch *= f;
+    if (Math.abs(this.freeYaw) < 0.002 && Math.abs(this.freePitch) < 0.002) this.freeYaw = this.freePitch = 0;
+  }
+
+  /**
+   * Touch skill button down: an aimed, ready skill shows its preview (cast by touchSkillUp);
+   * any other one casts now. Returns whether it is previewing.
+   */
+  touchSkillDown(slot: AbilitySlot): boolean {
+    if (!this.enabled) return false;
+    if (this.aimSlots.includes(slot)) {
+      this.aim = { slot, code: touchSkillCode(slot) };
+      this.aimBlocked = false;
+      return true;
+    }
+    this.pushAction({ a: 'ability', slot });
+    return false;
+  }
+
+  /** Touch skill button up: cast the held preview (`cancel`: let go on the cancel button — drop it). */
+  touchSkillUp(slot: AbilitySlot, cancel: boolean): void {
+    if (cancel) {
+      if (this.aim?.code === touchSkillCode(slot)) this.aim = null;
+      this.aimBlocked = false;
+      return;
+    }
+    this.releaseAim(touchSkillCode(slot));
+  }
+
+  /** Interact with this very entity: the sim's pick favours what is under the crosshair. */
+  interactWith(id: EntityId): void {
+    if (!this.enabled) return;
+    this.pushAction({ a: 'interact' });
+    this.interactTarget = { id, frames: INTERACT_TARGET_FRAMES };
+  }
+
+  /** The held skill's key / button came up: cast it, unless its preview has nothing to cast on. */
+  private releaseAim(code: string): void {
+    if (this.aim?.code !== code) return;
+    const slot = this.aim.slot;
+    this.aim = null;
+    // nothing to cast it on: not sent (the sim would only refuse it); the hint says why
+    if (this.aimBlocked) this.aimRefusals++;
+    else this.pushAction({ a: 'ability', slot });
+    this.aimBlocked = false;
+  }
 
   addLook(dx: number, dy: number): void {
     if (!this.enabled) return;
@@ -296,14 +389,7 @@ export class InputState {
   }
 
   keyUp(code: string): void {
-    if (this.aim && this.aim.code === code) {
-      const slot = this.aim.slot;
-      this.aim = null;
-      // nothing to cast it on: not sent (the sim would only refuse it); the hint says why
-      if (this.aimBlocked) this.aimRefusals++;
-      else this.pushAction({ a: 'ability', slot });
-      this.aimBlocked = false;
-    }
+    this.releaseAim(code);
     if (code === DISCARD_KEY && this.keys.has(code) && !this.discardChord) {
       const b = KEY_MAP[code];
       if (b?.kind === 'action') this.pushAction(b.action);
@@ -370,6 +456,9 @@ export class InputState {
     this.fireLatch = false;
     this.touchMove = { x: 0, z: 0 };
     this.lookDx = this.lookDy = 0;
+    this.freeLook = false;
+    this.freeDx = this.freeDy = 0;
+    this.interactTarget = null;
   }
 
   isHeld(btn: 'fire' | 'ads' | 'sprint' | 'breath'): boolean {
@@ -450,9 +539,21 @@ export class InputState {
       f.aimPoint = aim.aimPoint;
       if (aim.aimTargetId !== undefined) f.aimTargetId = aim.aimTargetId;
     }
+    if (this.interactTarget) {
+      f.aimTargetId = this.interactTarget.id;
+      if (--this.interactTarget.frames <= 0) this.interactTarget = null;
+    }
     if (viewTick !== undefined) f.viewTick = viewTick;
     return f;
   }
+}
+
+/**
+ * The touch aiming sensitivity of the sight in use, by its magnification — the three groups of the
+ * settings: iron / red dot (< 2×), 2–3×, 4× and up. Each on top of the automatic zoom scaling.
+ */
+export function touchScopeSens(zoom: number, s: { touchAds: number; touchAds2: number; touchAds4: number }): number {
+  return zoom >= 3.5 ? s.touchAds4 : zoom >= 1.95 ? s.touchAds2 : s.touchAds;
 }
 
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -552,6 +653,10 @@ export class InputController implements InputSink {
       else if (e.button === 2) this.state.setMouseButton('ads', true);
       else if (e.button === 1) {
         this.state.pushAction({ a: 'mark' });
+        e.preventDefault();
+      } else if (e.button === 3 || e.button === 4) {
+        // a thumb button: the blade (the browser's back / forward must not leave the match)
+        this.state.pushAction({ a: 'melee' });
         e.preventDefault();
       }
     });
@@ -655,6 +760,21 @@ export class InputController implements InputSink {
     this.gyroYaw += dYaw;
     this.gyroPitch += dPitch;
   }
+  setFreeLook(on: boolean): void {
+    this.state.setFreeLook(on);
+  }
+  addFreeLook(dx: number, dy: number): void {
+    this.state.addFreeLook(dx, dy);
+  }
+  skillDown(slot: AbilitySlot): boolean {
+    return this.state.touchSkillDown(slot);
+  }
+  skillUp(slot: AbilitySlot, cancel: boolean): void {
+    this.state.touchSkillUp(slot, cancel);
+  }
+  interactWith(id: EntityId): void {
+    this.state.interactWith(id);
+  }
   /** touch controls are active (the touch sensitivities, gentler recoil and aim assist apply) */
   get isTouch(): boolean {
     return this.touchMode;
@@ -757,16 +877,12 @@ export class InputController implements InputSink {
     // aiming: the look slows with the zoom actually on screen (every sight turns across the picture
     // as fast as the hip view; the relative ADS setting on top) — the touch sliders on touch
     const touch = this.touchMode;
-    const baseSens = touch ? s.touchLook : s.mouseSensitivity;
-    const rel = touch ? s.touchAds : s.adsSensitivity;
+    const baseSens = touch ? s.touchLook * (this.state.isHeld('fire') ? s.touchFire : 1) : s.mouseSensitivity;
+    const rel = touch ? touchScopeSens(aim.stepZoom, s) : s.adsSensitivity;
     const fov = renderer.baseFov ?? s.fov;
     const sens = baseSens * adsSensitivityMul(aim.zoom, fov, 1 + (rel - 1) * aim.blend, s.adsCoef);
     const assist = this.updateAssist(renderer, aim, touch, s.aimAssist);
     this.state.applyLook(sens * assist.slow, s.invertY, (dp) => this.aim.absorbPitch(dp));
-    if (assist.yaw !== 0 || assist.pitch !== 0) {
-      this.state.yaw = wrapAngle(this.state.yaw + assist.yaw);
-      this.state.pitch = clamp(this.state.pitch + assist.pitch, -PITCH_CLAMP, PITCH_CLAMP);
-    }
     this.applyGyro(aim, fov, s);
     this.state.firstPerson = this.view === 'first';
     // aimed with a weapon whose breath Shift holds: Shift never sprints then
@@ -778,8 +894,10 @@ export class InputController implements InputSink {
     const pitch = clamp(this.state.pitch + aim.swayPitch, -PITCH_CLAMP, PITCH_CLAMP);
     renderer.setLookAngles?.(yaw, pitch, ads, this.state.isHeld('fire') && this.state.enabled, this.state.firstPerson);
     renderer.setAim?.(aim);
-    // aimed skills preview while their key is held (touch buttons still cast on tap)
-    this.state.setAimSlots(this.touchMode ? [] : aimSlotsFor(view?.local() ?? null));
+    this.state.stepFreeLook(s.touchLook * s.touchFree, s.invertY, this.lastDt);
+    renderer.setFreeLook?.(this.state.freeYaw, this.state.freePitch);
+    // aimed skills preview while their key / touch button is held, and cast on release
+    this.state.setAimSlots(aimSlotsFor(view?.local() ?? null));
     const slot = this.state.aimingSlot();
     const status = renderer.setSkillAim?.(slot) ?? { valid: true };
     this.skillAim = slot ? { ...status, slot } : null;
@@ -791,7 +909,7 @@ export class InputController implements InputSink {
     return f;
   }
 
-  /** The aim assist this frame (touch only, and only with the setting on): slowdown + follow. */
+  /** The aim assist this frame (touch only, and only with the setting on): the look slows on a target. */
   private updateAssist(renderer: InputRendererLike, aim: Readonly<AimSnapshot>, touch: boolean, level: 'off' | 'low' | 'standard'): AssistResult {
     const view = renderer.view;
     const ray = touch && level !== 'off' ? renderer.aimRay?.() : null;
@@ -812,7 +930,6 @@ export class InputController implements InputSink {
       pitch: Math.asin(Math.max(-1, Math.min(1, dir.y))),
       blend: aim.blend,
       scoped: (prof.overlay || prof.sight === 'marksman') && aim.blend > 0.5,
-      active: this.state.hasLook() || this.state.movement().x !== 0 || this.state.movement().z !== 0,
       dt: this.lastDt,
       viewer: { id, role: local?.role, squad: local?.squad?.map((u) => u.id), knownAllies: local?.knownAllies },
       entities: view.entities(),

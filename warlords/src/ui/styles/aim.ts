@@ -31,7 +31,44 @@ export const AIM_CSS = /* css */ `
 .hitmarker[data-kind="kill"] i { width: 4px; box-shadow: 0 0 3px #000, 0 0 6px rgba(255, 60, 40, 0.8); }
 .hitmarker[data-kind="kill"] i:nth-child(3), .hitmarker[data-kind="kill"] i:nth-child(4) { height: 4px; width: 34%; }
 .hm-ring { position: absolute; left: 0; top: 0; width: ${u(70)}; height: ${u(70)}; border-radius: 50%; border: 3px solid #ff4a3a; box-shadow: 0 0 8px rgba(255, 60, 40, 0.7); opacity: 0; transform: translate(-50%, -50%); }
+/* the target's shield took it: 「( )」 below (never an X); the hit that broke it: they fly apart, with a cyan ring */
+.hitmarker:is([data-kind="shield"], [data-kind="break"]) i { background: #6fd0ff; box-shadow: 0 0 2px #000, 0 0 5px rgba(60, 170, 255, 0.8); }
+.hitmarker[data-kind="break"] { width: ${u(38)}; height: ${u(38)}; }
+.hm-ring[data-kind="break"] { border-color: #8adcff; box-shadow: 0 0 6px rgba(80, 180, 255, 0.7); border-width: 2px; }
+/* you felled a soldier / wild unit: a small red X, no ring */
+/* shapes (ui/hud/aim.ts markShape): the X only where flesh was hit, a dot in it for the head, a ring round it for a knock */
+.hitmarker u { position: absolute; left: calc(50% - ${u(3)}); top: calc(50% - ${u(3)}); width: ${u(6)}; height: ${u(6)}; border-radius: 50%; background: #ffd24a; box-shadow: 0 0 2px #000; opacity: 0; }
+.hud-hitmark[data-shape="xdot"] .hitmarker u { opacity: 1; }
+.hud-hitmark[data-shape="xring"] .hitmarker::after { content: ''; position: absolute; inset: -${u(9)}; border-radius: 50%; border: 2.5px solid #ffa23a; box-shadow: 0 0 3px #000, inset 0 0 3px #000; }
+.hud-hitmark[data-shape="par"] .hitmarker { visibility: hidden; }
+.hm-par { position: absolute; left: 0; top: 0; width: ${u(40)}; height: ${u(28)}; opacity: 0; transform: translate(-50%, -50%); }
+.hm-par i { position: absolute; top: 0; width: ${u(9)}; height: 100%; border: 3px solid #7fd6ff; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 3px rgba(60, 170, 255, 0.8)); }
+.hm-par i:first-child { left: 0; border-right: 0; border-radius: 100% 0 0 100% / 50% 0 0 50%; }
+.hm-par i:last-child { right: 0; border-left: 0; border-radius: 0 100% 100% 0 / 0 50% 50% 0; }
+.hitmarker[data-kind="unit"] { width: ${u(28)}; height: ${u(28)}; }
+.hitmarker[data-kind="unit"] i { background: #ff7a66; }
 .hm-ring[data-kind="down"] { border-color: #ffa23a; box-shadow: 0 0 6px rgba(255, 160, 60, 0.6); border-width: 2px; }
+
+/* a headshot you took: the arc burns white-hot instead of red */
+.hud-dmgdir i.head { border-top-color: rgba(255, 214, 170, 0.95); }
+
+/* ── words beside the crosshair (ui/hud/combat.ts CrossWords): 破盾 on the right, 闪！ / 格挡！ on the left ── */
+.hud-cwords { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+.hud-cwords b { position: absolute; top: ${u(10)}; opacity: 0; font-family: var(--font-display); font-weight: 900; font-size: ${fs(18, 12)}; line-height: 1.1; white-space: nowrap; text-shadow: 0 0 3px #000, 0 1px 0 #000; }
+.hud-cwords .out { left: ${u(60)}; transform-origin: 0 50%; color: #8adcff; }
+.hud-cwords .in { left: ${u(-60)}; transform: translateX(-100%); transform-origin: 100% 50%; color: #f0ead8; }
+.sg-hud:is([data-overlay="wheel"], [data-overlay="pause"], [data-overlay="controls"], [data-overlay="map"], .show-score) .hud-cwords { visibility: hidden; }
+
+/* ── what the kill was: one line under the 斩 stamp (双杀 / 首杀 / 复仇 / 终结), growing with the streak ── */
+.hud-killstamp .ks-line { font-family: var(--font-display); font-weight: 900; font-size: ${fs(20, 13)}; line-height: 1.15; letter-spacing: 0.06em; color: #ffd24a; white-space: nowrap; }
+.hud-killstamp .ks-line:empty { display: none; }
+.hud-killstamp .ks-line[data-tier="3"] { font-size: ${fs(23, 14)}; }
+.hud-killstamp .ks-line:is([data-tier="4"], [data-tier="5"]) { font-size: ${fs(26, 15)}; color: #ff8a4a; }
+/* (the extra line grows the stamp upward, away from the crosshair) */
+.hud-killstamp.lined { top: 34%; }
+/* an assist: the words alone */
+.hud-killstamp.assist .sg-seal { display: none; }
+.hud-killstamp.assist .lbl { font-size: ${fs(16, 12)}; color: #cfe3ff; }
 
 /* ── scope lens overlay (sniper / marksman) ──────────────── */
 .hud-scope { position: absolute; inset: 0; display: none; overflow: hidden; pointer-events: none; }
@@ -232,6 +269,7 @@ export const AIM_CSS = /* css */ `
 /* ── damage numbers (ui/hud/damageNumbers.ts): armor-reduced blue with a shield, dodges grey, knocks / kills red ── */
 .hud-dmg .n.armor { color: #b8dcff; }
 .hud-dmg .n.armor::before { content: '⛨'; font-size: 0.7em; margin-right: 0.12em; color: #8fc3ff; }
+.hud-dmg .n.shield { color: #6fd0ff; }
 .hud-dmg .n.dodge { color: #b9b9b9; font-size: ${fs(18, 12)}; }
 .hud-dmg .n.kill { color: #ff4a3a; font-size: ${fs(26, 15)}; }
 `;
