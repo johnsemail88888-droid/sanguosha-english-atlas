@@ -6,13 +6,22 @@
 //    → {op:'create', v, code?}          ← {op:'created', code, id, hostId, secret}
 //    → {op:'join', v, code}             ← {op:'joined', code, id, hostId, serverHosted?}
 //    → {op:'resume', v, code, secret}   ← {op:'resumed', code, id, hostId, peers}   (host back after a drop)
+//    → {op:'lane', v, code, id, lane}   ← {op:'laned'}    (a guest's second socket, see below)
 //    → {op:'kick', id}   (host only)
 //    → {op:'ping'}                      ← {op:'pong', host?}   (host: is the room's host connected)
 //    ← {op:'peerJoin', id} / {op:'peerLeave', id}   (to the host)
 //    ← {op:'hostLeft'} (to clients, then closed) / {op:'error', code, message}
 //  (additive over the first v1: older clients ignore 'secret' / never send 'resume' / 'ping';
 //   'serverHosted': this server's own room worker hosts the room — the page may say "the server
-//   runs this match" only then, not on a host's word in its lobby state)
+//   runs this match" only then, not on a host's word in its lobby state;
+//   'lane' in 'joined': the key for the guest's second socket)
+//
+//  Lanes: everything on one TCP connection waits behind a lost packet (a round trip or more) —
+//  the whole picture froze for every packet lost. A guest may therefore open a second socket
+//  (…/ws?lane=1, then op 'lane' with the key from its 'joined'): unreliable frames to it take
+//  turns on the two (or the one that is not backed up), its own come on both (the host drops the
+//  second copy: input frames are numbered). A stall on one then costs every other snapshot, not
+//  all. A lane carries nothing else, and ends with the guest's own socket.
 //
 //  A host socket that closes cleanly (the host left, the tab closed: codes 1000 / 1001 /
 //  1005) ends its room at once. One that just drops (network blip, heartbeat timeout)
@@ -53,9 +62,10 @@ const F_UNRELIABLE = 2;
 export const MAX_PLAYERS = 8;
 /**
  * Sockets a room may hold beyond its seats: a guest whose link dropped rejoins on a new socket
- * while the relay may not have noticed the old one yet — a full room must not answer 'roomFull'.
+ * while the relay may not have noticed the old one yet — a full room must not answer 'roomFull',
+ * not even when all of them come back at once (the server's own line had a hiccup).
  */
-export const ROOM_SLACK = 4;
+export const ROOM_SLACK = 8;
 /** Sockets per room, host included. */
 export const MAX_PER_ROOM = MAX_PLAYERS + ROOM_SLACK;
 
@@ -102,8 +112,16 @@ export const HOST_QUEUE_BYTES = 1024 * 1024;
 /** Close codes of a socket closed on purpose (leave, tab closed): the room ends at once. */
 const CLEAN_CLOSE = new Set([1000, 1001, 1005]);
 
-/** Relay sockets one client address may hold at once (loopback exempt). */
-export const MAX_SOCKETS_PER_IP = 8;
+/**
+ * Relay sockets one client address may hold at once (loopback exempt); as many lanes again. More
+ * than a full room of players behind one router: a guest who changed networks is back on a new
+ * socket seconds later, while his old one may stand around for a minute.
+ */
+export const MAX_SOCKETS_PER_IP = 12;
+/** The URL parameter of a lane socket's upgrade: counted apart (as many lanes as sockets), good for op 'lane' only. */
+export const LANE_PARAM = 'lane';
+/** Of a guest's two sockets, the one that has been silent this much longer than the other gets no snapshots (ms). */
+export const LANE_QUIET_MS = 400;
 /** Rooms one client address may create a minute (loopback exempt; resumes do not count). */
 export const CREATES_PER_MIN = 5;
 /**
@@ -122,7 +140,7 @@ export const MAX_ROOMS_PER_IP = 2;
  */
 export const INBOUND_LIMITS = Object.freeze({
   host: Object.freeze({ msgs: 1000, bytes: 1024 * 1024 }),
-  guest: Object.freeze({ msgs: 100, bytes: 32 * 1024 }),
+  guest: Object.freeze({ msgs: 100, bytes: 32 * 1024 }), // (each of a guest's two sockets)
 });
 export const BURST_SECONDS = 2;
 /**
@@ -221,6 +239,13 @@ export function createRelay(opts = {}) {
   const endedCodes = new Map();
   /** live relay sockets per client address (loopback not counted) */
   const socketsPerIp = new Map();
+  /** live lane sockets per client address (loopback not counted) */
+  const lanesPerIp = new Map();
+  const count = (map, ip, d) => {
+    const n = (map.get(ip) ?? 0) + d;
+    if (n > 0) map.set(ip, n);
+    else map.delete(ip);
+  };
   /** room creations in the last minute per client address */
   const createTimes = new Map();
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD, perMessageDeflate: false });
@@ -285,9 +310,21 @@ export function createRelay(opts = {}) {
     return Buffer.concat([Buffer.from([flags, id.length]), id, payload]);
   };
 
+  /** The socket the next unreliable frame to `target` takes: its two take turns, a backed-up one is skipped. */
+  const laneFor = (target) => {
+    const lane = target.lane?.ws;
+    if (!lane || lane.readyState !== lane.OPEN) return target.ws;
+    // (a guest in a match sends on both 30 times a second: one of them gone quiet is dead or stalled)
+    const lead = target.lastIn - target.lane.lastIn;
+    if (Math.abs(lead) > LANE_QUIET_MS) return lead > 0 ? target.ws : lane;
+    target.laneTurn = !target.laneTurn;
+    const [a, b] = target.laneTurn ? [lane, target.ws] : [target.ws, lane];
+    return a.bufferedAmount > unreliableBacklog ? b : a;
+  };
+
   /** A data frame to `target`; true when it went out (not dropped / the socket not terminated). */
   const deliver = (target, flags, fromId, payload) => {
-    const ws = target.ws;
+    const ws = flags & F_UNRELIABLE ? laneFor(target) : target.ws;
     if (ws.readyState !== ws.OPEN) return false;
     if (flags & F_UNRELIABLE && ws.bufferedAmount > unreliableBacklog) {
       counters.droppedUnreliable++; // congested: the next snapshot supersedes this one
@@ -316,6 +353,11 @@ export function createRelay(opts = {}) {
     room.hostQueue = [];
     room.hostQueueBytes = 0;
     for (const c of room.clients.values()) {
+      if (c.lane) {
+        c.lane.main = null;
+        c.lane.ws.close(4000, 'done');
+        c.lane = null;
+      }
       c.room = null;
       sendJson(c.ws, { op: 'hostLeft' });
       c.ws.close(4000, 'host left');
@@ -343,6 +385,18 @@ export function createRelay(opts = {}) {
   /** `code`: the socket's close code (a clean close of the host's socket ends its room at once). */
   const leave = (client, code) => {
     const room = client.room;
+    if (client.main) {
+      // a lane closed: its guest goes on with the one socket
+      if (client.main.lane === client) client.main.lane = null;
+      client.main = null;
+      return;
+    }
+    if (client.lane) {
+      const lane = client.lane;
+      client.lane = null;
+      lane.main = null;
+      lane.ws.close(4000, 'done');
+    }
     if (!room) return;
     client.room = null;
     if (client.isHost) {
@@ -405,6 +459,26 @@ export function createRelay(opts = {}) {
   const onControl = (client, msg) => {
     const ws = client.ws;
     if (!msg || typeof msg !== 'object') return;
+    if (client.laneOnly && msg.op !== 'lane' && msg.op !== 'ping') return;
+    if (msg.op === 'lane') {
+      if (!client.laneOnly || client.main) return;
+      const room = rooms.get(typeof msg.code === 'string' ? msg.code : '');
+      const main = room?.clients.get(String(msg.id));
+      if (msg.v !== RELAY_PROTOCOL_VERSION || !main || typeof msg.lane !== 'string' || !sameSecret(msg.lane, main.laneKey)) {
+        ws.close(4004, 'no such guest');
+        return;
+      }
+      clearTimeout(client.helloTimer);
+      if (main.lane) {
+        // its previous lane is dead (the guest gave up on it before we noticed)
+        main.lane.main = null;
+        main.lane.ws.terminate();
+      }
+      client.main = main;
+      main.lane = client;
+      sendJson(ws, { op: 'laned' });
+      return;
+    }
     if (msg.op === 'create' || msg.op === 'join') {
       if (client.room) return;
       if (msg.v !== RELAY_PROTOCOL_VERSION) {
@@ -481,7 +555,9 @@ export function createRelay(opts = {}) {
       client.room = room;
       client.id = id;
       room.clients.set(id, client);
-      sendJson(ws, room.serverHosted ? { op: 'joined', code, id, hostId: HOST_ID, serverHosted: true } : { op: 'joined', code, id, hostId: HOST_ID });
+      client.laneKey = genSecret();
+      const joined = { op: 'joined', code, id, hostId: HOST_ID, lane: client.laneKey };
+      sendJson(ws, room.serverHosted ? { ...joined, serverHosted: true } : joined);
       connLog.line(`[relay] + ${client.ip} join ${code} ${id}`);
       // (a host that is away learns its guests from the 'resumed' list)
       if (room.host) sendJson(room.host.ws, { op: 'peerJoin', id });
@@ -535,7 +611,7 @@ export function createRelay(opts = {}) {
       // whether the host is) — a silent host is then not a gone host (MP2-1). A socket already
       // behind on reading gets none: a pong is only a hint, and pinging must not pile them up
       if (ws.bufferedAmount > unreliableBacklog) return;
-      const room = client.room;
+      const room = client.room ?? client.main?.room;
       sendJson(ws, room && !client.isHost ? { op: 'pong', host: room.host !== null } : { op: 'pong' });
       return;
     }
@@ -548,10 +624,13 @@ export function createRelay(opts = {}) {
     }
   };
 
-  const onFrame = (client, buf) => {
+  const onFrame = (from, buf) => {
+    // (what comes on a lane comes from its guest — unreliable frames only)
+    const client = from.main ?? from;
     const room = client.room;
     if (!room || buf.length < 2) return;
     const flags = buf[0];
+    if (from !== client && !(flags & F_UNRELIABLE)) return;
     const idLen = buf[1];
     if (buf.length < 2 + idLen) return;
     const dest = buf.subarray(2, 2 + idLen).toString('utf8');
@@ -599,10 +678,10 @@ export function createRelay(opts = {}) {
 
   wss.on('connection', (ws, req) => {
     const ip = typeof req?._sgwlIp === 'string' ? req._sgwlIp : plainIp(req?.socket?.remoteAddress) || 'unknown';
-    const client = { ws, ip, id: '', room: null, isHost: false, missed: 0, helloTimer: null, openedAt: Date.now(), closed: false };
+    const client = { ws, ip, id: '', room: null, isHost: false, missed: 0, helloTimer: null, openedAt: Date.now(), closed: false, laneOnly: req?._sgwlLane === true, laneKey: '', lane: null, main: null, laneTurn: false, lastIn: Date.now() };
     counters.socketsOpened++;
     client.helloTimer = setTimeout(() => {
-      if (!client.room) ws.close(4001, 'hello timeout');
+      if (!client.room && !client.main) ws.close(4001, 'hello timeout');
     }, helloTimeoutMs);
     ws.on('pong', () => {
       client.missed = 0;
@@ -615,6 +694,7 @@ export function createRelay(opts = {}) {
       const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data);
       counters.bytesIn += buf.length;
       counters.framesIn++;
+      client.lastIn = Date.now();
       if (!withinLimits(client, buf.length)) {
         client.closed = true;
         return;
@@ -635,11 +715,7 @@ export function createRelay(opts = {}) {
       clearTimeout(client.helloTimer);
       client.closed = true;
       counters.socketsClosed++;
-      if (!isLoopbackIp(ip)) {
-        const n = (socketsPerIp.get(ip) ?? 1) - 1;
-        if (n > 0) socketsPerIp.set(ip, n);
-        else socketsPerIp.delete(ip);
-      }
+      if (!isLoopbackIp(ip)) count(client.laneOnly ? lanesPerIp : socketsPerIp, ip, -1);
       const room = client.room;
       if (room) connLog.line(`[relay] - ${ip} ${room.code} ${client.id} close ${code} (${Math.round((Date.now() - client.openedAt) / 1000)} s)`);
       leave(client, code);
@@ -709,24 +785,24 @@ export function createRelay(opts = {}) {
      */
     handleUpgrade(req, socket, head, ip) {
       const addr = typeof ip === 'string' && ip ? ip : plainIp(req.socket?.remoteAddress) || 'unknown';
+      const isLane = new URLSearchParams(String(req.url ?? '').split('?')[1] ?? '').get(LANE_PARAM) === '1';
+      const perIp = isLane ? lanesPerIp : socketsPerIp;
       if (!isLoopbackIp(addr)) {
-        const n = socketsPerIp.get(addr) ?? 0;
-        if (n >= maxSocketsPerIp) {
+        if ((perIp.get(addr) ?? 0) >= maxSocketsPerIp) {
           counters.refusedSockets++;
           connLog.line(`[relay] ${addr}: more than ${maxSocketsPerIp} sockets, refused`);
           refuse(socket, 429, 'Too Many Requests', '{"error":"too-many-connections"}');
           return;
         }
-        socketsPerIp.set(addr, n + 1);
+        count(perIp, addr, 1);
       }
       req._sgwlIp = addr;
+      req._sgwlLane = isLane;
       let accepted = false;
       // a handshake that fails never reaches 'connection' (whose 'close' uncounts the socket)
       socket.once('close', () => {
         if (accepted || isLoopbackIp(addr)) return;
-        const n = (socketsPerIp.get(addr) ?? 1) - 1;
-        if (n > 0) socketsPerIp.set(addr, n);
-        else socketsPerIp.delete(addr);
+        count(perIp, addr, -1);
       });
       wss.handleUpgrade(req, socket, head, (ws) => {
         accepted = true;

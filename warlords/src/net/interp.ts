@@ -74,6 +74,26 @@ export function lerpEntityInto(out: ViewEntity, a: ViewEntity, b: ViewEntity, t:
   return out;
 }
 
+/** How quickly extrapolated motion dies away (s): a guess is worth less the longer it runs. */
+const EXTRAPOLATION_FADE = 0.3;
+
+/** Seconds of `a`→`b` motion to add after `extra` seconds without news (eased out). */
+export const extrapolationTime = (extra: number): number => EXTRAPOLATION_FADE * (1 - Math.exp(-Math.max(0, extra) / EXTRAPOLATION_FADE));
+
+/** `out` = entity `b` carried on for `seconds` with the velocity it had since `a`, `span` seconds earlier. */
+export function extrapolateEntityInto(out: ViewEntity, a: ViewEntity | undefined, b: ViewEntity, span: number, seconds: number): ViewEntity {
+  copyEntityInto(out, b);
+  if (!a || !(span > 1e-4) || !(seconds > 0)) return out;
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  if (dx * dx + dz * dz > TELEPORT_DISTANCE * TELEPORT_DISTANCE) return out;
+  const k = seconds / span;
+  out.x = b.x + dx * k;
+  out.y = b.y + (b.y - a.y) * k;
+  out.z = b.z + dz * k;
+  return out;
+}
+
 /** Entity `b` with its continuous fields blended from `a` (allocating variant). */
 export function lerpEntity(a: ViewEntity, b: ViewEntity, t: number): ViewEntity {
   return lerpEntityInto(blankEntity(b.id), a, b, t);

@@ -1,16 +1,18 @@
 // ViewSource for a remote client, built from host snapshots (GAME_SPEC §11).
 //
-//  - Jitter buffer of recent snapshots; remote entities render INTERP_DELAY in
-//    the past, interpolated between the two bracketing snapshots. The render
-//    clock is slewed (±10 %) towards the estimated host time so it never jumps
-//    on ordinary jitter; it snaps only on large discontinuities.
+//  - Jitter buffer of recent snapshots; remote entities render a little in the
+//    past, interpolated between the two bracketing snapshots. How far follows
+//    the link (snapshotClock.ts): just enough for the next snapshot to be there.
 //  - When the buffer runs dry, entities are extrapolated from their last
-//    velocity for at most 250 ms.
+//    velocity for at most 250 ms; what the next snapshot then corrects is
+//    blended away, not jumped (CATCH_UP_TAU).
 //  - The local hero is predicted with the shared sim/physics predictMove, one
 //    fixed step per sent InputFrame (the host consumes exactly one input per
 //    tick), and reconciled on every snapshot by replaying the inputs the host
 //    has not yet acknowledged (ackSeq). Forced movement (dash / knockback) that
-//    the host reports in `you.forced` is replayed with forcedMove. Residual
+//    the host reports in `you.forced` is replayed with forcedMove. A dodge is
+//    predicted from the key press (the host's own rule), it does not wait for
+//    the host's word a round trip later. Residual
 //    error is smoothed away (fast blend for large errors, snap for teleports).
 //  - Input is sent at INPUT_HZ on the unreliable channel; each packet repeats
 //    the edge actions of the previous INPUT_REDUNDANCY frames. The rate is
@@ -31,6 +33,7 @@ import {
   SIM_DT,
   VF_AIRBORNE,
   VF_DEAD,
+  VF_DODGING,
   type EntityId,
   type GameEvent,
   type GameResult,
@@ -39,6 +42,7 @@ import {
   type PrivateHeroView,
   type PublicPlayerView,
   type Snapshot,
+  type StatusId,
   type ViewEntity,
   type ZoneView,
 } from '../core/types';
@@ -47,9 +51,13 @@ import { MOUNT_BY_ID } from '../data/items';
 import { WEAPON_BY_ID } from '../data/weapons';
 import type { ViewSource } from '../render/view';
 import {
+  DODGE_DISTANCE,
+  DODGE_TIME,
   WALK_SPEED,
   brakeForcedEnd,
   buildCollisionWorld,
+  dashTicks,
+  dodgeDirection,
   forcedMove,
   predictMove,
   type CollisionWorld,
@@ -58,14 +66,21 @@ import {
 } from '../sim/physics';
 import { adsMoveMul } from '../sim/handling';
 import { quantizeInput } from './codec';
-import { copyEntityInto, emptyZone, lerpEntityInto, lerpZoneInto, MAX_QUEUED_EVENTS, ViewEntityPool } from './interp';
+import { copyEntityInto, emptyZone, extrapolateEntityInto, extrapolationTime, lerpEntityInto, lerpZoneInto, MAX_QUEUED_EVENTS, ViewEntityPool } from './interp';
 import { INPUT_REDUNDANCY, type InputPacket } from './protocol';
+import { CLOCK_JUMP, SnapshotClock } from './snapshotClock';
 import { neutralInput } from './validate';
 
 /** Max extrapolation beyond the newest snapshot (seconds). */
 export const EXTRAPOLATION_CAP = 0.25;
-/** Max time an event waits for the render clock (seconds). */
-const EVENT_MAX_DELAY = 0.25;
+/** The velocity to extrapolate with is measured over at least this long (seconds). */
+const VELOCITY_SPAN = 0.06;
+/** After extrapolating: how the others glide back to where they really are (time constant, seconds). */
+const CATCH_UP_TAU = 0.08;
+/** …unless they are further off than this (meters): shown at once. */
+const CATCH_UP_MAX = 6;
+/** Max time an event waits for the render clock (seconds; at least the longest snapshot delay). */
+const EVENT_MAX_DELAY = 0.28;
 /** Prediction errors up to this are smoothed gently (meters). */
 export const SMOOTH_DISTANCE = 4;
 /** Larger errors are blended quickly (~100 ms); beyond this they snap (teleport, respawn). */
@@ -77,6 +92,10 @@ const FAST_BLEND_TAU = 0.033;
 /** Keep this much snapshot history (seconds). */
 const BUFFER_SECONDS = 1;
 const MAX_PENDING_INPUTS = 120;
+/** The host's 'dodging' flag of a roll already shown comes this much after the key at most (seconds). */
+const ROLL_ECHO = 2.5;
+/** No frame for this long (seconds): the page was frozen or hidden. */
+const OWN_STALL = 0.2;
 /**
  * Input frames sent for one render frame at most (1 s): a slower frame sends
  * one frame per elapsed input step so the host sees held input for the whole
@@ -112,6 +131,13 @@ interface PendingInput {
   frame: InputFrame;
 }
 
+/** An entity gliding back after a wrong extrapolation: what is still to go. */
+interface CatchUp {
+  x: number;
+  y: number;
+  z: number;
+}
+
 /** Forced movement being predicted for the local hero. */
 interface ForcedPrediction {
   vx: number;
@@ -136,14 +162,20 @@ export class ClientView implements ViewSource {
 
   // snapshot buffer (sorted by tick)
   private buf: BufferedSnapshot[] = [];
-  private offset: number | null = null;
+  private readonly clock = new SnapshotClock(INTERP_DELAY);
   private renderTime: number | null = null;
+  /** the snapshots the last frame was extrapolated from (null: it was interpolated) */
+  private guess: { a: BufferedSnapshot | null; b: BufferedSnapshot } | null = null;
+  private readonly catchUp = new Map<EntityId, CatchUp>();
+  private readonly guessed: ViewEntity;
 
   // output
   private readonly pool = new ViewEntityPool();
   private readonly zoneOut: ZoneView = emptyZone();
   private elapsedOut = 0;
   private viewTickOut = 0;
+  /** the tick the others are shown at, to the nearest (InputFrame.viewTick: lag compensation) */
+  private shownTick = 0;
   private youOut: PrivateHeroView | null = null;
   private youOutSrc: PrivateHeroView | null = null;
   private youOutAt = -Infinity;
@@ -161,6 +193,9 @@ export class ClientView implements ViewSource {
   private latestInput: InputFrame | null = null;
   private pendingActions: InputAction[] = [];
   private sentHistory: { seq: number; actions: InputAction[] }[] = [];
+  /** the last frames in which something was pressed, and what of it is overdue at the host (Snapshot.ackGaps) */
+  private edges: { seq: number; actions: InputAction[] }[] = [];
+  private overdue: InputAction[] = [];
   private seq = 0;
   private inputAcc = 0;
   private suspended = false;
@@ -168,6 +203,18 @@ export class ClientView implements ViewSource {
   private pred: MoveState | null = null;
   private predPrev: MoveState | null = null;
   private forced: ForcedPrediction | null = null;
+  /** dodges left in the predicted state (the host's count minus the presses it has not confirmed) */
+  private dodges = 0;
+  /**
+   * Predicted dodges: rolling until `rollUntil`; `rollEchoes` of them the host's own flag has yet
+   * to show and end — a round trip later, not to be drawn again (given up on at `rollMask`).
+   */
+  private rollUntil = -Infinity;
+  private rollMask = -Infinity;
+  private rollEchoes = 0;
+  private hostRolling = false;
+  /** local time of the last rendered frame */
+  private lastFrameAt: number | null = null;
   private readonly errOffset: Vec3 = { x: 0, y: 0, z: 0 };
   private errTau = SMOOTH_TAU;
   private readonly disp: Vec3 = { x: 0, y: 0, z: 0 };
@@ -184,6 +231,7 @@ export class ClientView implements ViewSource {
     this.localEntityId = opts.localEntityId;
     this.sendInput = opts.sendInput;
     this.now = opts.now ?? (() => performance.now() / 1000);
+    this.guessed = { id: 0, kind: 'hero', sub: '', x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, hp: 0, maxHp: 0, shield: 0, flags: 0 };
   }
 
   // ── inbound (called by ClientSession) ────────────────────────────────────
@@ -213,12 +261,7 @@ export class ClientView implements ViewSource {
     const latest = this.buf[this.buf.length - 1].snap;
     while (this.buf.length > 3 && this.buf[1].snap.time < latest.time - BUFFER_SECONDS) this.buf.shift();
 
-    // clock offset (host time − local time): follow improvements immediately,
-    // latency increases slowly, so the buffer stays filled.
-    const sample = s.time - at;
-    if (this.offset === null) this.offset = sample;
-    else if (sample > this.offset) this.offset = sample;
-    else this.offset += (sample - this.offset) * 0.05;
+    this.clock.note(s.time, at, this.lastFrameAt !== null && at - this.lastFrameAt > OWN_STALL);
 
     if (s === latest) {
       this.playersOut = s.players;
@@ -260,10 +303,15 @@ export class ClientView implements ViewSource {
   resetNetState(): void {
     if (this.disposed) return;
     this.buf = [];
-    this.offset = null;
+    this.clock.reset();
     this.renderTime = null;
+    this.guess = null;
+    this.catchUp.clear();
+    this.rollEchoes = 0;
     this.pending = [];
     this.sentHistory = [];
+    this.edges = [];
+    this.overdue = [];
     this.pred = null;
     this.predPrev = null;
     this.forced = null;
@@ -316,19 +364,44 @@ export class ClientView implements ViewSource {
     return { ...estimateMoveMods(you, ads), adsMul };
   }
 
-  /** Advance a predicted state by one input frame (one host tick). */
-  private stepPrediction(state: MoveState, frame: InputFrame, forced: ForcedPrediction | null): void {
+  /**
+   * Advance the predicted state by one input frame (one host tick, sim/world.ts updateHero).
+   * Returns true when a dodge began with it.
+   */
+  private stepPrediction(state: MoveState, f: InputFrame): boolean {
+    let rolled = false;
+    let frame = this.overdue.length > 0 ? { ...f, actions: [...this.overdue, ...f.actions] } : f;
+    this.overdue = [];
+    // 离间: the host takes no jump or dodge from a charmed hero (sim/world.ts gatherInputs)
+    if (frame.actions.length > 0 && this.hasStatus('charm')) frame = { ...frame, actions: [] };
+    const mods = this.moveMods(frame);
+    if (this.dodges > 0 && !(this.forced && this.forced.left > 1e-6) && !mods.rooted && !mods.downed && frame.actions.some((a) => a.a === 'dodge') && !this.hasStatus('freeze')) {
+      const dir = dodgeDirection(frame);
+      const l = Math.hypot(dir.x, dir.z);
+      const n = dashTicks(DODGE_TIME);
+      const v = DODGE_DISTANCE / (n * SIM_DT);
+      this.forced = { vx: (dir.x / l) * v, vz: (dir.z / l) * v, left: (n - 0.5) * SIM_DT, braked: false };
+      this.dodges--;
+      rolled = true;
+    }
+    const forced = this.forced;
     if (forced && forced.left > 1e-6) {
       forcedMove(this.cw, state, forced.vx, forced.vz, SIM_DT);
       forced.left -= SIM_DT;
-      return;
+      return rolled;
     }
     if (forced && !forced.braked) {
       // first tick after the forced movement: the host caps the speed here (sim/world.ts updateHero)
       forced.braked = true;
       brakeForcedEnd(state.vel, WALK_SPEED);
     }
-    predictMove(this.cw, state, frame, SIM_DT, this.moveMods(frame));
+    this.forced = null;
+    predictMove(this.cw, state, frame, SIM_DT, mods);
+    return rolled;
+  }
+
+  private hasStatus(id: StatusId): boolean {
+    return this.latestYou?.statuses.some((s) => s.id === id && s.remaining !== 0) ?? false;
   }
 
   private reconcile(s: Snapshot): void {
@@ -358,7 +431,12 @@ export class ClientView implements ViewSource {
     this.lastAuth = { pos: authPos, time: s.time };
     const onGround = s.you?.onGround ?? (ent.flags & VF_AIRBORNE) === 0;
 
-    // acknowledged inputs are done
+    // acknowledged inputs are done — but what was pressed in one that had not arrived in time
+    // (ackGaps) still happens with the next one the host plays
+    this.overdue = [];
+    if (s.ackGaps) {
+      for (const h of this.edges) if (h.seq <= s.ackSeq && s.ackSeq - h.seq < 8 && s.ackGaps & (1 << (s.ackSeq - h.seq))) this.overdue.push(...h.actions);
+    }
     while (this.pending.length > 0 && this.pending[0].seq <= s.ackSeq) this.pending.shift();
 
     // what is on screen now (prediction + residual smoothing) and the bare prediction
@@ -380,19 +458,19 @@ export class ClientView implements ViewSource {
       pz = bare.z;
     }
     const f = s.you?.forced;
-    const forced: ForcedPrediction | null =
+    this.forced =
       f && f.remaining >= 0 && Number.isFinite(f.vel.x) && Number.isFinite(f.vel.z)
         ? { vx: f.vel.x, vz: f.vel.z, left: f.remaining, braked: false }
         : null;
+    this.dodges = s.you?.dodgeCharges ?? 0;
     const state: MoveState = { pos: { ...authPos }, vel: { ...vel }, onGround };
     let prev = cloneState(state);
     for (const p of this.pending) {
       prev = cloneState(state);
-      this.stepPrediction(state, p.frame, forced);
+      this.stepPrediction(state, p.frame);
     }
     this.pred = state;
     this.predPrev = this.pending.length > 0 ? prev : cloneState(state);
-    this.forced = forced && (forced.left > 1e-6 || !forced.braked) ? forced : null;
 
     if (had) {
       const after = this.displayPos(false);
@@ -444,7 +522,7 @@ export class ClientView implements ViewSource {
       ...latest,
       seq,
       actions: this.pendingActions,
-      viewTick: this.viewTickOut,
+      viewTick: this.shownTick,
     });
     this.pendingActions = [];
     const history = this.sentHistory.slice(-INPUT_REDUNDANCY);
@@ -453,12 +531,20 @@ export class ClientView implements ViewSource {
     this.sentHistory.push({ seq, actions: frame.actions });
     if (this.sentHistory.length > INPUT_REDUNDANCY) this.sentHistory.shift();
 
+    if (frame.actions.length > 0) {
+      this.edges.push({ seq, actions: frame.actions });
+      if (this.edges.length > 8) this.edges.shift();
+    }
+
     this.pending.push({ seq, frame });
     if (this.pending.length > MAX_PENDING_INPUTS) this.pending.shift();
     if (this.pred) {
       this.predPrev = cloneState(this.pred);
-      this.stepPrediction(this.pred, frame, this.forced);
-      if (this.forced && this.forced.left <= 1e-6 && this.forced.braked) this.forced = null;
+      if (this.stepPrediction(this.pred, frame)) {
+        this.rollUntil = this.now() + DODGE_TIME;
+        this.rollMask = this.now() + ROLL_ECHO;
+        this.rollEchoes++;
+      }
     }
   }
 
@@ -517,6 +603,10 @@ export class ClientView implements ViewSource {
     if (this.disposed) return;
     const now = this.now();
     if (!Number.isFinite(dt) || dt < 0) dt = 0;
+    // the time that really passed: the render loop caps its dt (mountGame), but the host's ticks went
+    // on during a slow frame — frames left out here would put this hero behind them for good
+    if (this.lastFrameAt !== null) dt = Math.max(dt, now - this.lastFrameAt);
+    this.lastFrameAt = now;
 
     // 1. input at a fixed rate, by elapsed time: one frame per elapsed step
     //    (a slow render frame sends the whole gap), backlog beyond a burst dropped
@@ -533,16 +623,59 @@ export class ClientView implements ViewSource {
     this.errOffset.z *= decay;
 
     // 2. render clock
-    if (this.buf.length === 0 || this.offset === null) return;
-    const target = now + this.offset - INTERP_DELAY;
-    if (this.renderTime === null) this.renderTime = target;
-    else {
-      const err = target - this.renderTime;
-      const rate = 1 + Math.max(-0.1, Math.min(0.1, err));
-      this.renderTime += dt * rate;
-      if (Math.abs(target - this.renderTime) > 0.3) this.renderTime = target;
+    if (this.buf.length === 0) return;
+    const before = this.renderTime;
+    this.renderTime = this.clock.advance(now, dt);
+    if (this.renderTime === null) return;
+    if (before !== null && Math.abs(this.renderTime - before) > CLOCK_JUMP + dt) {
+      // another moment altogether: nothing to glide from
+      this.guess = null;
+      this.catchUp.clear();
     }
+    this.fadeCatchUp(dt);
     this.compose(now);
+  }
+
+  /** The extrapolated others glide back to their real path. */
+  private fadeCatchUp(dt: number): void {
+    if (this.catchUp.size === 0) return;
+    const k = Math.exp(-dt / CATCH_UP_TAU);
+    for (const [id, c] of this.catchUp) {
+      c.x *= k;
+      c.y *= k;
+      c.z *= k;
+      if (Math.abs(c.x) + Math.abs(c.y) + Math.abs(c.z) < 0.005) this.catchUp.delete(id);
+    }
+  }
+
+  /** `b` carried on to render time `rt` with the motion since `a` (velocity over the last VELOCITY_SPAN). */
+  private extrapolate(out: ViewEntity, g: { a: BufferedSnapshot | null; b: BufferedSnapshot }, e: ViewEntity, rt: number): void {
+    const extra = Math.min(rt - g.b.snap.time, EXTRAPOLATION_CAP);
+    const a = g.a !== null && (e.flags & VF_DEAD) === 0 ? g.a : null;
+    extrapolateEntityInto(out, a?.byId.get(e.id), e, a ? g.b.snap.time - a.snap.time : 0, extrapolationTime(extra));
+  }
+
+  /**
+   * The snapshot the last frame lacked is here. Where each entity would be shown by the guess
+   * and where it is now known to be differ: that difference is blended away.
+   */
+  private noteCorrections(g: { a: BufferedSnapshot | null; b: BufferedSnapshot }, rt: number): void {
+    for (const e of g.b.snap.ents) {
+      const real = this.pool.get(e.id);
+      if (!real || e.id === this.localEntityId || (e.flags & VF_DEAD) !== 0) continue;
+      this.extrapolate(this.guessed, g, e, rt);
+      const c = this.catchUp.get(e.id);
+      const dx = this.guessed.x - real.x + (c?.x ?? 0);
+      const dy = this.guessed.y - real.y + (c?.y ?? 0);
+      const dz = this.guessed.z - real.z + (c?.z ?? 0);
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > CATCH_UP_MAX * CATCH_UP_MAX) this.catchUp.delete(e.id);
+      else if (c) {
+        c.x = dx;
+        c.y = dy;
+        c.z = dz;
+      } else if (d2 > 1e-4) this.catchUp.set(e.id, { x: dx, y: dy, z: dz });
+    }
   }
 
   private compose(now: number): void {
@@ -558,6 +691,8 @@ export class ClientView implements ViewSource {
     const pool = this.pool;
     pool.begin();
     this.stats.extrapolating = false;
+    const guess = this.guess;
+    this.guess = null;
 
     if (ai === -1) {
       // render clock before the oldest snapshot: show the oldest as-is
@@ -565,26 +700,21 @@ export class ClientView implements ViewSource {
       for (const e of first.snap.ents) copyEntityInto(pool.take(e.id), e);
       lerpZoneInto(this.zoneOut, first.snap.zone, first.snap.zone, 1);
       this.viewTickOut = first.snap.tick;
+      this.shownTick = this.viewTickOut;
       this.elapsedOut = first.snap.elapsed;
     } else if (ai === buf.length - 1) {
       // buffer ran dry: extrapolate from the newest snapshot (capped)
       const b = buf[ai];
-      const a = ai > 0 ? buf[ai - 1] : null;
+      let j = ai - 1;
+      while (j > 0 && b.snap.time - buf[j].snap.time < VELOCITY_SPAN) j--;
+      const g = { a: j >= 0 ? buf[j] : null, b };
       const extra = Math.min(rt - b.snap.time, EXTRAPOLATION_CAP);
-      const span = a ? b.snap.time - a.snap.time : 0;
       this.stats.extrapolating = extra > 0.001;
-      for (const e of b.snap.ents) {
-        const out = copyEntityInto(pool.take(e.id), e);
-        const pe = a?.byId.get(e.id);
-        if (pe && span > 1e-4 && extra > 0 && (e.flags & VF_DEAD) === 0) {
-          const k = extra / span;
-          out.x = e.x + (e.x - pe.x) * k;
-          out.y = e.y + (e.y - pe.y) * k;
-          out.z = e.z + (e.z - pe.z) * k;
-        }
-      }
+      if (this.stats.extrapolating) this.guess = g;
+      for (const e of b.snap.ents) this.extrapolate(pool.take(e.id), g, e, rt);
       lerpZoneInto(this.zoneOut, b.snap.zone, b.snap.zone, 1);
       this.viewTickOut = b.snap.tick;
+      this.shownTick = Math.round(b.snap.tick + extrapolationTime(extra) / SIM_DT);
       this.elapsedOut = b.snap.elapsed + Math.max(0, extra);
     } else {
       const a = buf[ai];
@@ -598,10 +728,24 @@ export class ClientView implements ViewSource {
         else copyEntityInto(out, e);
       }
       lerpZoneInto(this.zoneOut, a.snap.zone, b.snap.zone, t);
-      this.viewTickOut = Math.floor(a.snap.tick + (b.snap.tick - a.snap.tick) * t);
+      const tick = a.snap.tick + (b.snap.tick - a.snap.tick) * t;
+      this.viewTickOut = Math.floor(tick);
+      this.shownTick = Math.round(tick);
       this.elapsedOut = a.snap.elapsed + (b.snap.elapsed - a.snap.elapsed) * t;
     }
     pool.end();
+    // news after a guess (also when that news is again behind the render clock)
+    if (guess && guess.b !== buf[buf.length - 1]) this.noteCorrections(guess, rt);
+    for (const [id, c] of this.catchUp) {
+      const e = pool.get(id);
+      if (!e) {
+        this.catchUp.delete(id);
+        continue;
+      }
+      e.x += c.x;
+      e.y += c.y;
+      e.z += c.z;
+    }
 
     // local hero: predicted position, immediate aim
     const me = this.localEntityId;
@@ -616,6 +760,13 @@ export class ClientView implements ViewSource {
         mine.yaw = this.latestInput.yaw;
         mine.pitch = this.latestInput.pitch;
       }
+      // my own roll starts with the key, not with the host's word on it
+      const host = (mine.flags & VF_DODGING) !== 0;
+      if (this.hostRolling && !host && this.rollEchoes > 0) this.rollEchoes--;
+      this.hostRolling = host;
+      if (now >= this.rollMask) this.rollEchoes = 0;
+      if (now < this.rollUntil) mine.flags |= VF_DODGING;
+      else if (this.rollEchoes > 0) mine.flags &= ~VF_DODGING;
     }
 
     // HUD timers tick down locally between snapshots
@@ -630,6 +781,7 @@ export class ClientView implements ViewSource {
       this.youOut = {
         ...you,
         cooldowns,
+        dodgeCharges: this.pred ? this.dodges : you.dodgeCharges,
         reloading: dec(you.reloading),
         // being revived pauses the bleed-out (sim/rules tickDowned): the clock holds still meanwhile
         downedRemaining: you.rescue ? you.downedRemaining : dec(you.downedRemaining),
@@ -684,7 +836,7 @@ export class ClientView implements ViewSource {
   }
 
   viewTick(): number {
-    return this.viewTickOut;
+    return this.shownTick;
   }
 
   elapsed(): number {
@@ -696,13 +848,14 @@ export class ClientView implements ViewSource {
   }
 
   /** Debug: newest buffered snapshot tick, render clock lag, pending inputs. */
-  debugInfo(): { newestTick: number; buffered: number; pendingInputs: number; renderLag: number; forced: boolean } {
+  debugInfo(): { newestTick: number; buffered: number; pendingInputs: number; renderLag: number; delay: number; forced: boolean } {
     const newest = this.buf[this.buf.length - 1];
     return {
       newestTick: newest?.snap.tick ?? -1,
       buffered: this.buf.length,
       pendingInputs: this.pending.length,
       renderLag: newest && this.renderTime !== null ? newest.snap.time - this.renderTime : 0,
+      delay: this.clock.delay,
       forced: this.forced !== null,
     };
   }

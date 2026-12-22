@@ -19,7 +19,7 @@
 //        /api/rooms ?k=<key> or the header X-SGWL-Key, /peerjs likewise (else 401); the page,
 //        /sgwl.json ({keyRequired}) and the game files stay public,
 //      MAX_ROOMS (1000) relay rooms at once, HOST_GRACE_MS (120000) a dropped host's room waits,
-//      MAX_SOCKETS_PER_IP (8) relay sockets per client address (loopback exempt),
+//      MAX_SOCKETS_PER_IP (12) relay sockets per client address (loopback exempt),
 //      MAX_ROOMS_PER_IP (2) rooms per client address at once, server-hosted ones included,
 //      SGWL_GIT_SHA the commit this build is (else ../.sgwl-sha, written by deploy/install.sh).
 // Static files: precompressed .br / .gz next to a file (scripts/precompress.mjs, run by

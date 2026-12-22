@@ -5,7 +5,6 @@ import { Rng, randomSeed } from '../core/rng';
 import {
   PROTOCOL_VERSION,
   SIM_HZ,
-  SNAPSHOT_HZ,
   defaultSettings,
   type GameEvent,
   type GameResult,
@@ -38,9 +37,10 @@ import {
   type HostMsg,
   type OwnerMsg,
   type SeatInfo,
+  CAP_COMPACT,
 } from './protocol';
 import { COMPAT_ID } from './compat';
-import { binaryTag, buildMatchStrings, decodeInputMsg, decodeJson, encodeJson, encodeSnapshotMsg, heroKingdom, SNAPSHOT_RECEIVER_CAPACITY, StringTable } from './codec';
+import { binaryTag, buildMatchStrings, decodeInputMsg, decodeJson, encodeCompactSnapshot, encodeJson, encodeSnapshotMsg, heroKingdom, OLD_RECEIVER_CAPACITY, SNAPSHOT_RECEIVER_CAPACITY, StringTable, type SnapshotBaseline, type SnapshotParts } from './codec';
 import { Emitter } from './emitter';
 import { NetError, netErrorText } from './errors';
 import { filterEventsFor, hasPrivateEvents } from './eventFilter';
@@ -57,6 +57,7 @@ import {
   visibleLordSeat,
   type RoleDeal,
 } from './flow';
+import { InputPlayout } from './inputPlayout';
 import { LocalView } from './localView';
 import { adaptiveTimeoutMs, maxStepFor, RecentSilence, ResponsiveClock, SILENCE_DECAY_MS, WarmUp } from './stall';
 import { FixedStepLoop } from './ticker';
@@ -160,7 +161,6 @@ export const MAX_PLAYERS = 8;
 export const LORD_EXTRA_CHOICES = 3;
 /** 自由选将 in single player: the pick timers run this many times longer (30 heroes to read, UX-10). */
 export const SOLO_FREE_PICK_TIME_MUL = 4;
-const MAX_INPUT_QUEUE = 3;
 /**
  * A client whose input stream has been silent this long (hidden tab, stall,
  * dying link) gets neutral input: its hero stops instead of repeating the last
@@ -178,12 +178,14 @@ const INPUT_GAP_DECAY_MS = 3000;
 export const RELAY_LINK_KEY = 'relayLink';
 /** Consecutive throwing sim steps before the match is abandoned (1 s). */
 const MAX_STEP_FAILURES = SIM_HZ;
+/** Snapshot rate of a client that cannot read compact ones (an older build in a player-hosted room). */
+const OLD_SNAPSHOT_HZ = 20;
 /**
- * Snapshots remembered per client as delta baselines (1.6 s at 20 Hz), besides the one
+ * Snapshots remembered per client as delta baselines (1.6 s at 30 Hz), besides the one
  * it acknowledged last: that one is kept until a newer one is acknowledged, however long
  * that takes — a lagging client gets deltas against it, never a stream of full snapshots.
  */
-export const DELTA_HISTORY = 32;
+export const DELTA_HISTORY = 48;
 /**
  * Snapshot congestion control: a client that has not acknowledged a snapshot sent longer
  * than its round trip + this (ms) ago — the first one after the snapshot it acknowledged
@@ -197,7 +199,7 @@ export const SNAPSHOT_ACK_SLACK_MS = 300;
  * Snapshots a client keeps to decode deltas against (SnapshotReceiver, codec.ts). After
  * this many sent since its acknowledged baseline it may have dropped that baseline: full.
  */
-const RECEIVER_BASELINES = SNAPSHOT_RECEIVER_CAPACITY - 4;
+const receiverBaselines = (caps: number): number => (caps & CAP_COMPACT ? SNAPSHOT_RECEIVER_CAPACITY : OLD_RECEIVER_CAPACITY) - 4;
 
 /** Typed debug / e2e cheats (HostSession.debugCheats). */
 export interface HostDebugCheats {
@@ -290,17 +292,16 @@ interface PeerRec {
   recentSilence: RecentSilence;
   rtt: number | null;
   pingSeq: number;
-  inputQueue: InputFrame[];
-  lastInputSeq: number;
-  processedSeq: number;
+  /** when its input frames are played (per match) */
+  input: InputPlayout;
   /** last frame applied to the sim (view direction for neutral input) */
   lastFrame: InputFrame | null;
-  /** ticks since the last input was applied */
-  starvedTicks: number;
   /** neutral input has been applied since the last real frame */
   neutralized: boolean;
   /** snapshots sent this match, oldest first: tick → entities (delta baselines; the acknowledged one is always kept) */
-  sent: Map<number, Map<EntityId, ViewEntity>>;
+  sent: Map<number, SnapshotBaseline>;
+  /** what its client can read beyond the first protocol (hello.caps) */
+  caps: number;
   /** newest sent snapshot the client confirmed holding (-1 = none: send full) */
   snapAck: number;
   /** snapshots sent since the one acknowledged last (or since the first, while none is) */
@@ -693,9 +694,8 @@ export class HostSession implements GameSession {
     }
     for (const peer of this.peers.values()) {
       peer.loaded = false;
-      peer.inputQueue = [];
+      peer.input = new InputPlayout();
       peer.lastFrame = null;
-      peer.starvedTicks = 0;
       peer.neutralized = false;
       peer.sent.clear();
       peer.snapAck = -1;
@@ -1160,13 +1160,11 @@ export class HostSession implements GameSession {
       warmUp: new WarmUp(this.timings.warmUp * 1000, now),
       rtt: null,
       pingSeq: 0,
-      inputQueue: [],
-      lastInputSeq: 0,
-      processedSeq: 0,
+      input: new InputPlayout(),
       lastFrame: null,
-      starvedTicks: 0,
       neutralized: false,
       sent: new Map(),
+      caps: 0,
       snapAck: -1,
       sinceAck: 0,
       snapsHeld: 0,
@@ -1410,6 +1408,7 @@ export class HostSession implements GameSession {
       this.reject(peer.id, 'versionMismatch');
       return;
     }
+    peer.caps = typeof msg.caps === 'number' && Number.isInteger(msg.caps) && msg.caps > 0 ? msg.caps : 0;
     const name = sanitizeName(typeof msg.name === 'string' ? msg.name : '');
     // server-run room: the secret the room was created with makes this seat the owner's
     const ownerClaim = this.isOwnerKey(msg.owner);
@@ -1637,21 +1636,7 @@ export class HostSession implements GameSession {
     peer.warmUp.beat();
     // delta baseline acknowledgement (only ticks we actually sent this match)
     if (pkt.snapAck !== undefined) this.onSnapAck(peer, pkt.snapAck);
-    const f = pkt.frame;
-    if (f.seq <= peer.lastInputSeq) return; // late / duplicate
-    // rescue edge actions from frames that were lost (seq-based dedup)
-    const actions = [];
-    const lost = pkt.history.filter((h) => h.seq > peer.lastInputSeq && h.seq < f.seq).sort((a, b) => a.seq - b.seq);
-    for (const h of lost) actions.push(...h.actions);
-    actions.push(...f.actions);
-    f.actions = actions;
-    peer.lastInputSeq = f.seq;
-    peer.inputQueue.push(f);
-    // bound input latency: merge the oldest frames' actions forward
-    while (peer.inputQueue.length > MAX_INPUT_QUEUE) {
-      const dropped = peer.inputQueue.shift() as InputFrame;
-      peer.inputQueue[0].actions = [...dropped.actions, ...peer.inputQueue[0].actions];
-    }
+    peer.input.push(pkt.frame, pkt.history);
   }
 
   // ── roles / hero select ──────────────────────────────────────────────────
@@ -1961,11 +1946,8 @@ export class HostSession implements GameSession {
     const rec = peer.seat === null ? undefined : this.seats.get(peer.seat);
     if (!rec) return;
     peer.loaded = false;
-    peer.inputQueue = [];
-    peer.lastInputSeq = 0;
-    peer.processedSeq = 0;
+    peer.input = new InputPlayout();
     peer.lastFrame = null;
-    peer.starvedTicks = 0;
     peer.neutralized = false;
     peer.sent.clear();
     peer.snapAck = -1;
@@ -2037,26 +2019,23 @@ export class HostSession implements GameSession {
     for (const peer of this.peers.values()) {
       if (peer.seat === null) continue;
       const rec = this.seats.get(peer.seat);
-      if (!rec || rec.peer !== peer.id) {
-        peer.inputQueue.length = 0;
-        continue;
-      }
-      const f = peer.inputQueue.shift();
+      if (!rec || rec.peer !== peer.id) continue;
+      const play = peer.input;
+      const f = play.next().apply;
       if (f) {
         // the player took the controls: the spawn shield ends before this input acts (MP2-1)
         if (this.shielded.has(rec.seat) && isActiveInput(f)) this.unshield(rec.seat);
         sim.setInput(rec.playerId, f);
-        peer.processedSeq = f.seq;
         peer.lastFrame = f;
-        peer.starvedTicks = 0;
         peer.neutralized = false;
         continue;
       }
       // silent client (hidden tab, stall, dying link): let go of its controls
-      if (!peer.neutralized && peer.lastFrame && ++peer.starvedTicks >= this.staleTicksFor(peer)) {
+      if (!peer.neutralized && peer.lastFrame && play.starvedTicks >= this.staleTicksFor(peer)) {
         const n = neutralInput(peer.lastFrame);
         if (n) sim.setInput(rec.playerId, n);
         peer.neutralized = true;
+        play.release();
       }
     }
     sim.step();
@@ -2068,11 +2047,11 @@ export class HostSession implements GameSession {
     if (events.length > 0) this.fanOutEvents(sim.tick, events);
     this.localView?.onStep();
 
-    this.snapAcc += SNAPSHOT_HZ / SIM_HZ;
-    if (this.snapAcc >= 1) {
-      this.snapAcc -= 1;
-      this.sendSnapshots();
-    }
+    // compact ones go out every tick; an older client gets the bigger old form less often
+    this.snapAcc += OLD_SNAPSHOT_HZ / SIM_HZ;
+    const old = this.snapAcc >= 1;
+    if (old) this.snapAcc -= 1;
+    this.sendSnapshots(old);
 
     if (this.phaseValue === 'playing') {
       const r = sim.result();
@@ -2145,7 +2124,8 @@ export class HostSession implements GameSession {
     }
   }
 
-  private sendSnapshots(): void {
+  /** One snapshot per loaded guest; `old`: this tick's turn of the clients without CAP_COMPACT too. */
+  private sendSnapshots(old: boolean): void {
     const sim = this.sim;
     const table = this.table;
     const t = this.transport;
@@ -2157,7 +2137,7 @@ export class HostSession implements GameSession {
       if (rec) pingByPlayer.set(rec.playerId, Math.round(peer.rtt));
     }
     for (const peer of this.peers.values()) {
-      if (peer.seat === null || !peer.loaded) continue;
+      if (peer.seat === null || !peer.loaded || !(old || peer.caps & CAP_COMPACT)) continue;
       const rec = this.seats.get(peer.seat);
       if (!rec || rec.peer !== peer.id) continue;
       if (this.snapshotHeld(peer, sim.tick)) {
@@ -2168,7 +2148,7 @@ export class HostSession implements GameSession {
         const raw = sim.snapshotFor(rec.playerId);
         const snap = {
           ...raw,
-          ackSeq: peer.processedSeq,
+          ackSeq: peer.input.ack,
           players: raw.players.map((p) => {
             const ping = pingByPlayer.get(p.playerId);
             return ping === undefined ? p : { ...p, ping };
@@ -2176,10 +2156,15 @@ export class HostSession implements GameSession {
         };
         // delta against the newest snapshot the client confirmed (full if none — or if so many were
         // sent since that the client may no longer hold it)
-        const baseEnts = peer.snapAck >= 0 && peer.sinceAck < RECEIVER_BASELINES ? peer.sent.get(peer.snapAck) : undefined;
-        const base = baseEnts ? { tick: peer.snapAck, ents: baseEnts } : null;
-        t.send(peer.id, encodeSnapshotMsg(snap, table, base), 'unreliable');
-        this.rememberSent(peer, snap.tick, snap.ents);
+        const base = (peer.snapAck >= 0 && peer.sinceAck < receiverBaselines(peer.caps) ? peer.sent.get(peer.snapAck) : undefined) ?? null;
+        if (peer.caps & CAP_COMPACT) {
+          const { data, parts } = encodeCompactSnapshot(snap, table, base, peer.input.gaps);
+          t.send(peer.id, data, 'unreliable');
+          this.rememberSent(peer, snap.tick, snap.ents, parts);
+        } else {
+          t.send(peer.id, encodeSnapshotMsg(snap, table, base), 'unreliable');
+          this.rememberSent(peer, snap.tick, snap.ents);
+        }
       } catch (err) {
         console.error('[net] snapshot failed', err);
       }
@@ -2190,11 +2175,11 @@ export class HostSession implements GameSession {
    * Keep what was sent as a potential delta baseline (bounded history: the oldest go, never
    * the acknowledged one — a lagging client keeps getting deltas against it, not full snapshots).
    */
-  private rememberSent(peer: PeerRec, tick: number, ents: readonly ViewEntity[]): void {
+  private rememberSent(peer: PeerRec, tick: number, ents: readonly ViewEntity[], parts?: SnapshotParts): void {
     const byId = new Map<EntityId, ViewEntity>();
     for (const e of ents) byId.set(e.id, e);
     peer.sent.delete(tick);
-    peer.sent.set(tick, byId);
+    peer.sent.set(tick, parts ? { tick, ents: byId, parts } : { tick, ents: byId });
     peer.sinceAck++;
     if (peer.sent.size <= DELTA_HISTORY + 1) return;
     for (const t of peer.sent.keys()) {

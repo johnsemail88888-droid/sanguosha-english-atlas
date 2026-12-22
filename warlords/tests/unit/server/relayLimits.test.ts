@@ -118,11 +118,11 @@ const frame = (to: string, payload: Uint8Array | string): Buffer => {
 };
 
 describe('relay limits: the numbers', () => {
-  it('as specified: 1 MB backlog, 64 KB frames, 8 seats + 4 rejoin slack, 8 sockets and 5 rooms a minute per address', () => {
+  it('as specified: 1 MB backlog, 64 KB frames, 8 seats + 8 rejoin slack, 12 sockets and 5 rooms a minute per address', () => {
     expect(TERMINATE_BACKLOG).toBe(1024 * 1024);
     expect(MAX_PAYLOAD).toBe(64 * 1024);
-    expect(MAX_PER_ROOM).toBe(8 + 4);
-    expect(MAX_SOCKETS_PER_IP).toBe(8);
+    expect(MAX_PER_ROOM).toBe(8 + 8);
+    expect(MAX_SOCKETS_PER_IP).toBe(12);
     expect(CREATES_PER_MIN).toBe(5);
     expect(MAX_ROOMS_PER_IP).toBe(2);
     // a room plays match after match all evening: the age cap is only a backstop
@@ -147,13 +147,13 @@ describe('relay limits: the numbers', () => {
 });
 
 describe('relay limits: per client address', () => {
-  it('≤ 8 sockets per address (HTTP 429 on the upgrade); a closed one frees its slot; loopback is exempt', async () => {
+  it('≤ MAX_SOCKETS_PER_IP sockets per address (HTTP 429 on the upgrade); a closed one frees its slot; loopback is exempt', async () => {
     const { srv, url } = await serve();
     const mine: Sock[] = [];
     for (let i = 0; i < MAX_SOCKETS_PER_IP; i++) mine.push(await open(url, '203.0.113.5'));
     expect(mine.every((s) => s.status === null && !s.closed())).toBe(true);
-    const ninth = await open(url, '203.0.113.5, 10.0.0.1');
-    expect(ninth.status).toBe(429);
+    const tooMany = await open(url, '203.0.113.5, 10.0.0.1');
+    expect(tooMany.status).toBe(429);
     // another address is not affected
     const other = await open(url, '203.0.113.6');
     expect(other.status).toBeNull();

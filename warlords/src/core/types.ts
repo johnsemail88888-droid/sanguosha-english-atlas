@@ -10,9 +10,10 @@ export type { Vec3 } from './math';
 
 export const SIM_HZ = 30;
 export const SIM_DT = 1 / SIM_HZ;
-export const SNAPSHOT_HZ = 20;
+/** Snapshots a second to every guest: one per tick (compact deltas, net/codec.ts). */
+export const SNAPSHOT_HZ = 30;
 export const INPUT_HZ = 30;
-/** Clients render remote entities this far in the past (seconds) for interpolation. */
+/** Clients start out rendering remote entities this far in the past (seconds); then the link decides (net/snapshotClock.ts). */
 export const INTERP_DELAY = 0.1;
 export const PROTOCOL_VERSION = 1;
 
@@ -681,6 +682,11 @@ export interface Snapshot {
   time: number;
   /** last InputFrame.seq processed for the receiving player */
   ackSeq: number;
+  /**
+   * (optional) bit i: input frame ackSeq − i had not arrived when its tick came — the host repeated
+   * the one before, and what was pressed in it (jump, dodge…) is still to happen.
+   */
+  ackGaps?: number;
   ents: ViewEntity[];
   zone: ZoneView;
   you: PrivateHeroView | null;

@@ -409,19 +409,24 @@ reload, Q, E, G, interact, item bar, squad button (cycles order). Auto-detected.
 
 - **Host-authoritative**: the host runs the sim at 30 Hz. The host player is local (zero latency).
 - Clients send `InputFrame` at 30 Hz (unreliable channel; actions duplicated across the next 3
-  frames with seq-based dedup so edge events survive loss).
-- Host sends each client a `Snapshot` at 20 Hz (unreliable; binary-encoded, quantized) and all
-  `GameEvent`s on the reliable channel.
-- Clients render remote entities `INTERP_DELAY` (100 ms) in the past with interpolation; the local
-  hero is **predicted** using the shared movement function from `sim/physics.ts`
+  frames with seq-based dedup so edge events survive loss). The host plays one numbered frame per
+  tick (`net/inputPlayout.ts`): a late frame is stood in for by the newest one, its key presses
+  come with the next; how long frames wait follows the link.
+- Host sends each client a `Snapshot` every tick (30 Hz; unreliable; binary-encoded, quantized,
+  only what changed since one the client has) and all `GameEvent`s on the reliable channel. A
+  client that does not say `CAP_COMPACT` in its hello gets the older, bigger form at 20 Hz.
+- Clients render remote entities 40–250 ms in the past (`net/snapshotClock.ts`: as little as the
+  link allows; `INTERP_DELAY` 100 ms is the first guess) with interpolation; the local hero is
+  **predicted** — dodges included — using the shared movement function from `sim/physics.ts`
   (`predictMove`) and reconciled with `ackSeq` + replay; small errors are smoothed.
 - Local shots play muzzle/tracer/sound instantly; the host resolves hits with **lag
-  compensation** (rewind hero/troop positions to `viewTick`, max 250 ms).
+  compensation** (rewind hero/troop positions to `viewTick`, max 400 ms).
 - Hidden information: snapshots never contain another player's role unless public.
 - Transports (`src/net/`): `LoopbackTransport` (single player / tests), `PeerTransport`
   (PeerJS; host id `sgwl-<ROOM>`; configurable signalling server; ICE servers include
   China-reachable STUN: stun.miwifi.com, stun.chat.bilibili.com, stun.cloudflare.com, Google),
-  `WsTransport` (relay through `server/server.mjs` rooms). Disconnected humans are replaced by bots;
+  `WsTransport` (relay through `server/server.mjs` rooms; a guest has two sockets, snapshots take
+  turns on them, so that a lost packet holds up one of them only). Disconnected humans are replaced by bots;
   rejoining with the same name reclaims the seat.
 
 ## 12. Art direction

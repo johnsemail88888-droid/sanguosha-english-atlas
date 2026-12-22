@@ -16,7 +16,7 @@ import { flatMap, testHeroPool, waitFor } from './fixtures';
 // @ts-expect-error plain .mjs without type declarations
 import { startServer } from '../../../server/server.mjs';
 // @ts-expect-error plain .mjs without type declarations
-import { createRelay, HEARTBEAT_MISSES, HOST_HEARTBEAT_MISSES, UNRELIABLE_BACKLOG as RELAY_BACKLOG } from '../../../server/relay.mjs';
+import { createRelay, HEARTBEAT_MISSES, HOST_HEARTBEAT_MISSES, MAX_PER_ROOM, UNRELIABLE_BACKLOG as RELAY_BACKLOG } from '../../../server/relay.mjs';
 
 interface Server {
   port: number;
@@ -150,9 +150,9 @@ describe('ws relay (raw sockets)', () => {
     await waitFor(() => host.ctrl.length > 0);
     const code = (host.ctrl[0] as { code: string }).code;
     const clients: Awaited<ReturnType<typeof rawSocket>>[] = [];
-    // 7 guests + the host fill the 8 seats; 4 more sockets fit (a dropped guest rejoins on a
+    // 7 guests + the host fill the 8 seats; ROOM_SLACK more sockets fit (a dropped guest rejoins on a
     // new socket while the relay still holds its old one — the host enforces the seats)
-    for (let i = 0; i < 7 + 4; i++) {
+    for (let i = 0; i < MAX_PER_ROOM - 1; i++) {
       const c = await rawSocket();
       c.ws.send(JSON.stringify({ op: 'join', v: 1, code }));
       clients.push(c);
