@@ -3,7 +3,7 @@ name: tmp ui shots
 on:
   push:
     branches: [claude/warlords-ui-redesign]
-    paths: ['warlords/tests/e2e/tmp/**', '.github/workflows/tmp-ui-shots.yml']
+    paths: ['warlords/tests/e2e/uishots/**', '.github/workflows/tmp-ui-shots.yml']
 permissions:
   contents: write
 concurrency:
@@ -31,7 +31,7 @@ jobs:
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
       - run: npx playwright install --with-deps chromium
-      - run: mkdir -p tests/e2e/tmp && cp ../spec/warlords/tests/e2e/tmp/* tests/e2e/tmp/ && npx playwright test tmp/shots
+      - run: mkdir -p tests/e2e/uishots && cp ../spec/warlords/tests/e2e/uishots/* tests/e2e/uishots/ && npx playwright test uishots/shots
         env: { VITE_OFFICIAL_RELAY: '', VITE_OFFICIAL_WEB: '' }
       - if: always()
         working-directory: .
