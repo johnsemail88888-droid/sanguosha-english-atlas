@@ -435,8 +435,12 @@ function load(): UserSettings {
       // one touch ADS slider became three (by magnification): the old value goes on for all of them
       const old = typeof parsed.touchAds === 'number' ? parsed.touchAds : DEFAULT_SETTINGS.touchAds;
       const touch = {
-        touchAds2: parsed.touchAds2 ?? old,
-        touchAds4: parsed.touchAds4 ?? old,
+        touchLook: num(parsed.touchLook, 0.05, 10, DEFAULT_SETTINGS.touchLook),
+        touchAds: num(old, 0.05, 10, DEFAULT_SETTINGS.touchAds),
+        touchAds2: num(parsed.touchAds2, 0.05, 10, num(old, 0.05, 10, 1)),
+        touchAds4: num(parsed.touchAds4, 0.05, 10, num(old, 0.05, 10, 1)),
+        touchFire: num(parsed.touchFire, 0.05, 10, DEFAULT_SETTINGS.touchFire),
+        touchFree: num(parsed.touchFree, 0.05, 10, DEFAULT_SETTINGS.touchFree),
         touchLayouts: cleanTouchLayouts(parsed.touchLayouts),
         touchLayoutSlot: Math.round(num(parsed.touchLayoutSlot, 0, TOUCH_LAYOUT_SLOTS - 1, 0)),
       };

@@ -294,6 +294,8 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
   };
   const fireLift = (cancelled: boolean): void => {
     if (firing === 0 || --firing > 0) return;
+    // (「开镜时」: the left button stayed for the finger on it; the sights may be down by now)
+    syncLeftFire();
     if (!fireRelease) {
       sink.setHeld('fire', false);
       return;
@@ -406,30 +408,41 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     const r = cancelBtn.getBoundingClientRect();
     return r.width > 0 && Math.hypot(ev.clientX - (r.x + r.width / 2), ev.clientY - (r.y + r.height / 2)) <= r.width * 0.6;
   };
+  /** the aimed skills held now (the cancel button stays for the last of them) */
+  const heldSkills = new Set<AbilitySlot>();
   /** Q / E / G: short skill name, the key letter in a corner, cooldown sweep + seconds */
   const abilityBtn = (slot: AbilitySlot, key: string, ctl: TouchControlId): AbilityBtn => {
     const cd = h('i', { class: 'cd' });
     let aiming = false;
+    // a skill button placed under the cancel button: only a finger that came from outside cancels
+    let armed = false;
     const b = btn(`ab ab-${slot}`, {
       ctl,
       text: key,
-      down: () => {
+      down: (ev) => {
         aiming = sink.skillDown ? sink.skillDown(slot) : (push({ a: 'ability', slot }), false);
         if (!aiming) return;
         b.classList.add('aiming');
+        heldSkills.add(slot);
         cancelBtn.classList.remove('over');
         setClass(cancelBtn, 'sg-hidden', false);
+        armed = !overCancel(ev);
       },
       move: (dx, dy, ev) => {
         look(dx, dy);
-        if (aiming) setClass(cancelBtn, 'over', overCancel(ev));
+        if (!aiming) return;
+        const over = overCancel(ev);
+        if (!over) armed = true;
+        setClass(cancelBtn, 'over', over && armed);
       },
       up: (cancelled, ev) => {
         b.classList.remove('aiming');
         if (!aiming) return;
         aiming = false;
-        const drop = cancelled || !ev || overCancel(ev);
-        setClass(cancelBtn, 'sg-hidden', true);
+        const drop = cancelled || !ev || (armed && overCancel(ev));
+        heldSkills.delete(slot);
+        cancelBtn.classList.remove('over');
+        setClass(cancelBtn, 'sg-hidden', heldSkills.size === 0);
         sink.skillUp?.(slot, drop);
       },
     });
@@ -513,6 +526,34 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
   const lootEl = h('div', { class: 'loot-list', data: { ctl: 'loot' } });
   let lootKey = '';
   const LOOT_SLOP = 12;
+  /** a finger rests on a row: the list holds still under it */
+  let lootHeld = 0;
+  const lootReleases = new Set<() => void>();
+  releases.push(() => {
+    for (const r of [...lootReleases]) r();
+  });
+  /** what lies in reach now (the list itself may be held still) */
+  let lootNow: ReadonlySet<number> = new Set();
+  // The sim takes the next best thing when the named one is gone (a double tap, a slow line), so a
+  // tap counts once: that thing waits until it has left the list, everything else for a moment.
+  const LOOT_TAP_GAP = 400;
+  const LOOT_RETRY = 2500;
+  let lootTapAt = -Infinity;
+  const lootTaken = new Map<number, number>();
+  /** After a swap the old piece lands beside you, not yours to take for a moment: it gets no row yet. */
+  const SWAP_QUIET = 1700;
+  let swapped: { until: number; known: ReadonlySet<number>; gear: ReadonlySet<string | null | undefined> } | null = null;
+  let lastMe: PrivateHeroView | null = null;
+  const myGear = (): Set<string | null | undefined> => new Set([...(lastMe?.weapons ?? []).map((w) => w?.id), ...(lastMe?.items ?? []).map((i) => i?.id), lastMe?.armor, lastMe?.mount]);
+  const takeRow = (row: LootRow): void => {
+    const now = performance.now();
+    if (!lootNow.has(row.id) || now - lootTapAt < LOOT_TAP_GAP || now < (lootTaken.get(row.id) ?? 0)) return;
+    lootTapAt = now;
+    lootTaken.set(row.id, now + LOOT_RETRY);
+    if (row.verb === 'swap') swapped = { until: now + SWAP_QUIET, known: lootNow, gear: myGear() };
+    if (sink.interactWith) sink.interactWith(row.id);
+    else push({ a: 'interact' });
+  };
   const lootRow = (row: LootRow): HTMLElement => {
     const art = h('span', { class: 'lr-art' });
     const name = row.itemId ? gearName(row.itemId) : '';
@@ -527,11 +568,20 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     let pid: number | null = null;
     let last = { x: 0, y: 0 };
     let moved = 0;
+    const letGo = (): void => {
+      if (pid === null) return;
+      pid = null;
+      lootHeld--;
+      lootReleases.delete(letGo);
+      r.classList.remove('down');
+    };
     r.addEventListener('pointerdown', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
       if (pid !== null) return;
       pid = ev.pointerId;
+      lootHeld++;
+      lootReleases.add(letGo);
       last = { x: ev.clientX, y: ev.clientY };
       moved = 0;
       r.classList.add('down');
@@ -547,18 +597,21 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       const dy = ev.clientY - last.y;
       last = { x: ev.clientX, y: ev.clientY };
       moved += Math.hypot(dx, dy);
-      if (moved > LOOT_SLOP) {
-        r.classList.remove('down');
-        look(dx, dy);
+      if (moved <= LOOT_SLOP) return;
+      // a drag, not a tap: the look zone takes the finger over, the list is free to change
+      letGo();
+      look(dx, dy);
+      lookers.set(ev.pointerId, last);
+      try {
+        lookZone.setPointerCapture(ev.pointerId);
+      } catch {
+        /* ignore */
       }
     });
     const end = (ev: PointerEvent): void => {
       if (ev.pointerId !== pid) return;
-      pid = null;
-      r.classList.remove('down');
-      if (ev.type !== 'pointerup' || moved > LOOT_SLOP) return;
-      if (sink.interactWith) sink.interactWith(row.id);
-      else push({ a: 'interact' });
+      letGo();
+      if (ev.type === 'pointerup') takeRow(row);
     };
     r.addEventListener('pointerup', end);
     r.addEventListener('pointercancel', end);
@@ -754,6 +807,7 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       sink.setHeld('ads', false);
     }
     if (adsOn) setAds(false);
+    syncLeftFire();
     lookers.clear();
   };
   if (!opts.edit && typeof window !== 'undefined') {
@@ -779,10 +833,19 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     syncLeftFire();
     if (!opts.edit) applyLayout(pad, s.touchLayouts[s.touchLayoutSlot]);
   };
-  applySettings(settings.get());
   if (!opts.edit) cleanup.push(settings.subscribe(applySettings));
 
   container.appendChild(el);
+  applySettings(settings.get());
+  /** measured again: another screen size, or a control that was hidden when it was placed */
+  const refit = (): void => {
+    const s = settings.get();
+    if (!opts.edit) applyLayout(pad, s.touchLayouts[s.touchLayoutSlot]);
+  };
+  if (!opts.edit && typeof window !== 'undefined') {
+    window.addEventListener('resize', refit);
+    cleanup.push(() => window.removeEventListener('resize', refit));
+  }
   sink.setTouchMode(true);
 
   let lordKey = '';
@@ -854,6 +917,7 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     update(me) {
       if (!me) return;
       activeSlot = me.activeSlot;
+      lastMe = me;
       const wid = me.weapons[me.activeSlot]?.id;
       weaponDef = wid ? WEAPON_BY_ID[wid] : undefined;
       const def = HERO_BY_ID[me.heroId];
@@ -869,6 +933,7 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       if (lk !== lordKey) {
         lordKey = lk;
         setClass(abG.el, 'sg-hidden', !showLord);
+        refit();
       }
       if (g && showLord) updateAbility(abG, g, me);
       const lang = getLang();
@@ -909,7 +974,8 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     setVisible(on) {
       setClass(el, 'sg-hidden', !on);
       // overlays release every held input (InputController.releaseAll): mirror that here
-      if (!on) releaseAll();
+      if (on) refit();
+      else releaseAll();
     },
     denied(abilityId) {
       for (const b of [abQ, abE, abG]) if (b.labelKey.startsWith(`${abilityId}|`)) flashDenied(b.el);
@@ -924,11 +990,20 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       labelFor(interact, 'interact');
       setClass(interact, 'ready', kind !== 'selfRevive');
     },
-    setLoot(rows) {
+    setLoot(all) {
+      let rows = all;
+      lootNow = new Set(all.map((r) => r.id));
+      for (const id of lootTaken.keys()) if (!lootNow.has(id)) lootTaken.delete(id);
+      if (swapped) {
+        const s = swapped;
+        if (performance.now() > s.until) swapped = null;
+        else rows = all.filter((r) => s.known.has(r.id) || !s.gear.has(r.itemId));
+      }
+      if (lootHeld > 0) return;
       const key = rows.map((r) => `${r.id}:${r.itemId}:${r.verb}:${r.drops ?? ''}`).join('|') + getLang();
       if (key === lootKey) return;
       lootKey = key;
-      // rows that stay keep their element (a finger may be on one)
+      // rows that stay keep their element
       const old = new Map([...lootEl.children].map((c) => [(c as HTMLElement).dataset.key ?? '', c as HTMLElement]));
       lootEl.replaceChildren(
         ...rows.map((r) => {

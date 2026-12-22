@@ -108,17 +108,18 @@ export const TOUCH_CSS = /* css */ `
 .sg-touch .order { left: ${b(1.65)}; top: calc(100% - clamp(80px, 22vmin, 130px) - 64px - ${b(0.86)}); width: ${b(0.86)}; height: ${b(0.86)}; background: rgba(46, 139, 87, 0.45); }
 .sg-touch .mark { left: ${b(2.62)}; top: calc(100% - clamp(80px, 22vmin, 130px) - 64px - ${b(0.86)}); width: ${b(0.86)}; height: ${b(0.86)}; }
 
-/* something to do here (打开 / 救援 / 招魂 / 呼救): the button comes up beside the skills */
-.sg-touch .interact { right: ${b(4.72)}; bottom: ${b(2.45)}; width: ${b(1.12)}; height: ${b(1.12)}; background: rgba(46, 125, 72, 0.85); border-color: #c8f0cf; color: #f2fff4; box-shadow: 0 0 10px rgba(140, 230, 160, 0.45); }
+/* something to do here (打开 / 救援 / 招魂 / 呼救): the button comes up over the skills */
+.sg-touch .interact { right: ${b(3.0)}; bottom: ${b(3.65)}; width: ${b(1.12)}; height: ${b(1.12)}; background: rgba(46, 125, 72, 0.85); border-color: #c8f0cf; color: #f2fff4; box-shadow: 0 0 10px rgba(140, 230, 160, 0.45); }
 .sg-touch .interact.idle { display: none; }
 
 /* ── pickup list ───────────────────────────────────────── */
-.sg-touch .loot-list { right: ${b(4.45)}; bottom: ${b(2.55)}; width: clamp(118px, 21vw, 220px); display: flex; flex-direction: column-reverse; gap: 4px; }
+.sg-touch .loot-list { right: ${b(4.45)}; bottom: ${b(2.55)}; width: clamp(118px, 21vw, 220px); display: flex; flex-direction: column-reverse; gap: 4px; --lrh: max(34px, ${b(0.74)}); height: calc(var(--lrh) * 4 + 12px); }
+/* (room for a full list whatever lies there: the best row keeps its place, a moved list stays on the screen) */
 /* narrow phones: it would reach the crosshair — over the skill buttons instead */
-@media (max-width: 760px) { .sg-touch .loot-list { right: ${b(3.0)}; bottom: ${b(3.62)}; width: calc(50vw - var(--sx) - ${b(3.0)} - 34px); } }
-/* beside a button that opens / revives: the rows go above it */
-.sg-touch .tc:has(> .interact:not(.idle)) .loot-list { bottom: ${b(3.72)}; }
-.sg-touch .lr { --rc: #d6ad52; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; height: max(34px, ${b(0.74)}); padding: 0 7px 0 5px; border-radius: 6px; background: linear-gradient(90deg, rgba(18, 12, 7, 0.86), rgba(18, 12, 7, 0.66)); border: 1px solid rgba(214, 173, 82, 0.45); border-left: 3px solid var(--rc); color: #f5ead0; font-size: max(11px, ${b(0.25)}); touch-action: none; }
+@media (max-width: 760px) { .sg-touch .loot-list { right: ${b(3.0)}; bottom: ${b(3.62)}; width: calc(50vw - var(--sx) - ${b(3.0)} - 34px); height: calc(var(--lrh) * 2 + 4px); } }
+/* a button that opens / revives stands where the narrow list does: the rows go above it */
+@media (max-width: 760px) { .sg-touch .tc:has(> .interact:not(.idle)) .loot-list { bottom: ${b(4.85)}; } }
+.sg-touch .lr { --rc: #d6ad52; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; flex: none; height: var(--lrh); padding: 0 7px 0 5px; border-radius: 6px; background: linear-gradient(90deg, rgba(18, 12, 7, 0.86), rgba(18, 12, 7, 0.66)); border: 1px solid rgba(214, 173, 82, 0.45); border-left: 3px solid var(--rc); color: #f5ead0; font-size: max(11px, ${b(0.25)}); touch-action: none; }
 .sg-touch .lr.down { background: rgba(46, 125, 72, 0.92); }
 .sg-touch .lr-art { width: 24px; }
 .sg-touch .lr-art.weapon { width: 42px; }

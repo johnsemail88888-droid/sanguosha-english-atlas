@@ -125,7 +125,7 @@ export const TOUCH_CONTROLS: readonly TouchControlRow[] = [
   { caps: ['dodge'], zh: '闪避翻滚，短暂无敌 · 2 次充能，8 秒恢复', en: 'Dodge roll, brief invulnerability · 2 charges, 8 s recharge' },
   { caps: ['reload'], zh: '装弹', en: 'Reload' },
   { caps: ['swap'], zh: '屏幕下方的武器栏：点一下切枪，看子弹也在这里', en: 'The two weapons at the bottom, with their rounds: tap one to switch to it' },
-  { caps: [['Q', 'Q'], ['E', 'E'], ['G', 'G']], zh: '武将技能（G：主公技，仅主公）。要瞄准的技能按住看落点，拖动调整，松手施放，拖到「取消」不放', en: 'Hero skills (G: lord skill, Lord only). Aimed ones: hold to see where it lands, drag to adjust, let go to cast, let go on Cancel to drop it' },
+  { caps: [['Q', 'Q'], ['E', 'E'], ['G', 'G']], zh: '武将技能（G：主公技，仅主公）。要瞄准的技能按住看落点，拖动调整，松手施放；拖到「取消」再松手，就不放技能', en: 'Hero skills (G: lord skill, Lord only). Aimed ones: hold to see where it lands, drag to adjust, let go to cast, let go on Cancel to drop it' },
   { caps: [['小眼睛', 'Eye']], zh: '小地图旁的小眼睛：按住拖动看四周，不改变跑的方向，松手回正', en: 'The eye by the minimap: hold and drag to look around without turning; let go to swing back' },
   { caps: [['拾取', 'Take']], zh: '准星右侧的列表：点哪件拿哪件（脚边的锦囊会自动捡）', en: 'The list right of the crosshair: tap the thing you want (cards at your feet are picked up by themselves)' },
   { caps: ['interact'], zh: '打开锦囊 / 按住救援 / 招魂：有事可做时才出现', en: 'Open chests / hold to revive / recall: it shows only when there is something to do' },

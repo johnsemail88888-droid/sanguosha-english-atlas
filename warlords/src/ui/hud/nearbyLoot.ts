@@ -1,7 +1,7 @@
 // The touch pickup list: what lies in reach, one row each (weapons, armor, mounts, cards), so a thumb
 // takes the very thing it wants instead of whatever 「拾取」 would pick. Pure logic; ui/touch.ts draws it.
 import type { EntityId, PrivateHeroView, ViewEntity } from '../../core/types';
-import { VF_DEAD, VF_DOWNED, VF_OPENED, VF_SOUL } from '../../core/types';
+import { VF_AIRBORNE, VF_DEAD, VF_DOWNED, VF_OPENED, VF_SOUL } from '../../core/types';
 import { ARMOR_BY_ID, ITEM_BY_ID, MOUNT_BY_ID, WEAPON_BY_ID } from '../../data';
 import { AIRDROP_RANGE, CRATE_RANGE, INTERACT_FACING_WEIGHT, LOOT_RANGE, REVIVE_RANGE, deriveInteract } from './logic';
 
@@ -41,7 +41,7 @@ export function nearbyLoot(me: PrivateHeroView | null, pos: { x: number; y: numb
     const reach = e.kind === 'loot' ? LOOT_RANGE : e.kind === 'crate' ? CRATE_RANGE : e.kind === 'airdrop' ? AIRDROP_RANGE : e.kind === 'hero' ? REVIVE_RANGE : 0;
     if (reach === 0 || d > reach) continue;
     if (e.kind === 'hero' && !(e.flags & VF_DOWNED) && !(e.flags & VF_SOUL && e.flags & VF_DEAD)) continue;
-    if ((e.kind === 'crate' || e.kind === 'airdrop') && e.flags & VF_OPENED) continue;
+    if ((e.kind === 'crate' || e.kind === 'airdrop') && e.flags & (VF_OPENED | VF_AIRBORNE)) continue;
     const cos = facing && d > 1e-3 ? (dx * fx + dz * fz) / d : 1;
     const score = d + (1 - cos) * INTERACT_FACING_WEIGHT;
     rivals.push({ id: e.id, score });

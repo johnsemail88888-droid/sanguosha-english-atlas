@@ -1,20 +1,31 @@
-name: tmp before shots
+name: tmp shots
 on:
   push:
     branches: [claude/mobile-controls]
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: tmp-shots
+  cancel-in-progress: true
 jobs:
-  before:
+  shots:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: before, ref: main, run: 'npx playwright test before; npx playwright test game-mobile -g "touch HUD"' }
+          - { name: controls, ref: '', run: 'npx playwright test touch-controls' }
+          - { name: harness, ref: '', run: 'npx playwright test ui-harness -g "touch|phone|NP-11|PLATFORM"' }
+          - { name: match, ref: '', run: 'npx playwright test game-mobile' }
     defaults:
       run:
         working-directory: warlords
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: main
+          ref: ${{ matrix.ref }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -22,8 +33,9 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
-      - run: npx playwright install --with-deps chromium
-      - run: |
+      - run: npx playwright install --with-deps chromium webkit
+      - if: matrix.name == 'before'
+        run: |
           cat > tests/e2e/before.spec.ts <<'T'
           import { test, chromium } from '@playwright/test';
           import { createServer } from 'vite';
@@ -47,10 +59,19 @@ jobs:
             await s.close();
           });
           T
-          npx playwright test before
-          npx playwright test game-mobile -g "touch HUD" || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: before
-          path: warlords/test-results/
+      - run: ${{ matrix.run }}
+        env:
+          VITE_OFFICIAL_RELAY: ''
+          VITE_OFFICIAL_WEB: ''
+      - if: always()
+        working-directory: .
+        env:
+          NAME: ${{ matrix.name }}
+          TOKEN: ${{ github.token }}
+        run: |
+          B=tmp-mobile-shots-$NAME
+          mkdir out && cd out && git init -q -b "$B"
+          find ../warlords/test-results -name '*.png' | while read -r f; do cp "$f" "$(basename "$f")"; done
+          git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A && git commit -qm "screenshots (temporary)" --allow-empty
+          git push -qf "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" "$B"

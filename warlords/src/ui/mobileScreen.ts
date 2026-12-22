@@ -9,7 +9,9 @@ export function fillScreenOnTouch(el: HTMLElement): () => void {
   const root = document.documentElement;
   if (typeof root.requestFullscreen !== 'function') return () => undefined;
   let entered = false;
-  const go = (): void => {
+  const go = (ev: PointerEvent): void => {
+    // (touch controls on a desktop: the mouse asks for nothing)
+    if (ev.pointerType === 'mouse') return;
     el.removeEventListener('pointerup', go, true);
     if (document.fullscreenElement) return;
     void root

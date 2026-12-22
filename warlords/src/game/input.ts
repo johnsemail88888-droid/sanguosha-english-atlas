@@ -943,7 +943,7 @@ export class InputController implements InputSink {
     this.gyroYaw = this.gyroPitch = 0;
     if (!this.touchMode || s.gyro === 'off' || (gy === 0 && gp === 0)) return;
     if (s.gyro === 'scoped' && aim.blend < 0.5) return;
-    const k = s.gyroGain * adsSensitivityMul(aim.zoom, fov, 1 + (touchScopeSens(aim.stepZoom, s) - 1) * aim.blend, s.adsCoef);
+    const k = s.gyroGain * adsSensitivityMul(aim.zoom, fov, 1, s.adsCoef);
     this.state.yaw = wrapAngle(this.state.yaw + gy * k);
     this.state.pitch = clamp(this.state.pitch + gp * k, -PITCH_CLAMP, PITCH_CLAMP);
   }

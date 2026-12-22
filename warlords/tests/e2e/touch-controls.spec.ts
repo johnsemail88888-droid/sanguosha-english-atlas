@@ -17,7 +17,6 @@ const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chro
 let server: ViteDevServer;
 let browser: Browser;
 
-test.describe.configure({ mode: 'serial' });
 test.setTimeout(240_000);
 
 test.beforeAll(async () => {
@@ -78,12 +77,21 @@ const CONTROLS = '.sg-touch .tbtn:not(.sg-hidden), .sg-touch .lr, .hud-touchbar 
 /** Put a chest-less pile (weapon, armor, card) at the hero's feet so the pickup list shows. */
 const dropLoot = (page: Page): Promise<void> =>
   page.evaluate(() => {
-    type V = { myId: number; ents: Map<number, Record<string, unknown>> };
+    type V = { myId: number; ents: Map<number, Record<string, unknown>>; add(e: Record<string, unknown>): void };
     const v = (window as unknown as { __ui: { deps: { lastSession: { view: V } } } }).__ui.deps.lastSession.view;
     const me = v.ents.get(v.myId) as { x: number; y: number; z: number; yaw: number };
     const base = { kind: 'loot', yaw: 0, pitch: 0, speed: 0, hp: 1, maxHp: 1, shield: 0, flags: 0, y: me.y };
     const f = [-Math.sin(me.yaw), -Math.cos(me.yaw)];
-    ['zhuge', 'renwang', 'wuzhong'].forEach((sub, i) => v.ents.set(900 + i, { ...base, id: 900 + i, sub, x: me.x + f[0] * (0.8 + i * 0.3), z: me.z + f[1] * (0.8 + i * 0.3) }));
+    ['zhuge', 'renwang', 'wuzhong'].forEach((sub, i) => v.add({ ...base, id: 900 + i, sub, x: me.x + f[0] * (0.8 + i * 0.3), z: me.z + f[1] * (0.8 + i * 0.3) }));
+  });
+
+/** A chest within reach: the 互动 button comes up. */
+const dropCrate = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    type V = { myId: number; ents: Map<number, Record<string, unknown>>; add(e: Record<string, unknown>): void };
+    const v = (window as unknown as { __ui: { deps: { lastSession: { view: V } } } }).__ui.deps.lastSession.view;
+    const me = v.ents.get(v.myId) as { x: number; y: number; z: number; yaw: number };
+    v.add({ kind: 'crate', id: 950, sub: '1', yaw: 0, pitch: 0, speed: 0, hp: 1, maxHp: 1, shield: 0, flags: 0, y: me.y, x: me.x - Math.sin(me.yaw) * 0.6, z: me.z - Math.cos(me.yaw) * 0.6 });
   });
 
 interface Frame {
@@ -163,9 +171,9 @@ const SCREENS: readonly [string, number, number, Insets][] = [
   ['tablet-large', 1366, 1024, { l: 0, r: 0, b: 20 }],
 ];
 
-async function checkLayout(o: Opened, at: string, w: number, h: number, ins: Insets): Promise<string[]> {
+async function checkLayout(o: Opened, at: string, w: number, h: number, ins: Insets, loot = true): Promise<string[]> {
   const { page } = o;
-  await dropLoot(page);
+  if (loot) await dropLoot(page);
   await expect(page.locator('.sg-touch .lr').first()).toBeVisible();
   const all = await rects(page, CONTROLS);
   const problems: string[] = [];
@@ -191,6 +199,10 @@ test('every control sits inside the notches, clear of the others, on ten screens
       const at = `${name} ${w}×${h} ${lang}`;
       problems.push(...(await checkLayout(o, at, w, h, ins)));
       await o.page.screenshot({ path: test.info().outputPath(`hud-${name}-${lang}.png`) });
+      await dropCrate(o.page);
+      await expect(o.page.locator('.sg-touch .interact')).toBeVisible();
+      problems.push(...(await checkLayout(o, `${at} + chest`, w, h, ins, false)));
+      if (lang === 'zh') await o.page.screenshot({ path: test.info().outputPath(`chest-${name}.png`) });
       expect(o.errors, at).toEqual([]);
       await o.close();
     }
@@ -391,6 +403,13 @@ test('pickup list and weapon bar: the tapped thing, the tapped gun', async () =>
   await f.up(2);
   expect((await actions(page)).filter((a) => a === 'interact').length).toBe(before + 1);
   expect(await page.evaluate(() => (window as unknown as { __ui: { deps: { lastSession: { view: { __hit?: number } } } } }).__ui.deps.lastSession.view.__hit)).toBe(901);
+  // a second tap on the thing just taken (still listed for a moment) does nothing: the sim would take the next best
+  await f.down(4, r2.x, r2.y);
+  await f.up(4);
+  await page.waitForTimeout(600);
+  await f.down(5, r2.x, r2.y);
+  await f.up(5);
+  expect((await actions(page)).filter((a) => a === 'interact').length).toBe(before + 1);
   // the other gun
   const g = await centre(page, '.sg-touch .tw[data-slot="1"]');
   await f.down(3, g.x, g.y);
@@ -446,6 +465,21 @@ test('the other schemes and aim modes', async () => {
   await expect(page.locator('.sg-touch .fire-l')).toBeVisible();
   s = await frame(page);
   expect(s.buttons & B.ADS).toBeTruthy();
+  // sights down with the left button held: it stays for the finger, then goes
+  const fl = await centre(page, '.sg-touch .fire-l');
+  await f.down(6, fl.x, fl.y);
+  await f.down(7, ads.x, ads.y);
+  await f.up(7);
+  await expect(page.locator('.sg-touch .fire-l')).toBeVisible();
+  await f.up(6);
+  await expect(page.locator('.sg-touch .fire-l')).toBeHidden();
+  // a layout saved on another screen: the control stays whole on this one
+  await set({ touchLayouts: [{ stick: { x: 0.1, y: 0.95, s: 1.4, o: 1 }, fire: { x: 0.99, y: 0.99, s: 1.2, o: 1 } }, {}, {}] });
+  for (const r of await rects(page, '.sg-touch .stick-base, .sg-touch .fire')) {
+    expect(r.x, r.cls).toBeGreaterThanOrEqual(-1);
+    expect(r.x + r.width, r.cls).toBeLessThanOrEqual(845);
+    expect(r.y + r.height, r.cls).toBeLessThanOrEqual(391);
+  }
   expect(errors).toEqual([]);
   await close();
 });

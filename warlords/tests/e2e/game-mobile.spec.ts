@@ -118,7 +118,8 @@ test('phone 844×390: fresh profile is low quality; title, setup and lobby fit t
     });
     expect(visibleSeats, '≥ 4 seats visible at 960×540').toBeGreaterThanOrEqual(4);
     await page.screenshot({ path: test.info().outputPath('lobby-960x540.png') });
-    expect(relevantErrors(errors)).toEqual([]);
+    // (this relay runs no rooms itself, HEADLESS=0: it answers 503 and the page hosts, by design)
+    expect(relevantErrors(errors).filter((e) => !/status of 503 .*\/api\/rooms$/.test(e))).toEqual([]);
   } finally {
     await g.ctx.close();
   }

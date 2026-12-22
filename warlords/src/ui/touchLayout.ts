@@ -55,7 +55,14 @@ export function placeAt(cx: number, cy: number, size: { width: number; height: n
   return { x: r(x), y: r(y), s: r(s), o: r(clamp(opacity, PLACE_MIN_OPACITY, 1)) };
 }
 
-/** Put one control where the layout says; `undefined` = its default place (the stylesheet). */
+/** A centre at `share` of the safe area, kept half of `size` px away from both edges. */
+export function keepIn(share: number, size: number): string {
+  const at = `${(share * 100).toFixed(2)}%`;
+  const half = `${(size / 2).toFixed(1)}px`;
+  return size > 0 ? `clamp(${half}, ${at}, max(${half}, calc(100% - ${half})))` : at;
+}
+
+/** Put one control where the layout says (whole on this screen, whatever screen it was saved on); `undefined` = its default place (the stylesheet). */
 export function applyPlace(el: HTMLElement, p: TouchPlace | undefined): void {
   const st = el.style;
   if (!p) {
@@ -63,8 +70,8 @@ export function applyPlace(el: HTMLElement, p: TouchPlace | undefined): void {
     el.classList.remove('moved');
     return;
   }
-  st.left = `${(p.x * 100).toFixed(2)}%`;
-  st.top = `${(p.y * 100).toFixed(2)}%`;
+  st.left = keepIn(p.x, (el.offsetWidth || 0) * p.s);
+  st.top = keepIn(p.y, (el.offsetHeight || 0) * p.s);
   st.right = 'auto';
   st.bottom = 'auto';
   st.setProperty('translate', '-50% -50%');

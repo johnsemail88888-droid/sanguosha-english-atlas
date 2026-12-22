@@ -405,7 +405,8 @@ export class Hud {
       this.rotating = mq.matches;
       const onRotate = (): void => {
         this.rotating = mq.matches;
-        this.syncPause();
+        // (online nothing pauses: the controls let go, or a locked run goes on behind the cover)
+        this.syncInput();
       };
       mq.addEventListener?.('change', onRotate);
       this.bag.add(() => mq.removeEventListener?.('change', onRotate));
@@ -1455,7 +1456,7 @@ export class Hud {
   /** Enable gameplay input only when nothing modal is open. */
   private syncInput(): void {
     this.syncPause();
-    const on = this.active && !this.gameOver && !this.settingsOpen && (this.overlay === 'none' || this.overlay === 'map');
+    const on = this.active && !this.gameOver && !this.settingsOpen && !this.rotating && (this.overlay === 'none' || this.overlay === 'map');
     if (on === this.inputEnabled) return;
     this.inputEnabled = on;
     try {
@@ -1494,6 +1495,10 @@ export class Hud {
     setClass(this.el, 'touch', wantTouch);
     this.skillAim.touch = wantTouch;
     if (wantTouch && !this.leaveFullScreen) this.leaveFullScreen = fillScreenOnTouch(this.el);
+    else if (!wantTouch && this.leaveFullScreen) {
+      this.leaveFullScreen();
+      this.leaveFullScreen = null;
+    }
     // settings change often during a match (sensitivity sliders…): rebuild only when needed
     const tk = `${wantTouch}|${getLang()}`;
     if (tk !== this.touchBarKey) {

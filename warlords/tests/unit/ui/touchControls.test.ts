@@ -8,9 +8,16 @@ import { DEFAULT_SETTINGS, cleanTouchLayouts } from '../../../src/game/settings'
 import { TOUCH_CONTROLS } from '../../../src/ui/screens/help';
 import { aimHintText } from '../../../src/ui/hud/skills';
 import { nearbyLoot } from '../../../src/ui/hud/nearbyLoot';
-import { TOUCH_CONTROLS_IDS, TOUCH_CONTROL_NAMES, placeAt } from '../../../src/ui/touchLayout';
+import { TOUCH_CONTROLS_IDS, TOUCH_CONTROL_NAMES, keepIn, placeAt } from '../../../src/ui/touchLayout';
 import { ADS_TAP_MS, RUN_LOCK_DIST, adsAfter, leftFireShown, onRunLock, stickVector } from '../../../src/ui/touch';
 import { ABILITY_BY_ID } from '../../../src/data';
+
+describe('a stored place on another screen', () => {
+  it('keeps the whole control inside, and leaves an unmeasured one at its share', () => {
+    expect(keepIn(0.95, 120)).toBe('clamp(60.0px, 95.00%, max(60.0px, calc(100% - 60.0px)))');
+    expect(keepIn(0.5, 0)).toBe('50.00%');
+  });
+});
 
 describe('run lock', () => {
   const R = 56;
@@ -120,7 +127,7 @@ describe('pickup list', () => {
 describe('words on touch', () => {
   it('a held skill talks to the thumb, not the keyboard', () => {
     const a = aimHintText(ABILITY_BY_ID.guanyu_qinglong, 'Q', true, 'zh', {}, true);
-    expect(a.how).toBe('松手施放 · 拖到「取消」不放');
+    expect(a.how).toBe('松手施放 · 拖到「取消」再松手不放技能');
     expect(aimHintText(ABILITY_BY_ID.guanyu_qinglong, 'Q', true, 'zh').how).toBe('松开 Q 施放 · 右键取消');
   });
   it('the help sheet covers the run lock, free look, both fire buttons, the layout editor', () => {
