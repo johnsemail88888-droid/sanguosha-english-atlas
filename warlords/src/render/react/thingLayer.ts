@@ -49,7 +49,7 @@ export function thingLook(e: Pick<ViewEntity, 'flags'>): ThingLookState {
 const CHAR_TIME: Partial<Record<MapThing['type'], number>> = { boat: 8.5, strawBoat: 7, crate: 9, ropeBridge: 7, gate: 14, dam: 16, qin: 4, altar: 40, gong: 40, brazier: 60, waterJar: 40, oilJar: 40 };
 const AWAY_TIME: Partial<Record<MapThing['type'], number>> = { boat: 5.5, strawBoat: 7.5, hay: 9.5, strawMan: 7, tent: 5.5, banner: 4.5 };
 /** how big its flames stand (m) */
-const FLAME: Record<MapThing['type'], number> = { boat: 1.25, strawBoat: 1.35, hay: 1.35, strawMan: 0.85, tent: 1.15, crate: 1.0, banner: 0.55, ropeBridge: 0.75, gate: 1.2, dam: 1.0, qin: 0.6, lantern: 0.42, brazier: 0.8, waterJar: 0.6, oilJar: 0.9, gong: 0.4, altar: 0.4, chain: 0 };
+const FLAME: Record<MapThing['type'], number> = { boat: 1.7, strawBoat: 1.7, hay: 1.35, strawMan: 0.85, tent: 1.15, crate: 1.0, banner: 0.55, ropeBridge: 0.75, gate: 1.2, dam: 1.0, qin: 0.6, lantern: 0.42, brazier: 0.8, waterJar: 0.6, oilJar: 0.9, gong: 0.4, altar: 0.4, chain: 0 };
 
 /** A thing on screen. */
 export interface ThingRow {

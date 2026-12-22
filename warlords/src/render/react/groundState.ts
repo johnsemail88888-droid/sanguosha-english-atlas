@@ -108,8 +108,8 @@ export const GROUND_FX_COLOR = /* glsl */ `
   float dying = clamp(fx.b * 4.0 * (1.0 - fx.b), 0.0, 1.0) * 0.35;
   gfxGlow = vec3(1.7, 0.38, 0.035) * cracks * breath * (hot + dying)
     + vec3(1.9, 0.42, 0.035) * thread
-    + vec3(0.85, 0.24, 0.035) * hot * hot * (0.25 + 0.6 * fb)
-    + diffuseColor.rgb * vec3(1.25, 0.42, 0.07) * fx.a * (0.85 + 0.15 * sin(uFxTime * 11.0 + fa * 6.0));
+    + vec3(0.70, 0.13, 0.012) * hot * hot * (0.10 + 0.75 * smoothstep(0.35, 0.8, tNoise(fp * 1.9 + uFxTime * 0.25)))
+    + diffuseColor.rgb * vec3(0.95, 0.30, 0.045) * fx.a * (0.85 + 0.15 * sin(uFxTime * 11.0 + fa * 6.0));
   gfxGlow *= smoothstep(-0.12, 0.10, vWorldPosT.y - uGroundFxS.y);
 }
 #endif`;

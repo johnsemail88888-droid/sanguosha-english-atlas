@@ -91,15 +91,15 @@ void main() {
     float sheet = step(0.5, kind);
     float flick = 0.90 + 0.10 * sin(uTime * 8.0 + iB.x * 41.0) + 0.07 * sin(uTime * 15.0 + iB.x * 17.0);
     // a strong wind lays the flames down and stretches them
-    float tall = s * mix(1.95, 1.15, sheet) * flick * (0.35 + 0.65 * heat) * (1.0 - 0.24 * min(blow, 1.6));
-    float wide = s * mix(1.25, 2.9, sheet);
+    float tall = s * mix(2.5, 1.55, sheet) * flick * (0.35 + 0.65 * heat) * (1.0 - 0.24 * min(blow, 1.6));
+    float wide = s * mix(1.75, 3.1, sheet);
     // beside you it stays below the chest: the crosshair is never behind a wall of fire
     float low = max(0.22, cameraPosition.y - 0.62 - iA.y);
     tall = mix(min(tall, low), tall, smoothstep(3.4, 6.5, dist));
     vSeen *= mix(step(iA.y, cameraPosition.y - 0.5), 1.0, smoothstep(2.4, 3.6, dist));
     float y = position.y + 0.5;
     p = iA.xyz + right * position.x * wide + vec3(0.0, y * tall, 0.0);
-    p.xz += w.xy * blow * y * (0.35 + 0.65 * y) * s * mix(1.25, 0.85, sheet);
+    p.xz += w.xy * blow * y * (0.35 + 0.65 * y) * s * mix(0.95, 0.80, sheet);
     p.y -= 0.06 * s;
   } else {
     float life = 0.9 + 1.2 * iB.w;
@@ -135,43 +135,33 @@ void main() {
   }
   float sheet = vF.x;
   float seed = vF.y * 7.31;
-  float T = uTime * 0.55 + vF.y * 11.0;
+  float T = uTime * 0.62 + vF.y * 11.0;
   float x = (vUv.x - 0.5) * 2.0;
   float y = vUv.y;
-  float ax = x * mix(0.52, 1.55, sheet);
-  // two fields climb at different speeds: the slow one bends the body, the fast one tears licks off its tip
-  vec3 slow = texture2D(uBrush, vec2(ax * 0.20 + seed, y * 0.24 - T * 0.62)).rgb;
-  vec3 fast = texture2D(uBrush, vec2(ax * 0.46 + seed * 1.7 + (slow.g - 0.5) * 0.22, y * 0.42 - T * 1.25)).rgb;
-  float q;
-  if (sheet < 0.5) {
-    float sway = (slow.r - 0.5) * 1.15 * y * (1.15 - y);
-    float w = 0.60 * pow(max(1.0 - y * 0.96, 0.0), 0.85) * (0.62 + 0.38 * smoothstep(0.0, 0.22, y));
-    q = 1.0 - abs(x - sway) / max(w, 0.02);
-    q = max(q, -1.2);
-    q += (fast.r - 0.5) * (0.55 + 1.9 * y) + (fast.b - 0.5) * 0.35;
-    q -= smoothstep(0.70, 1.0, y) * 1.1;
-  } else {
-    // a low wall: tongues side by side, their heights running along it
-    float h1 = texture2D(uBrush, vec2(ax * 0.31 + seed * 0.7 + T * 0.05, T * 0.21 + seed)).r;
-    float h2 = texture2D(uBrush, vec2(ax * 0.80 + seed * 2.1 - T * 0.07, T * 0.42)).g;
-    float top = 0.16 + 0.70 * smoothstep(0.12, 0.92, h1 * 0.55 + h2 * 0.55);
-    top *= 1.0 - smoothstep(0.35, 1.0, abs(x));
-    q = (top - y) / max(top, 0.10);
-    q += (fast.r - 0.5) * (0.35 + 1.5 * y) + (fast.b - 0.5) * 0.30;
-    q -= smoothstep(0.72, 1.0, y) * 1.5;
-  }
-  q -= smoothstep(0.72, 1.0, abs(x)) * 1.6 + (1.0 - vF.z) * 0.55;
+  // metres-ish across, so a wide sheet has many licks and a tongue two or three
+  float ax = x * mix(0.62, 1.5, sheet);
+  // a slow field bends the whole body, two fast ones tear it into licks that climb, thin out and come off
+  vec3 slow = texture2D(uBrush, vec2(ax * 0.16 + seed, y * 0.18 - T * 0.45)).rgb;
+  float bend = (slow.g - 0.5) * 0.85 * y;
+  vec3 mid = texture2D(uBrush, vec2(ax * 0.52 + bend * 0.5 + seed * 1.7, y * 0.27 - T * 0.85)).rgb;
+  vec3 fine = texture2D(uBrush, vec2(ax * 1.15 + bend * 0.9 + seed * 2.3, y * 0.52 - T * 1.45)).rgb;
+  float n = mid.r * 0.62 + fine.g * 0.38;
+  // the body: broad and solid at the foot, drawn in and eaten through higher up
+  float half_ = mix(mix(0.80, 0.26, pow(y, 0.85)), mix(0.98, 0.70, y), sheet);
+  float side = 1.0 - smoothstep(0.0, half_ * 1.12, abs(x - bend * (1.0 - sheet) * 0.8));
+  float q = side * (1.22 - 0.95 * y) + (n - 0.52) * (1.15 + 1.75 * y) - 0.42;
+  q -= smoothstep(0.74, 1.0, y) * 0.9 + smoothstep(0.80, 1.0, abs(x)) * 1.2 + (1.0 - vF.z) * 0.5;
   // no straight foot: it lifts and frays off what it stands on, more toward the sides
-  float foot = y - 0.16 * x * x - 0.10 * fast.g;
-  float a = smoothstep(0.02, 0.17, q) * smoothstep(-0.05, 0.13, foot);
-  // painted in three tones, hottest low in the middle, thin and red at the tips
-  float heat = q * (1.30 - y * 0.95) + (fast.g - 0.5) * 0.42 * (0.4 + y) - 0.25 * smoothstep(0.10, 0.0, foot);
-  vec3 col = mix(vec3(0.62, 0.050, 0.010), vec3(1.05, 0.20, 0.018), smoothstep(0.06, 0.26, heat));
-  col = mix(col, vec3(1.28, 0.44, 0.040), smoothstep(0.30, 0.50, heat));
-  col = mix(col, vec3(1.50, 0.82, 0.17), smoothstep(0.62, 0.95, heat));
+  float foot = y - 0.24 * x * x - 0.12 * fine.r;
+  float a = smoothstep(0.0, 0.16, q) * smoothstep(-0.05, 0.13, foot);
+  // deep red at the torn edges, orange body, a gold heart low down
+  float heat = q * (1.32 - y * 0.75) + (fine.g - 0.5) * 0.35 * (0.3 + y) - 0.20 * smoothstep(0.10, 0.0, foot);
+  vec3 col = mix(vec3(0.50, 0.030, 0.006), vec3(1.10, 0.150, 0.010), smoothstep(0.03, 0.24, heat));
+  col = mix(col, vec3(1.55, 0.40, 0.022), smoothstep(0.24, 0.52, heat));
+  col = mix(col, vec3(1.95, 0.88, 0.13), smoothstep(0.56, 0.98, heat));
   float halo = max(0.0, 1.0 - length(vec2(x, (y - 0.30) * 1.7)));
   halo *= halo * mix(0.12, 0.06, sheet) * vF.z;
-  gl_FragColor = vec4(col * a + vec3(1.0, 0.40, 0.09) * halo * (1.0 - a), a * mix(0.62, 0.88, smoothstep(0.1, 0.5, heat))) * vSeen;
+  gl_FragColor = vec4(col * a + vec3(1.0, 0.40, 0.09) * halo * (1.0 - a), a * mix(0.45, 0.86, smoothstep(0.05, 0.5, heat))) * vSeen;
 }`;
 
 const SMOKE_VERT = /* glsl */ `

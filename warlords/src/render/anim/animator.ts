@@ -8,6 +8,7 @@ import {
   VF_ADS,
   VF_AIRBORNE,
   VF_CHANNELING,
+  VF_OPENED,
   VF_DANCING,
   VF_DEAD,
   VF_DODGING,
