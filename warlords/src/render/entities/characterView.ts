@@ -31,7 +31,7 @@ import { qualityPreset, type CharacterArt } from '../quality';
 import { settings } from '../../game/settings';
 import { kingdomColor } from '../palette';
 import { AuraSet } from './auras';
-import { Nameplate, TIMED_BADGES, plateStatuses, type PlateData } from './nameplate';
+import { Nameplate, TIMED_BADGES, plateAside, plateStatuses, type PlateData } from './nameplate';
 import type { EntityCtx } from './context';
 import { CAM_FADE_HIDDEN, cameraFadeTarget, type CamFadeOptions } from './camFade';
 import { LOS_MAX_AGE_HERO, LosCache, needsLos, overheadTarget, stepOcclusion, type OverheadVisibility } from './occlusion';
@@ -372,9 +372,11 @@ export class CharacterView {
         this.plate.set(d);
         const fadeDead = e.flags & VF_DEAD ? Math.max(0, 1 - (this.deadFor - 4) / 2) : 1;
         const distFade = Math.max(0, Math.min(1, (PLATE_MAX_DIST - dist) / 20));
-        this.plate.opacity = this.occlusion * fadeDead * distFade * plateFade;
+        // a crowd of far plates buries the fighters under them: only the one you look at is drawn full size
+        const aside = d.friendly || d.bubble || d.statuses?.length ? 0 : plateAside(this.headPos, ctx.camPos, ctx.camDir, dist);
+        this.plate.opacity = this.occlusion * fadeDead * distFade * plateFade * (1 - 0.3 * aside);
         this.plate.sprite.position.set(0, head + 0.3, 0);
-        this.plate.layout(ctx.fovDeg, dist);
+        this.plate.layout(ctx.fovDeg, dist, 1, 1 - 0.36 * aside);
       }
     } else if ((e.flags & VF_DEAD) === 0 && dist < BADGE_MAX_DIST && plateFade > 0.5) {
       // troops / NPCs: one instance each in the shared badge batch (hidden behind walls / hills)
