@@ -1,0 +1,8 @@
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:956px;height:440px;overflow:hidden;background:#000}
+body{position:relative;font-family:-apple-system,"Noto Sans SC",sans-serif;font-weight:500;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums lining-nums}
+.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.a{position:absolute}
+.c{position:absolute;translate:-50% -50%;display:grid;place-items:center;border-radius:50%}
+.ic{display:block}
+.num{font-variant-numeric:tabular-nums lining-nums}

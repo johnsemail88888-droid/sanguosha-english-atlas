@@ -3,7 +3,7 @@ name: tmp ui shots
 on:
   push:
     branches: [claude/warlords-ui-redesign]
-    paths: ['warlords/tests/e2e/uishots/**', '.github/workflows/tmp-ui-shots.yml']
+    paths: ['warlords/tests/e2e/uishots/shots.spec.ts']
 permissions:
   contents: write
 concurrency:

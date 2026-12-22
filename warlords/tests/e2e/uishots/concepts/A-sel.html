@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>A-sel</title>
+<link rel="stylesheet" href="/fonts/noto-serif-sc/600.css"><link rel="stylesheet" href="/fonts/noto-serif-sc/500.css"><link rel="stylesheet" href="/fonts/noto-sans-sc/500.css"><link rel="stylesheet" href="/fonts/noto-sans-sc/600.css">
+<link rel="stylesheet" href="/fonts/ma-shan-zheng/400.css"><link rel="stylesheet" href="/fonts/zcool-xiaowei/400.css"><link rel="stylesheet" href="/concepts/common.css"><script src="/concepts/icons.js"></script><style>
+:root{--ink:#0f100d;--iv:#ece6d6;--iv2:rgba(236,230,214,.66);--gold:#dba94a}
+body{color:var(--iv)}
+.sh{text-shadow:0 0 3px rgba(0,0,0,.55),0 1px 2px rgba(0,0,0,.7)}
+.b{color:var(--iv);background:rgba(15,16,13,.40);box-shadow:inset 0 0 0 1px rgba(236,230,214,.22)}
+.fire{background:rgba(15,16,13,.62) url(/concepts/art/bz-ring.png) center/100% 100%;box-shadow:none;color:var(--gold)}
+.sk{overflow:hidden;background:#15150f;box-shadow:0 0 0 1.5px rgba(219,169,74,.85)}
+.sk img{width:112%;height:112%;filter:grayscale(1) contrast(1.25) brightness(1.15) sepia(.75) saturate(1.7)}
+.sk.cool{box-shadow:0 0 0 1px rgba(236,230,214,.25)}.sk.cool img{filter:grayscale(1) brightness(.42)}
+.sk b{position:absolute;font:600 22px "Noto Sans SC";}
+.stick{background:rgba(15,16,13,.22);box-shadow:inset 0 0 0 1px rgba(236,230,214,.28)}.stick i{width:52px;height:52px;border-radius:50%;background:rgba(236,230,214,.62)}
+</style><body>
+<style>.nm{font:600 104px/108px "Noto Serif SC";letter-spacing:.04em;color:var(--gold)}
+.row{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:start;margin-bottom:12px}.row .im{width:40px;height:40px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px rgba(219,169,74,.6)}.row img{width:100%;filter:grayscale(1) contrast(1.25) brightness(1.15) sepia(.75) saturate(1.7)}
+.row h4{font:600 16px/20px "Noto Serif SC"}.row p{font-size:12px;line-height:17px;color:var(--iv2)}
+.card{width:62px;height:82px;overflow:hidden;position:relative;opacity:.62}.card img{width:100%;height:100%;object-fit:cover;object-position:50% 12%;filter:saturate(.7)}.card.on{opacity:1;box-shadow:0 0 0 2px var(--gold)}.card.on img{filter:none}
+</style>
+<div class="a" style="inset:0;background:#14140f"></div>
+<div class="a" style="left:330px;right:0;top:0;bottom:0;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 34%)"><img src="/public/assets/portraits/zhaoyun.webp" style="position:absolute;left:0;top:-70px;width:626px;filter:saturate(.62) brightness(.80) contrast(1.05)"></div>
+<div class="a" style="inset:0;background:linear-gradient(90deg,#14140f 34%,transparent 62%),linear-gradient(0deg,rgba(15,15,11,.94),transparent 34%)"></div>
+<div class="a" style="left:62px;top:20px;font-size:13px;color:var(--iv2)">选一名武将</div>
+<div class="a num" style="left:0;right:0;top:16px;text-align:center;font:600 22px 'Noto Sans SC'">0:18</div>
+<div class="a nm" style="left:58px;top:42px">赵云</div>
+<div class="a" style="left:300px;top:66px;font:500 14px/22px 'Noto Serif SC';color:var(--iv)">蜀<br>少年将军<br><span style="color:var(--iv2)">体力 400</span></div>
+<div class="a" style="left:62px;top:168px;width:372px">
+<div class="row"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_longdan.webp"></div><div><h4>龙胆</h4><p>能连闪 3 次，每次闪完 2.5 秒内伤害加 40%</p></div></div>
+<div class="row"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_qijin.webp"></div><div><h4>七进七出</h4><p>无敌冲刺 7 米，穿过的敌人受 40 伤害，存 3 次</p></div></div>
+<div class="row"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_jiuzhu.webp"></div><div><h4>长坂救主</h4><p>冲到 20 米内的武将身边，两人各得 120 护盾</p></div></div></div>
+<div class="a" style="left:62px;top:336px;display:flex;gap:8px"><div class="card on"><img src="/public/assets/portraits/zhaoyun.webp"></div><div class="card "><img src="/public/assets/portraits/zhouyu.webp"></div><div class="card "><img src="/public/assets/portraits/xiahoudun.webp"></div><div class="card "><img src="/public/assets/portraits/huangzhong.webp"></div><div class="card "><img src="/public/assets/portraits/diaochan.webp"></div></div>
+<img class="a" src="/concepts/art/bz-tiger-s.png" style="left:618px;top:300px;width:200px;filter:drop-shadow(0 8px 14px rgba(0,0,0,.75))">
+<div class="a" style="right:62px;top:334px;width:0"></div>
+<div class="a" style="right:62px;top:352px;width:66px;text-align:center;font:600 22px/28px 'Noto Serif SC';color:#14140f;background:var(--gold);padding:8px 0;height:44px">选定</div>
+<script>document.querySelectorAll("[data-i]").forEach(e=>{e.insertAdjacentHTML("afterbegin",ic(e.dataset.i,+e.dataset.s||24))})</script></body></html>

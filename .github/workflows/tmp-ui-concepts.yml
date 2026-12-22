@@ -1,0 +1,32 @@
+name: tmp ui concepts
+# Temporary: key frames for the interface redesign (deleted before review).
+on:
+  push:
+    branches: [claude/warlords-ui-redesign]
+    paths: ['warlords/tests/e2e/uishots/concepts/**']
+permissions:
+  contents: write
+concurrency:
+  group: tmp-ui-concepts
+  cancel-in-progress: true
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        id: c
+        with: { path: '~/kit', key: ui-kit-1 }
+      - if: steps.c.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/kit/fonts && cd ~/kit && npm init -y >/dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i playwright@1.56.1 >/dev/null
+          PLAYWRIGHT_BROWSERS_PATH=$HOME/kit/browsers npx playwright install chromium-headless-shell
+          cd fonts && for f in noto-serif-sc noto-sans-sc ma-shan-zheng zcool-xiaowei zhi-mang-xing; do t=$(npm pack @fontsource/$f --silent | tail -1); mkdir $f && tar -xzf "$t" -C $f --strip-components=1 && rm "$t" && rm -f $f/files/*.woff; done
+          cd noto-serif-sc/files && ls | grep -vE -- '-(500|600)-normal' | xargs rm -f; cd ../../noto-sans-sc/files && ls | grep -vE -- '-(500|600)-normal' | xargs rm -f
+      - run: |
+          cp warlords/tests/e2e/uishots/concepts/shoot.mjs ~/kit/ && cd ~/kit && PLAYWRIGHT_BROWSERS_PATH=$HOME/kit/browsers node shoot.mjs $GITHUB_WORKSPACE/warlords ~/kit/fonts $GITHUB_WORKSPACE/out
+      - env: { TOKEN: '${{ github.token }}' }
+        run: |
+          cd out && git init -q -b tmp-ui-shots-concepts && git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A && git commit -qm "${{ github.sha }}" && git push -qf "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" tmp-ui-shots-concepts
