@@ -35,8 +35,7 @@ import * as THREE from 'three';
 import type { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetList, assetListSync } from '../../game/assets';
 import { withCdnFallback } from '../../game/assetCdn';
-import { CHARACTER_FOG_MAX } from '../core/materials';
-import { useSkyArtFog } from '../core/skyArtFog';
+import { CHARACTER_FOG_MAX, useCharacterLook } from '../core/materials';
 import { capTexture } from '../core/gltfLoader';
 import { worldArtQuality } from '../core/worldArt';
 import { qualityPreset } from '../quality';
@@ -648,7 +647,7 @@ function prepare(url: string, gltf: GLTF, clone: (o: THREE.Object3D) => THREE.Ob
   // fog never hides a character completely (same as the procedural characters)
   material.defines = { FOG_MAX: CHARACTER_FOG_MAX.toFixed(2) };
   // painted-sky fog colour like the world around it (instances clone the hook)
-  useSkyArtFog(material, 'glbCharacter');
+  useCharacterLook(material, 'glbCharacter');
   src.dispose();
   m.material = material;
   m.castShadow = true;
