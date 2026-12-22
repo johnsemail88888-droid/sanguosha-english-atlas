@@ -121,7 +121,7 @@ const EDICT_RING = 24;
 /** before the push a rebel this close (m) to the lord breaks off (his guard's reach) */
 const LORD_GUNS = 42;
 /** share of the bots of a role that go for any one drop */
-export const EDICT_SHARE = { rebel: 0.7, loyalist: 0.38, other: 0.75 };
+export const EDICT_SHARE = { rebel: 0.7, loyalist: 0.38, traitor: 0.25, other: 0.75 };
 /** the rebels' shared push time: lootPhase + PUSH_AFTER_LOOT + up to PUSH_SPREAD (seeded by the table)… */
 const PUSH_AFTER_LOOT = 205;
 const PUSH_SPREAD = 85;
@@ -1085,7 +1085,7 @@ export class RoleStrategy {
       if (!e.crate || e.crate.opened || hyp(e.pos, z.center) > z.radius - 3) continue;
       let go = this.edictPlan.get(e.id);
       if (go === undefined) {
-        const share = v.role === 'loyalist' ? EDICT_SHARE.loyalist : v.role === 'rebel' ? EDICT_SHARE.rebel : EDICT_SHARE.other;
+        const share = v.role === 'loyalist' ? EDICT_SHARE.loyalist : v.role === 'rebel' ? EDICT_SHARE.rebel : v.role === 'traitor' ? EDICT_SHARE.traitor : EDICT_SHARE.other;
         go = this.rng.next() < share;
         this.edictPlan.set(e.id, go);
       }

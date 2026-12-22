@@ -19,7 +19,7 @@ const HARM_CALL = 55;
 const HUNCH_P = 0.78;
 const HUNCH_GAP = 50;
 /** false 指认 a rebel / the 内奸 tries per match at most */
-const MAX_FRAMES = 2;
+const MAX_FRAMES = 3;
 
 interface Line {
   id: typeof ACCUSE_CHAT | typeof VOUCH_CHAT | typeof DENY_CHAT;
@@ -131,12 +131,12 @@ export class Talker {
     }
     // the schemers: a rebel nobody has caught points at a loyal hero, the 内奸 at whoever keeps the balance
     const hidden = self.hero!.claim !== 'rebel' && (mine === 'rebel' || mine === 'traitor');
-    if (hidden && now > 100 && this.frames < MAX_FRAMES && this.schemer < 0.65 && now - this.lastHunch > HUNCH_GAP * 1.3) {
+    if (hidden && now > 90 && this.frames < MAX_FRAMES && this.schemer < (mine === 'traitor' ? 0.9 : 0.8) && now - this.lastHunch > HUNCH_GAP) {
       const x = this.pick(v, (e) => beliefs.lordSideness(sim, self, e), 0.55);
       if (x) {
         this.lastHunch = now;
         this.frames++;
-        this.push({ id: ACCUSE_CHAT, target: x.id, why: this.rng.next() < 0.5 ? 'hunch' : 'hitLoyal', at: now + this.rng.next() * 4, until: now + 12 });
+        this.push({ id: ACCUSE_CHAT, target: x.id, why: this.rng.next() < 0.5 ? 'hitLoyal' : this.rng.next() < 0.6 ? 'hitLord' : 'hunch', at: now + this.rng.next() * 4, until: now + 12 });
       }
     }
   }

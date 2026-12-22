@@ -667,7 +667,7 @@ export class HeroBot implements BotBrain, BotView {
     if (this.role === 'rebel' && pushing && t && wearsCrown(this.sim, t) && this.hpFrac(t) < 0.35) retreatHp -= 0.12;
     // …and in the first minutes nobody fights to the death over a 密诏
     if (this.role !== 'lord' && !pushing && now < EARLY_MERCY) retreatHp += this.role === 'rebel' ? 0.05 : 0.12;
-    if (this.role === 'lord' || this.role === 'traitor' || this.role === 'opportunist') retreatHp += 0.08;
+    if (this.role === 'lord' || this.role === 'traitor' || this.role === 'opportunist') retreatHp += this.role === 'traitor' ? 0.14 : 0.08;
     if (this.role === 'lord' && this.threats.filter((x) => x.e.kind === 'hero' && x.hostility >= 0.8 && x.dist < 40).length >= 2) retreatHp += 0.06;
     const closeThreat = this.threats.find((x) => x.hostility >= 0.5 && x.dist < 32 && (x.los || x.e.kind === 'hero'));
     // zone emergencies first
