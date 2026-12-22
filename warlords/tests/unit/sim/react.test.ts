@@ -328,7 +328,7 @@ describe('lightning', () => {
 
   it('runs along the chain from boat to boat', () => {
     const { w, r, foe } = rig();
-    place(w, foe, 7 - 3, RIVER_Z);
+    place(w, foe, 7 + 3, RIVER_Z);
     expect(foe.pos.y).toBeCloseTo(1.15, 1);
     const hp = foe.hp;
     bolt(w, { x: -34, y: 1.2, z: RIVER_Z });
@@ -342,7 +342,7 @@ describe('things that burn and break', () => {
   it('a burning boat hands its fire down the chain, sinks after about 25 s, and whoever stood on it is in the water', () => {
     const { w, r, foe } = rig();
     const last = thing(r, 'boat-5');
-    place(w, foe, 7 - 3, RIVER_Z);
+    place(w, foe, 7 + 3, RIVER_Z);
     r.things.heat(last, 9, undefined);
     expect(last.burning).toBe(true);
     const at: Record<string, number> = {};
@@ -581,7 +581,7 @@ describe('brains', () => {
     const out = { x: 0, z: 0 };
     expect(heedElements(w, t, -1, 0, out)).toBe(true);
     expect(Math.abs(out.x)).toBeLessThan(0.99);
-    place(w, t, 4, RIVER_Z);
+    place(w, t, 10, RIVER_Z);
     expect(fireEscape(w, t)).toBeNull();
     r.things.heat(thing(r, 'boat-4'), 9, undefined);
     expect(fireEscape(w, t)).not.toBeNull();
