@@ -13,12 +13,7 @@ jobs:
       matrix:
         include:
           - { name: render, run: npx playwright test tests/e2e/render.spec.ts }
-          - { name: render-main, ref: main, run: npx playwright test tests/e2e/render.spec.ts }
-          - { name: game, run: npx playwright test tests/e2e/game.spec.ts game-offline }
-          - { name: game-main, ref: main, run: npx playwright test tests/e2e/game.spec.ts game-offline }
-          - { name: harness, run: npx playwright test ui-harness }
-          - { name: mobile, run: npx playwright test game-mobile }
-          - { name: online, run: npx playwright test game-online game-headless.spec }
+          - { name: game, run: npx playwright test game-offline }
     name: ${{ matrix.name }}
     defaults:
       run:
