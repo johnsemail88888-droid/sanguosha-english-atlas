@@ -6,6 +6,9 @@ on:
     paths: ['warlords/tests/e2e/tmp/**', '.github/workflows/tmp-ui-shots.yml']
 permissions:
   contents: write
+concurrency:
+  group: tmp-ui-shots
+  cancel-in-progress: true
 jobs:
   shots:
     runs-on: ubuntu-24.04
