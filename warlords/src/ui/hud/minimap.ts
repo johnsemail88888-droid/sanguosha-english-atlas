@@ -3,6 +3,7 @@
 import type { MapData, MapProp, PropType } from '../../core/map';
 import { terrainHeight } from '../../core/map';
 import type { EntityId, PrivateHeroView, RoleId, ViewEntity, ZoneView } from '../../core/types';
+import { isSecretRole } from '../secret';
 import { VF_DEAD, VF_EXPOSED, VF_LORD, VF_MARKED, VF_OPENED, VF_STEALTH } from '../../core/types';
 import { roleColor } from '../theme';
 
@@ -390,7 +391,8 @@ function drawMarkers(g: CanvasRenderingContext2D, tf: Transform, m: MarkerInput,
     const role: RoleId | undefined = e.role;
     const marked = !!(e.flags & VF_MARKED);
     const exposed = !!(e.flags & VF_EXPOSED);
-    if (!crown && !role && !marked && !ally && !exposed) continue;
+    // (a role read in a 密诏 is known, his position is not: only a public card puts a hero on the map)
+    if (!crown && (!role || isSecretRole(e, myId)) && !marked && !ally && !exposed) continue;
     const [tx, ty] = toScreen(tf, e.x, e.z);
     if (!inView(tx, ty)) continue;
     const kind = crown ? crownKind(myRole, e, allies) : 'plain';

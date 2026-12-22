@@ -403,8 +403,8 @@ describe('WU-8 / ITEMS-6 / AI-3: hazards', () => {
 
 describe('SimExt queries and state helpers', () => {
   it('ITEMS-2 / WU-6 squadCap is the spawn rule', () => {
-    const w = makeWorld(['lord', 'double', 'rebel', 'rebel', 'traitor'], { squads: true });
-    for (let i = 0; i < 5; i++) {
+    const w = makeWorld(['lord', 'double', 'rebel', 'rebel', 'rebel', 'traitor'], { squads: true });
+    for (let i = 0; i < 6; i++) {
       const h = hero(w, i);
       expect(w.squadCap(h.id)).toBe(h.hero!.squad.length);
     }

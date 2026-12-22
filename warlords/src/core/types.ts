@@ -175,6 +175,8 @@ export interface HeroState {
   burst: number;
   channel: ChannelState | null;
   bountyTargetId?: EntityId;
+  /** 密诏: roles this hero secretly learned (only his own snapshot shows them — ViewEntity.role without VF_REVEALED) */
+  intel?: Record<EntityId, RoleId>;
   stats: { kills: number; damage: number; healing: number; rescues: number };
 }
 
@@ -329,7 +331,11 @@ export type InputAction =
   | { a: 'command'; order: SquadOrderKind }
   | { a: 'mark' }
   | { a: 'claim'; role: RoleId }
-  | { a: 'quickchat'; id: string };
+  /**
+   * `accuse` / `vouch` name the hero under the crosshair, or a seat as `accuse:3`; `target` and `why`
+   * are filled in by bot brains only (the host ignores them from a player).
+   */
+  | { a: 'quickchat'; id: string; target?: EntityId; why?: AccuseWhy };
 
 export interface InputFrame {
   seq: number;
@@ -368,6 +374,19 @@ export const emptyInput = (seq = 0): InputFrame => ({
  */
 export type DeniedReason = 'noTarget' | 'fullHp' | 'cap' | 'blocked' | 'needOther' | 'invalidTarget' | 'silenced' | 'outOfRange';
 
+/** quickchat id: 指认 — 「{target} 是反贼！」 (the host names the hero under the speaker's crosshair) */
+export const ACCUSE_CHAT = 'accuse';
+/** quickchat id: 担保 — 「{target} 是忠臣，我担保！」 */
+export const VOUCH_CHAT = 'vouch';
+/** quickchat id: an accused hero answers back — 「冤枉！」 (`target`: who accused him) */
+export const DENY_CHAT = 'deny';
+/**
+ * What a speaker gives as his reason (it may be a lie): saw him shoot the lord / a hero believed loyal,
+ * saw him help a rebel, saw him kill a loyalist, read his 密诏, a hunch, his own last words (遗言),
+ * or — for a 担保 — saw him fight rebels / protect the lord.
+ */
+export type AccuseWhy = 'hitLord' | 'hitLoyal' | 'helpedRebel' | 'killedLoyal' | 'edict' | 'hunch' | 'will' | 'foughtRebel' | 'savedLord';
+
 /** Optional routing shared by every GameEvent. */
 export interface EventRouting {
   /** hidden information: only this hero's player receives the event (private reveal, bounty reward). Absent = public. */
@@ -391,6 +410,10 @@ export type GameEvent = EventRouting &
         soak?: number;
         /** 'redirect': the victim handed the hit to another unit (大乔 流离) — the shooter sees "deflected" */
         blocked?: 'dodge' | 'armor' | 'invuln' | 'shield' | 'nullify' | 'redirect';
+        /** dealt by `src`'s soldier / turret / summon, not by his own hand (absent: his own) */
+        squad?: true;
+        /** this hit used up the last of the target's shield */
+        broke?: true;
       }
     | { t: 'explosion'; pos: Vec3; radius: number; kind: string }
     | { t: 'melee'; src: EntityId; pos: Vec3; dir: Vec3; range: number; arc: number }
@@ -417,7 +440,10 @@ export type GameEvent = EventRouting &
     | { t: 'zone'; phase: number; center: Vec3; radius: number; targetRadius: number; shrinkStart: number; shrinkEnd: number }
     | { t: 'airdrop'; pos: Vec3; id: EntityId }
     | { t: 'claim'; who: EntityId; role: RoleId }
-    | { t: 'quickchat'; who: EntityId; id: string }
+    /** `target` / `why`: 指认 lines (ACCUSE_CHAT, VOUCH_CHAT) name a hero and say what the speaker saw */
+    | { t: 'quickchat'; who: EntityId; id: string; target?: EntityId; why?: AccuseWhy }
+    /** 密诏 read: public without `role` (everyone sees who read whom); the reader's own copy (privateTo) carries it */
+    | { t: 'edict'; who: EntityId; target: EntityId; role?: RoleId }
     | { t: 'chat'; from: string; text: string }
     | { t: 'command'; who: EntityId; order: SquadOrderKind; point?: Vec3; target?: EntityId }
     | { t: 'announce'; zh: string; en: string; kind?: 'info' | 'warn' | 'big' }
@@ -451,6 +477,50 @@ export interface GameResult {
   reasonZh: string;
   reasonEn: string;
   durationSec: number;
+  /** the story of the match for the end screen (sim/recap.ts); absent from older hosts */
+  recap?: MatchRecap;
+}
+
+/** One line of the match's story, in order. */
+export interface RecapMoment {
+  /** seconds since match start */
+  t: number;
+  k: 'claim' | 'accuse' | 'vouch' | 'edict' | 'kill' | 'down' | 'recall' | 'misfire';
+  who: EntityId;
+  on?: EntityId;
+  /** claim: the role claimed; edict: the role read */
+  role?: RoleId;
+  why?: AccuseWhy;
+  /** claim / accuse / vouch: it was untrue */
+  lie?: true;
+}
+
+export interface RecapHero {
+  id: EntityId;
+  damage: number;
+  healing: number;
+  rescues: number;
+  kills: number;
+  downs: number;
+  /** damage by his own hand and squad to heroes of his own side */
+  friendly: number;
+  /** seconds since match start (absent: survived) */
+  diedAt?: number;
+  killedBy?: EntityId;
+}
+
+/** 称号: the UI words them. `n` is the number behind it (seconds, damage, kills…), `on` the other hero it is about. */
+export interface RecapAward {
+  id: 'bestLiar' | 'detective' | 'framed' | 'lordSlayer' | 'bodyguard' | 'topDamage' | 'medic' | 'misfire' | 'comeback' | 'nemesis';
+  who: EntityId;
+  on?: EntityId;
+  n?: number;
+}
+
+export interface MatchRecap {
+  moments: RecapMoment[];
+  heroes: RecapHero[];
+  awards: RecapAward[];
 }
 
 // ── Views (what render/UI see; also the network snapshot format) ────────────

@@ -37,6 +37,8 @@ export interface MockGameOptions {
   locked?: boolean;
   /** drive the handle with the real InputController (src/game/input.ts) */
   realInput?: boolean;
+  /** the hero under the (fake) crosshair: 指认 / 担保 on the T wheel name him (default: nobody — the wheel lists everyone) */
+  aimAt?: number;
   /** report a finished staged build (stage 'ready') like the real view does — the loading screen's last line */
   loadReady?: boolean;
 }
@@ -213,6 +215,7 @@ export function mountMockGame(container: HTMLElement, view: ViewSource, opts: Mo
   const handle: MockGameHandle = {
     perf: () => Object.assign(perf, { quality: settings.get().quality, applying }),
     qualityApplying: () => applying,
+    aimTarget: () => opts.aimAt ?? null,
     onQualityApplying: (cb) => {
       applyingCbs.add(cb);
       return () => applyingCbs.delete(cb);

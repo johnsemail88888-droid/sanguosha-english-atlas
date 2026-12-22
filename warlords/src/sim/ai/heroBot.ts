@@ -32,6 +32,7 @@ import { findCover } from './cover';
 import { difficultyProfile } from './difficulty';
 import type { DifficultyProfile } from './difficulty';
 import { lootValue, needsInteract } from './gear';
+import { Talker } from './talk';
 import { ItemUser } from './itemUse';
 import { ownBountyTarget, ownRole, roleKnownTo, wearsCrown } from './knowledge';
 import { Navigator } from './navigator';
@@ -63,6 +64,8 @@ const LORD_LEASH = 12;
  * the rebels killed at 4–6 min) and the lord side won 62–66 % of bot matches.
  */
 const LORD_GUARD_R = 40;
+/** until then (s) a downed stranger is not finished off (earlyMercy) */
+const EARLY_MERCY = 240;
 /** how far an escort chases an attacker away from the crown it guards */
 const ESCORT_LEASH = 38;
 /** seconds at an objective before drifting around it */
@@ -119,6 +122,7 @@ export class HeroBot implements BotBrain, BotView {
   private readonly nav: Navigator;
   private readonly abilities = new AbilityUser();
   private readonly items = new ItemUser();
+  private readonly talker: Talker;
   private strategy: RoleStrategy | null = null;
   private beliefsObj: Beliefs | null = null;
   readonly sight = new Sight();
@@ -221,6 +225,7 @@ export class HeroBot implements BotBrain, BotView {
     this.aimer = new Aimer(this.prof, this.rng);
     this.nav = new Navigator(this.rng);
     this.nextAbilityAt = 1 + this.rng.next() * 2;
+    this.talker = new Talker(new Rng(seed ^ 0x51ed27));
   }
 
   /** set by takeOver(): this brain replaced a dropped player mid-match at this time */
@@ -264,6 +269,7 @@ export class HeroBot implements BotBrain, BotView {
     const heard = this.witness.consume(sim, self.id, world, this.sight);
     this.beliefs.update(sim, self, heard, this.witness, this.sight);
     this.hearChats(heard);
+    this.talker.hear(this, heard);
     this.trackHp();
     const aw = this.x.activeWeapon(self.id);
     this.weapon = aw?.def;
@@ -294,8 +300,18 @@ export class HeroBot implements BotBrain, BotView {
     if (!busy && !this.cast && !f.actions.some((a) => a.a === 'ability')) this.maybeItem(f);
     this.squad(f);
     this.strategy.comms(this, f);
+    // (a stand-in for a dropped player says nothing in his name)
+    if (this.takenOverAt < 0) this.talker.speak(this, f);
     this.countActions(f);
     return f;
+  }
+
+  /** BotBrain.lastWords: 遗言. */
+  lastWords(sim: SimApi, self: Entity): { id: string; target: EntityId } | undefined {
+    if (!this.strategy || !this.sim || this.takenOverAt >= 0) return undefined;
+    this.sim = sim;
+    this.self = self;
+    return this.talker.lastWords(this);
   }
 
   private countActions(f: InputFrame): void {
@@ -649,7 +665,9 @@ export class HeroBot implements BotBrain, BotView {
     // a push commits only for the kill (the lord low): otherwise a hurt rebel backs off and heals
     // rather than feeding the lord a rebel-kill reward
     if (this.role === 'rebel' && pushing && t && wearsCrown(this.sim, t) && this.hpFrac(t) < 0.35) retreatHp -= 0.12;
-    if (this.role === 'lord' || this.role === 'traitor' || this.role === 'opportunist') retreatHp += 0.08;
+    // …and in the first minutes nobody fights to the death over a 密诏
+    if (this.role !== 'lord' && !pushing && now < EARLY_MERCY) retreatHp += this.role === 'rebel' ? 0.05 : 0.12;
+    if (this.role === 'lord' || this.role === 'traitor' || this.role === 'opportunist') retreatHp += this.role === 'traitor' && this.sim.heroes().length > 5 ? 0.14 : 0.08;
     if (this.role === 'lord' && this.threats.filter((x) => x.e.kind === 'hero' && x.hostility >= 0.8 && x.dist < 40).length >= 2) retreatHp += 0.06;
     const closeThreat = this.threats.find((x) => x.hostility >= 0.5 && x.dist < 32 && (x.los || x.e.kind === 'hero'));
     // zone emergencies first
@@ -1389,9 +1407,23 @@ export class HeroBot implements BotBrain, BotView {
     return !wearsCrown(this.sim, t) && roleKnownTo(this.sim, this.self, t) === undefined;
   }
 
+  /**
+   * The first minutes' fights (over the 密诏, mostly) end with somebody on the ground, not out of the
+   * match: until EARLY_MERCY a downed hero whose role this bot does not know is left to his friends —
+   * unless he has just been shooting a crown. (Half the players who died before 4:00 sat out the
+   * longer half of the match.)
+   */
+  private earlyMercy(t: Entity): boolean {
+    if (t.kind !== 'hero' || !t.hero?.downed || this.now >= EARLY_MERCY) return false;
+    const { sim, self } = this;
+    if (wearsCrown(sim, t) || roleKnownTo(sim, self, t) !== undefined) return false;
+    for (const c of sim.heroes()) if (c !== t && wearsCrown(sim, c) && this.obs.sinceAttack(sim, t.id, c.id) < 12) return false;
+    return true;
+  }
+
   /** CommanderMind: the squad spares whom this bot spares (the lord side's mercy, see lordSideMercy). */
   spares(e: Entity): boolean {
-    return this.lordSideMercy(e) || this.openingMercy(e);
+    return this.lordSideMercy(e) || this.openingMercy(e) || this.earlyMercy(e);
   }
 
   /**
@@ -1401,7 +1433,7 @@ export class HeroBot implements BotBrain, BotView {
   private mercy(t: Entity): boolean {
     if (t.kind !== 'hero') return false;
     if (!t.hero?.downed && t.hp > t.maxHp * 0.35) return false;
-    if (this.lordSideMercy(t) || this.openingMercy(t)) return true;
+    if (this.lordSideMercy(t) || this.openingMercy(t) || this.earlyMercy(t)) return true;
     const { sim, self } = this;
     // a rebel only finishes the lord side: half the strangers are fellow rebels, and a rebel who
     // kills one looks loyal to the others — the civil war that follows loses the match. Mid-game it

@@ -9,7 +9,7 @@ import { pickupSlot } from '../data/weaponFeel';
 import { armorDef, itemDef, lootKindOf, maxReserve, maxStackOf, usesAmmo, warnOnce, weaponDef } from './defs';
 import type { ItemImplEx, StripOptions } from './ext';
 import { getItem } from './items/registry';
-import { rollAirdrop, rollCrate, rollRewardItems as rollRewards, scatterAround } from './loot';
+import { EDICT_ITEM, RARITY_WEIGHT, rollAirdrop, rollCrate, rollRewardItems as rollRewards, scatterAround } from './loot';
 import type { LootRoll } from './loot';
 import { groundAt } from './physics';
 import { RECALL_TIME, REVIVE_HP, REVIVE_TIME, recallHero, recallTargetNear } from './rules';
@@ -462,6 +462,8 @@ export function dropSlot(w: World, e: Entity, slot: number, what: 'item' | 'weap
   }
 }
 
+/** breaking the seal of a 天降锦囊 (s): long enough for a rival to come and stop it */
+export const AIRDROP_OPEN_TIME = 3;
 /** how far from the hero a discarded piece lands */
 const DROP_DIST = 1.6;
 /**
@@ -543,7 +545,7 @@ export function interact(w: World, e: Entity, rt: HeroRuntime): void {
   else if (best.kind === 'loot') pickUp(w, e, best, true);
   else {
     const tier = best.crate!.tier;
-    const t = tier === 1 ? 0.5 : tier === 2 ? 0.8 : 1.1;
+    const t = best.kind === 'airdrop' ? AIRDROP_OPEN_TIME : tier === 1 ? 0.5 : tier === 2 ? 0.8 : 1.1;
     h.channel = { kind: 'open', start: w.time, until: w.time + t, targetId: best.id };
   }
 }
@@ -669,10 +671,34 @@ export function openCrate(w: World, crate: Entity, by: Entity): void {
   if (c.opened) return;
   c.opened = true;
   w.viewDirty = true;
-  const rolls = crate.kind === 'airdrop' ? rollAirdrop(w.rng) : rollCrate(w.rng, c.tier);
+  let rolls = crate.kind === 'airdrop' ? rollAirdrop(w.rng) : rollCrate(w.rng, c.tier);
+  // the 密诏 goes straight into the hand of whoever broke the seal
+  if (rolls.some((r) => r.itemId === EDICT_ITEM) && takeEdict(w, by)) rolls = rolls.filter((r) => r.itemId !== EDICT_ITEM);
   rolls.forEach((r, i) => spawnLootRoll(w, scatterAround(crate.pos, i, rolls.length, 1.3), r));
   w.emit({ t: 'sfx', name: 'crateOpen', pos: { ...crate.pos } });
-  void by;
+}
+
+/** Put a 密诏 into `e`'s hand; a full hand lays its least rare card down for it. False: he holds one already. */
+function takeEdict(w: World, e: Entity): boolean {
+  const h = e.hero;
+  if (!h || h.items.some((s) => s?.id === EDICT_ITEM)) return false;
+  if (!h.items.some((s) => !s)) {
+    let slot = 0;
+    let low = Infinity;
+    h.items.forEach((s, i) => {
+      const r = RARITY_WEIGHT[itemDef(s!.id)?.rarity ?? 'common'];
+      // (the commonest card goes first; a 桃 last among equals)
+      const v = -r + (s!.id === 'tao' ? 1 : 0);
+      if (v < low) {
+        low = v;
+        slot = i;
+      }
+    });
+    dropSlot(w, e, slot, 'item');
+  }
+  if (!w.giveItem(e.id, EDICT_ITEM, 1)) return false;
+  w.emit({ t: 'pickup', who: e.id, item: EDICT_ITEM });
+  return true;
 }
 
 export function spawnLootRoll(w: World, pos: Vec3, r: LootRoll): void {

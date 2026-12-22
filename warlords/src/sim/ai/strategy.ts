@@ -88,7 +88,7 @@ const PUSH_WAIT = 10;
 /** …one that has not fought yet waits for company this long (s) before going in alone */
 const PUSH_WAIT_ALONE = 40;
 /** a rebel under this HP fraction at push time heals up first… */
-const PUSH_MIN_HP = 0.55;
+const PUSH_MIN_HP = 0.48;
 /** …for at most this long (s) */
 const PUSH_HEAL_WAIT = 45;
 /** opportunistic strikes on the lord (weak / caught without escort) only this close (s) to the planned push */
@@ -114,9 +114,19 @@ const SKIRMISH_CROWN_GAP = 50;
 /** end-game pressure ramps from the start of the 100 → 55 m shrink to the last circle's wait */
 const PRESSURE_FROM = zonePhaseStart(3) + 70;
 const PRESSURE_FULL = zonePhaseStart(5) - 10;
+/** 密诏 airdrops: a bot goes for one this far away (m)… */
+const EDICT_REACH = 150;
+/** …and fights whoever stands this close (m) to the crate */
+const EDICT_RING = 24;
+/** before the push a rebel this close (m) to the lord breaks off (his guard's reach) */
+const LORD_GUNS = 42;
+/** the 内奸 stays this far (m) from a drop that others are after */
+const DROP_CLEAR = 55;
+/** share of the bots of a role that go for any one drop */
+export const EDICT_SHARE = { rebel: 0.7, loyalist: 0.38, traitor: 0.25, other: 0.75 };
 /** the rebels' shared push time: lootPhase + PUSH_AFTER_LOOT + up to PUSH_SPREAD (seeded by the table)… */
-const PUSH_AFTER_LOOT = 295;
-const PUSH_SPREAD = 110;
+const PUSH_AFTER_LOOT = 205;
+const PUSH_SPREAD = 85;
 /** …plus up to this many seconds of each rebel's own */
 const PUSH_JITTER = 20;
 /** 内奸: how far from the lord it shadows him (m) — close enough to step in when he is in danger */
@@ -127,6 +137,11 @@ const CROWN_WEIGHT = 1.4;
 const LORD_WARY = 70;
 /** loyalists hunt a revealed rebel seen this close to the lord (m; a suspect: 55 m) */
 const HUNT_RADIUS = 75;
+/** …this much further out once a loyalist has not been shot at for RESTLESS_AFTER s */
+const RESTLESS_REACH = 45;
+const RESTLESS_AFTER = 40;
+/** …and no further than this (m) from his palace / the next circle's centre before the endgame */
+const LORD_POST_R = 34;
 /** the lord keeps with the believed-loyal heroes this close to him (a loyalist off hunting is not followed) */
 const LORD_FRIEND_R = 45;
 /** rebels' claim temperaments (COMBAT-4): share that bluff 忠 / that 跳反 early (the rest keep quiet until the push) */
@@ -219,6 +234,7 @@ export class RoleStrategy {
   private wanderGoal: Vec3 | null = null;
   private wanderUntil = 0;
   private claimed = 0;
+  private shoutCheckAt = 0;
   private nextClaimAt: number;
   /** playing a dropped human's seat: no claims / identity quick-chat in his name */
   private standIn = false;
@@ -264,6 +280,10 @@ export class RoleStrategy {
   /** mid-game: the hero this bot is out to pick a (hit-and-run) fight with, away from the crowns */
   private skirmishTarget: EntityId | undefined;
   private skirmishPickAt = -99;
+  /** 密诏 drops: who goes for which (drawn once per drop), the one this bot is after */
+  private readonly edictPlan = new Map<EntityId, boolean>();
+  private edictId: EntityId | undefined;
+  private edictLookAt = -99;
   /** 主公 bracing against a gathering (lordBrace), cached */
   private braceAt = -99;
   private braceGoal: Objective | null = null;
@@ -827,6 +847,8 @@ export class RoleStrategy {
         // (only on a strong read: most strangers are rebels to a loyalist, so the table's base
         // rate — 4 of 6 in 8p — is no reason to shoot the one who might be the other loyalist)
         if (ls < 0.4 && rb + tr >= 0.8 && h.claim !== 'loyalist' && this.contesting(v, x, true)) hst = Math.max(hst, CONTEST);
+        // …and the 密诏 even less so: a stranger who will not say 忠 is fought off
+        if (ls < 0.36 && h.claim !== 'loyalist' && this.edictRival(v, x)) hst = Math.max(hst, CONTEST);
         // a 忠-claimer never seen hurting the lord side is a fellow loyalist until proven otherwise
         if (beliefs.cleanLoyalClaim(x) && crownDmg < DEFEND_DMG) hst = Math.min(hst, provoked ? 0.45 : 0.3);
         if (crownDmg < DEFEND_DMG) hst = this.traitorHunch(v, x, hst, rebelsLeft);
@@ -858,6 +880,7 @@ export class RoleStrategy {
             if (ls >= 0.6 && evMag >= 0.8 && healthy && v.seesNow(x) && xd < 45 && v.hpFrac(x) <= self.hp / self.maxHp && this.isolated(v, x)) hst = Math.max(hst, 0.92);
             // an airdrop / bronze crate is fought over with anyone who is not a likely fellow rebel
             if (rb < 0.35 && this.contesting(v, x, true)) hst = Math.max(hst, CONTEST);
+            if (h.claim !== 'rebel' && rb < 0.52 && (h.claim === 'loyalist' || ls >= 0.47) && this.edictRival(v, x)) hst = Math.max(hst, CONTEST);
             if (this.challenge(v, x, ls, rb, tr)) hst = Math.max(hst, this.challengeLevel());
           }
         }
@@ -897,7 +920,7 @@ export class RoleStrategy {
           if (bal < 0.85 && busyWithRebels && ls >= 0.4 && ready) hst = Math.max(hst, 0.9);
           if (this.challenge(v, x, ls, rb, tr)) hst = Math.max(hst, Math.min(cap, this.challengeLevel()));
           // loot fights over airdrops / bronze crates: the 内奸 takes what it can
-          if (this.contesting(v, x)) hst = Math.max(hst, CONTEST);
+          if (this.contesting(v, x) || this.edictRival(v, x)) hst = Math.max(hst, CONTEST);
           // the lord is going down: save him from whoever is hitting him (rebels would win) — and
           // while the rebels are not the weaker side, stand by him from the start of their push
           // (a lord who falls to a full-strength rebel push is the 内奸's defeat too)
@@ -1040,8 +1063,91 @@ export class RoleStrategy {
     }
   }
 
+  /**
+   * 密诏: the airdrop this bot fights for (they are announced and on everybody's map), or undefined.
+   * Rebels, the 内奸 and one loyalist in two go for each drop — the middle of the match is a race
+   * for the edict instead of two camps waiting for the push. Who goes is drawn per bot and drop.
+   */
+  edictDrop(v: BotView): Entity | undefined {
+    const { sim, self, now } = v;
+    if (v.role === 'lord' || v.role === 'double' || v.role === 'opportunist') return undefined;
+    if (self.hero!.items.some((s) => s?.id === 'mizhao')) return undefined;
+    if (v.role === 'rebel' && (this.pushing(v) || this.staging(v) || now < this.regroupUntil)) return undefined;
+    // hurt: heal first (a fight for the edict is no place for the half dead)
+    if (self.hp < self.maxHp * (this.edictId !== undefined ? 0.35 : 0.6)) return undefined;
+    if (now - this.edictLookAt < 0.5) {
+      const cur = this.edictId !== undefined ? sim.get(this.edictId) : undefined;
+      return cur?.alive && cur.crate && !cur.crate.opened ? cur : undefined;
+    }
+    this.edictLookAt = now;
+    const z = ext(sim).zoneView();
+    let best: Entity | undefined;
+    let bd = EDICT_REACH;
+    for (const e of sim.queryRadius(self.pos, EDICT_REACH, { kinds: ['airdrop'] })) {
+      if (!e.crate || e.crate.opened || hyp(e.pos, z.center) > z.radius - 3) continue;
+      let go = this.edictPlan.get(e.id);
+      if (go === undefined) {
+        const share = v.role === 'loyalist' ? EDICT_SHARE.loyalist : v.role === 'rebel' ? EDICT_SHARE.rebel : v.role === 'traitor' ? EDICT_SHARE.traitor : EDICT_SHARE.other;
+        go = this.rng.next() < share;
+        this.edictPlan.set(e.id, go);
+      }
+      if (!go) continue;
+      // the 内奸 only takes what nobody is fighting over
+      if (this.lurks(v) && this.dropContested(v, e)) continue;
+      const d = hyp(e.pos, self.pos);
+      if (d < bd) {
+        bd = d;
+        best = e;
+      }
+    }
+    this.edictId = best?.id;
+    return best;
+  }
+
+  /**
+   * 坐山观虎斗: until his endgame the 内奸 keeps out of the scrum around a drop — rebels shot him there in
+   * the first four minutes of every other 7-seat match. (At 5 seats there is no crowd to hide behind, and
+   * the last man standing is him often enough already.)
+   */
+  private lurks(v: BotView): boolean {
+    return v.role === 'traitor' && v.sim.heroes().length > 5 && !this.traitorEndgame(v);
+  }
+
+  /** Somebody else was seen near this drop a moment ago. */
+  private dropContested(v: BotView, drop: Entity): boolean {
+    for (const x of v.sim.heroes()) {
+      if (x === v.self || !x.hero || x.hero.dead || wearsCrown(v.sim, x)) continue;
+      const p = v.posOf(x, 8);
+      if (p && hyp(p, drop.pos) < DROP_CLEAR) return true;
+    }
+    return false;
+  }
+
+  /** Where the lurking 内奸 stands instead: outside the ring of an unopened drop he is not going for. */
+  private clearOfDrop(v: BotView): Vec3 | undefined {
+    const { sim, self } = v;
+    for (const e of sim.queryRadius(self.pos, DROP_CLEAR, { kinds: ['airdrop'] })) {
+      if (!e.crate || e.crate.opened) continue;
+      const ax = self.pos.x - e.pos.x;
+      const az = self.pos.z - e.pos.z;
+      const l = Math.hypot(ax, az) || 1;
+      return { x: e.pos.x + (ax / l) * (DROP_CLEAR + 12), y: self.pos.y, z: e.pos.z + (az / l) * (DROP_CLEAR + 12) };
+    }
+    return undefined;
+  }
+
+  /** Is this bot fighting for a 密诏 drop with `x` right there (seen, within EDICT_RING of the crate)? */
+  private edictRival(v: BotView, x: Entity): boolean {
+    const drop = this.edictDrop(v);
+    if (!drop || !v.seesNow(x) || wearsCrown(v.sim, x) || x.hero?.downed || v.hpFrac(x) < SKIRMISH_FLOOR) return false;
+    return hyp(x.pos, drop.pos) < EDICT_RING && hyp(v.self.pos, drop.pos) < EDICT_RING + 15 && hyp(x.pos, v.self.pos) < 45;
+  }
+
   /** How far this bot travels for an announced airdrop. */
   airdropRadius(v: BotView, lootRadius: number): number {
+    if (this.edictDrop(v)) return EDICT_REACH;
+    // the 内奸 lets the others bleed over a drop
+    if (this.lurks(v)) return 0;
     if (v.role === 'loyalist' || v.role === 'lord' || v.role === 'double') return Math.min(lootRadius + 15, 40);
     if (v.role === 'rebel' && (this.pushing(v) || this.staging(v))) return 0;
     return 90;
@@ -1056,6 +1162,9 @@ export class RoleStrategy {
     const { now, self } = v;
     const lord = this.crownRef(v);
     const lp = lord ? v.posOf(lord, 15) : undefined;
+    // a skirmish must not end under the lord's guns: before the push a rebel lets go of whoever runs home to
+    // him — unless he is being shot at himself (turning his back on them only gets him killed)
+    if (lp && hyp(lp, self.pos) < LORD_GUNS && now > 60 && now - v.lastHurtAt > 2.5 && !this.pushing(v) && !this.staging(v) && !this.probing(v) && pressure(now) < 0.5) return this.rallyPoint(v, lord!, 75);
     const breakingOff = (this.probeState === 'done' && now - this.probeEndAt < PROBE_COOLDOWN && this.probeEndAt > 0) || now < this.regroupUntil;
     if (!breakingOff || !lp || this.pushing(v)) return null;
     // only while still close to the lord's group; further out, the normal plan resumes
@@ -1101,6 +1210,18 @@ export class RoleStrategy {
     return this.braceGoal;
   }
 
+  /** 主公: `p`, or the nearest point to it within LORD_POST_R of his ground (the palace, or the next circle once it leaves it). */
+  private nearPost(v: BotView, p: Vec3): Vec3 {
+    const z = ext(v.sim).zoneView();
+    const home = v.sim.map.lordSpawn;
+    const inNext = hyp(home, z.targetCenter) <= z.targetRadius * 0.8;
+    const post = inNext ? home : z.targetCenter;
+    const r = inNext ? LORD_POST_R : Math.max(8, z.targetRadius * 0.5);
+    const d = hyp(p, post);
+    if (d <= r || pressure(v.now) >= 0.5) return p;
+    return { x: post.x + ((p.x - post.x) / d) * r, y: p.y, z: post.z + ((p.z - post.z) / d) * r };
+  }
+
   /** Where to be when nothing urgent is happening. */
   objective(v: BotView): Objective {
     const { sim, self, now } = v;
@@ -1110,6 +1231,13 @@ export class RoleStrategy {
     const zg = v.zoneGoal();
     const zone = ext(sim).zoneView();
     const clampZone = (p: Vec3): Vec3 => clampIntoZone(sim, p, now);
+    // 密诏 on its way down (or lying there): be at the spot
+    const edict = zg ? undefined : this.edictDrop(v);
+    if (edict) {
+      const d = hyp(edict.pos, self.pos);
+      const g = sim.groundHeight(edict.pos.x, edict.pos.z);
+      return { mode: 'hunt', goal: { x: edict.pos.x, y: g, z: edict.pos.z }, arrive: edict.onGround ? 2 : 9, sprint: d > 25 };
+    }
     switch (v.role) {
       case 'lord': {
         if (now < this.campUntil && !zg) {
@@ -1129,7 +1257,8 @@ export class RoleStrategy {
         const brace = this.lordBrace(v, friends);
         if (brace) return brace;
         if (friends.length > 0) {
-          const c = centroidOf(friends);
+          // he keeps his ground: friends chasing somebody across the map do not lead him away from it
+          const c = this.nearPost(v, centroidOf(friends));
           if (hyp(c, self.pos) > 14) return { mode: 'guard', goal: clampZone(c), arrive: 6, sprint: false };
           return this.wander(v, c, 7, 'guard', 5);
         }
@@ -1208,6 +1337,8 @@ export class RoleStrategy {
           const prey = this.traitorPrey(v, lord);
           if (prey) return { mode: 'hunt', goal: { ...prey }, arrive: 8, sprint: false };
         }
+        const clear = this.lurks(v) ? this.clearOfDrop(v) : undefined;
+        if (clear) return { mode: 'shadow', goal: clampZone(clear), arrive: 6, sprint: true };
         if (lord && lp && now >= this.prof.lootPhase) {
           // shadow the lord at a distance: close enough to intervene, far enough to stay out of it
           const d = hyp(lp, self.pos);
@@ -1261,15 +1392,17 @@ export class RoleStrategy {
   private suspectNear(v: BotView, lp: Vec3): Vec3 | undefined {
     const { sim, self } = v;
     if (self.hp < self.maxHp * 0.6) return undefined;
+    // nothing has happened for a while: go and look for them instead of standing around the lord
+    const restless = v.now > this.prof.lootPhase + 90 && v.now - v.lastHurtAt > RESTLESS_AFTER ? RESTLESS_REACH : 0;
     let best: Vec3 | undefined;
     let bs = -Infinity;
     for (const e of sim.heroes()) {
       if (e === self || !e.hero || e.hero.dead || e.hero.downed || wearsCrown(sim, e)) continue;
-      const p = v.posOf(e, 12);
+      const p = v.posOf(e, restless > 0 ? 30 : 12);
       if (!p) continue;
       const hst = v.hostility(e);
       const rb = v.beliefs.rebelness(sim, self, e);
-      if (hyp(p, lp) > (rb >= 0.85 && hst >= 0.85 ? HUNT_RADIUS : 55)) continue;
+      if (hyp(p, lp) > (rb >= 0.85 && hst >= 0.85 ? HUNT_RADIUS : 55) + restless) continue;
       if (hst < 0.8 || rb < 0.6) continue;
       const s = hst * 10 - hyp(p, self.pos) / 10 - v.hpFrac(e) * 3;
       if (s > bs) {
@@ -1440,6 +1573,18 @@ export class RoleStrategy {
       this.commsStarted = true;
       // a bot that took over a dropped player's seat counts the player's public claim as its own
       if (h.claim) this.claimed = 1;
+    }
+    // 「别打，我是反贼！」 — shot by a stranger who may well be a fellow rebel: say so before it is a civil war
+    if (v.role === 'rebel' && !this.standIn && this.rebelClaim !== 'bluff' && h.claim === null && now > 60 && now >= this.shoutCheckAt) {
+      this.shoutCheckAt = now + 0.4;
+      for (const x of sim.heroes()) {
+        if (x === self || !x.hero || x.hero.dead || wearsCrown(sim, x) || x.hero.claim === 'loyalist' || roleKnownTo(sim, self, x) !== undefined) continue;
+        if (v.obs.recentDamage(sim, x.id, self.id) < PROVOKE_DMG || v.beliefs.lordSideness(sim, self, x) > 0.55) continue;
+        f.actions.push({ a: 'claim', role: 'rebel' });
+        this.claimed++;
+        this.nextClaimAt = now + 60;
+        break;
+      }
     }
     // claims (跳身份) — when and whether is a per-bot temperament, so the timing of a 忠 claim
     // says little about the role behind it (rebels fake it, loyalists / traitors vary)

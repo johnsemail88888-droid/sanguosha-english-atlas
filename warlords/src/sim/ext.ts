@@ -345,6 +345,8 @@ export interface SimExt extends SimApi {
    * newest seq (pass it back next time).
    */
   publicEventsSince(seq: number): { seq: number; events: readonly GameEvent[] };
+  /** 密诏: `who` reads `target`'s role card (public that he did, private what it says) */
+  readEdict(who: Entity, target: Entity): void;
   /** public match facts (the role table depends on them) */
   matchInfo(): { playerCount: number; mode: GameMode };
 }

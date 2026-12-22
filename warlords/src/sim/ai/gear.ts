@@ -59,6 +59,8 @@ export function itemValue(id: string, h: HeroState, hpFrac: number): number {
   switch (id) {
     case 'tao':
       return 10 + (1 - hpFrac) * 8;
+    case 'mizhao':
+      return 24;
     case 'jiu':
       return 6;
     case 'shan':

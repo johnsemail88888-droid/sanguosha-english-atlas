@@ -152,19 +152,19 @@ describe('孙权 Sun Quan', () => {
   });
 
   it('坐断东南: recruits 2 Jiefan marksmen, never more than 2 over the squad cap', () => {
-    const w = mk(['sunquan', D, D, D, D]); // squads off: empty squad; lord cap 4 + 2, +2 over
+    const w = mk(['sunquan', D, D, D, D]); // squads off: empty squad; lord cap 4 (5 seats), +2 over
     const sq = hero(w, 0);
     place(w, sq, 0, 30);
     expect(cast(w, 0, 'e').fired).toBe(true);
     expect(sq.hero!.squad).toHaveLength(2);
     for (const id of sq.hero!.squad) expect(w.get(id)!.troop!.troopType).toBe('wu_crossbow');
-    w.spawnTroops(sq.id, 'wu_crossbow', 5); // 7 of 8
+    w.spawnTroops(sq.id, 'wu_crossbow', 3); // 5 of 6
     w.setCooldown(sq.id, 'sunquan_zuoduan', 0);
     expect(cast(w, 0, 'e').fired).toBe(true);
-    expect(sq.hero!.squad).toHaveLength(8);
+    expect(sq.hero!.squad).toHaveLength(6);
     w.setCooldown(sq.id, 'sunquan_zuoduan', 0);
     expect(cast(w, 0, 'e').fired).toBe(false); // full: no cooldown
-    expect(sq.hero!.squad).toHaveLength(8);
+    expect(sq.hero!.squad).toHaveLength(6);
     expect(w.cooldownLeft(sq.id, 'sunquan_zuoduan')).toBe(0);
   });
 

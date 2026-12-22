@@ -179,6 +179,24 @@ registerItem({
   },
 });
 
+// ── 密诏: read one hero's role card (only the reader learns it) ─────────────────
+registerItem({
+  id: 'mizhao',
+  use(ctx) {
+    const { sim, self } = ctx;
+    const t = resolveEnemyHero(ctx, prm(ctx, 'range', ctx.def.range || 60), { allowDowned: true });
+    if (!t?.hero) return refuse(ctx, ctx.target ? 'invalidTarget' : 'noTarget');
+    if (self.hero!.intel?.[t.id] !== undefined || t.hero.roleRevealed) return refuse(ctx, 'invalidTarget');
+    // the crown shows the lord's role to all — unless there are two of them (乱世 影武者)
+    if (sim.knownRole(t) === 'lord' && sim.heroes().filter((e) => sim.knownRole(e) === 'lord').length < 2) return refuse(ctx, 'invalidTarget');
+    if (nullified(sim, t, self.id)) return true; // 无懈可击: the card is spent, no answer
+    ext(sim).readEdict(self, t);
+    return true;
+  },
+  // whom to read is a question of suspicion (ai/itemUse.ts), not of the fight at hand
+  botShouldUse: () => true,
+});
+
 // ── 决斗: tethered duel ───────────────────────────────────────────────────────
 const DUEL_VS = 'item:juedou:vs';
 const DUEL_UNTIL = 'item:juedou:until';
