@@ -650,7 +650,7 @@ export class Hud {
         if (lordBtn) this.el.dataset.lordBtn = '';
         else delete this.el.dataset.lordBtn;
         this.el.dataset.guide = 'on';
-        const steps = fitGuideCard(this.guide);
+        const steps = fitGuideCard(this.guide, this.el.querySelector<HTMLElement>('.hud-vitals'));
         this.el.dataset.guide = steps.at(-1) ?? 'on';
       }
     }

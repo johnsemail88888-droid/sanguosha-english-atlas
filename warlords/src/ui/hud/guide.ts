@@ -237,24 +237,33 @@ export function createGuideCard(touch: boolean, onClose: () => void, role?: Role
 /**
  * Touch layouts tried in turn until the whole card shows (PLATFORM-10): a tighter type, then wider
  * (over the crosshair), then a little into the stick zone (never over the stick's resting place),
- * and at last without the lines marked `extra`.
+ * then without the lines marked `extra`, and at last with the three lines of your role alone.
  */
-export const GUIDE_FIT_STEPS = ['fit-tight', 'fit-wide', 'fit-lean', 'fit-min'] as const;
+export const GUIDE_FIT_STEPS = ['fit-tight', 'fit-wide', 'fit-lean', 'fit-min', 'fit-bare'] as const;
 
 /**
  * Touch: the card cannot be scrolled (touches pass through it to the look zone), so it
  * steps through GUIDE_FIT_STEPS until nothing is clipped — the long English lines or a
  * narrow phone get the tighter / wider layouts, 844×390 in Chinese keeps the default one
- * right of the crosshair. Returns the steps applied.
+ * right of the crosshair. `below`: what it must stay above (the health bar). Returns the steps applied.
  */
-export function fitGuideCard(card: HTMLElement): string[] {
+export function fitGuideCard(card: HTMLElement, below?: HTMLElement | null): string[] {
   for (const c of GUIDE_FIT_STEPS) card.classList.remove(c);
+  const cap = (): void => {
+    if (!below) return;
+    card.style.maxHeight = '';
+    const a = card.getBoundingClientRect();
+    const b = below.getBoundingClientRect();
+    if (b.height > 0 && a.bottom > b.top - 2) card.style.maxHeight = `${Math.max(40, Math.floor(b.top - 2 - a.top))}px`;
+  };
+  cap();
   const applied: string[] = [];
   for (const c of GUIDE_FIT_STEPS) {
     // reading scrollHeight lays the card out: one short burst when it appears (or the screen turns)
     if (card.scrollHeight <= card.clientHeight + 1) break;
     card.classList.add(c);
     applied.push(c);
+    cap();
   }
   return applied;
 }

@@ -120,8 +120,9 @@ export const STORY_CSS = /* css */ `
 .sg-hud.touch .hud-guide .gd-list .keys { min-width: 0; }
 .sg-hud.touch .hud-guide .gd-list .keys:empty { display: none; }
 .sg-hud.touch .hud-guide.fit-min { left: 36%; }
-.sg-hud.touch[data-guide="fit-min"] { --gl: 36%; }
+.sg-hud.touch:is([data-guide="fit-min"], [data-guide="fit-bare"]) { --gl: 36%; }
 .sg-hud.touch .hud-guide.fit-min .gd-list .extra { display: none; }
+.sg-hud.touch .hud-guide.fit-bare .gd-list { display: none; }
 
 /* ── the end screen: 战报 ──────────────────────────────────────────── */
 /* the banner and the buttons stay put, the story scrolls between them */

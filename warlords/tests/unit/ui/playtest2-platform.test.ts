@@ -96,6 +96,9 @@ describe('PLATFORM-10: the touch guide', () => {
     expect(fitGuideCard(card as unknown as HTMLElement)).toEqual(['fit-tight']);
     // English on a small phone: wider, then into the stick zone's edge
     card = fakeCard(295, 190, savings);
+    expect(fitGuideCard(card as unknown as HTMLElement)).toEqual(['fit-tight', 'fit-wide', 'fit-lean', 'fit-min']);
+    // the longest: your role's three lines alone
+    card = fakeCard(320, 190, savings);
     expect(fitGuideCard(card as unknown as HTMLElement)).toEqual([...GUIDE_FIT_STEPS]);
     // refitting (the screen turned / grew) starts again from the default layout
     card.cls.add('stale');
@@ -103,6 +106,14 @@ describe('PLATFORM-10: the touch guide', () => {
     for (const c of GUIDE_FIT_STEPS) big.cls.add(c);
     expect(fitGuideCard(big as unknown as HTMLElement)).toEqual([]);
     expect([...big.cls]).toEqual([]);
+  });
+
+  it('fitGuideCard keeps the card above the health bar', () => {
+    const style = { maxHeight: '' };
+    const card = { ...fakeCard(100, 190, {}), style, getBoundingClientRect: () => ({ top: 60, bottom: 250 }) };
+    const bar = { getBoundingClientRect: () => ({ top: 240, height: 40 }) };
+    fitGuideCard(card as unknown as HTMLElement, bar as unknown as HTMLElement);
+    expect(style.maxHeight).toBe('178px');
   });
 });
 
