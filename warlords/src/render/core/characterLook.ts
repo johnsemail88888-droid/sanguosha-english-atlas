@@ -19,7 +19,8 @@ const ALBEDO = /* glsl */ `
 {
   float lkL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
   // dark armour is lifted off black so a far fighter keeps a body, not a hole
-  diffuseColor.rgb *= 1.0 + 0.5 * (1.0 - smoothstep(0.015, 0.09, lkL));
+  // (near by only a little: brows and eye lines must stay ink)
+  diffuseColor.rgb *= 1.0 + mix(0.16, 0.55, smoothstep(5.0, 18.0, length(vViewPosition))) * (1.0 - smoothstep(0.015, 0.09, lkL));
   // dull colours come up, strong ones are held back (a red face or a green robe never goes neon)
   float lkMx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
   float lkSat = (lkMx - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) / max(lkMx, 1e-3);
@@ -31,7 +32,7 @@ const GUN_ALBEDO = /* glsl */ `
 {
   float gaMx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
   float gaSat = (gaMx - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) / max(gaMx, 1e-3);
-  float gaSteel = 1.0 - smoothstep(0.45, 0.8, gaSat);
+  float gaSteel = 1.0 - smoothstep(0.24, 0.46, gaSat);
   float gaL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.76, 0.89, 1.08), vec3(0.95, 0.98, 1.02), smoothstep(0.1, 0.35, gaL)) * mix(gaL, min(gaL, 0.34), 0.6) * 0.66, gaSteel);
 }`;
@@ -48,7 +49,8 @@ const LIGHT = /* glsl */ `
   outgoingLight += diffuseColor.rgb * vec3(0.09, 0.16, 0.27) * (1.0 - lkLit) * (0.35 + 0.65 * lkU);
   // white cloth: its shade is a clean cool grey (gold bounce turned a white cape half beige)
   float lkDx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
-  float lkW = (1.0 - smoothstep(0.12, 0.3, (lkDx - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) / max(lkDx, 1e-3))) * smoothstep(0.14, 0.32, lkDx);
+  // (warm pale paint is skin or silk, not white)
+  float lkW = (1.0 - smoothstep(0.12, 0.3, (lkDx - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) / max(lkDx, 1e-3) + 1.2 * max(diffuseColor.r - diffuseColor.b, 0.0) / max(lkDx, 1e-3))) * smoothstep(0.14, 0.32, lkDx);
   float lkO = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
   outgoingLight = mix(outgoingLight, lkO * vec3(0.93, 1.0, 1.1), lkW * (0.75 - 0.45 * lkLit)) + diffuseColor.rgb * vec3(0.1, 0.11, 0.125) * lkW * (1.0 - lkLit);
   // far off a fighter is lifted against the scenery and drawn with a brighter edge
@@ -66,9 +68,7 @@ const LIGHT = /* glsl */ `
  * What a body wears, read back from its paint: the files carry colour only, so
  * armour, leather, cloth and skin all shone alike. Per texel, from hue and
  * saturation: steel (grey), gold, dark lacquer and leather, skin; the rest is
- * cloth. x steel, y gold, z how glossy the dark parts are (per model, below);
- * below 0: that share of the dark paint is repainted silver grey (straps and
- * leg wraps showing between the folds of a white cape read as holes in it).
+ * cloth. x steel, y gold, z how glossy the dark parts are (per model, below).
  */
 export type Wear = readonly [steel: number, gold: number, dark: number];
 export const DEFAULT_WEAR: Wear = [0.55, 0.85, 0.5];
@@ -99,7 +99,7 @@ export const WEAR: Readonly<Record<string, Wear>> = {
   zhangfei: [0.5, 0.5, 0.75],
   zhangjiao: [0, 0.25, 0.4],
   zhangliao: [0.8, 0.8, 0.8],
-  zhaoyun: [0.95, 1, -0.75],
+  zhaoyun: [0.9, 1, 0.5],
   zhenji: [0.25, 0.8, 0.5],
   zhouyu: [0.9, 1, 0.5],
   zhugeliang: [0, 0.6, 0.5],
@@ -117,10 +117,11 @@ const WEAR_GLSL = /* glsl */ `
   float wGold = wWarm * smoothstep(0.5, 0.66, wHue) * (1.0 - smoothstep(0.92, 1.0, wHue)) * smoothstep(0.24, 0.42, wSat) * smoothstep(0.38, 0.55, wMx) * uWear.y;
   // (paper white is cloth more often than steel)
   float wSteel = (1.0 - smoothstep(0.1, 0.22, wSat)) * smoothstep(0.26, 0.42, wMx) * (1.0 - 0.88 * smoothstep(0.8, 0.92, wMx)) * uWear.x;
-  float wDark = (1.0 - smoothstep(0.2, 0.42, wMx)) * abs(uWear.z);
-  if (uWear.z < 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.43, 0.45), (1.0 - smoothstep(0.3, 0.55, wMx)) * -uWear.z);
+  float wDark = (1.0 - smoothstep(0.2, 0.42, wMx)) * uWear.z;
   lkSkin = wWarm * smoothstep(0.62, 0.78, wc.r) * smoothstep(0.14, 0.22, wSat) * (1.0 - smoothstep(0.42, 0.55, wSat)) * (1.0 - smoothstep(0.62, 0.72, wHue)) * (1.0 - wGold);
   lkMetal = max(wGold, wSteel);
+  // plate is darker than the white cloth over it
+  diffuseColor.rgb *= 1.0 - 0.34 * wSteel * (1.0 - wGold);
   roughnessFactor = mix(mix(mix(0.86, 0.46, wDark), 0.36, lkMetal), 0.58, lkSkin);
   metalnessFactor = lkMetal * 0.62;
 }
@@ -254,11 +255,11 @@ const GUN = /* glsl */ `
   vec3 gvR = reflect(-gvV, normal);
   float gvY = dot(gvR, hemisphereLights[0].direction);
   float gvF = pow(1.0 - clamp(dot(normal, gvV), 0.0, 1.0), 4.0);
-  vec3 gvEnv = mix(vec3(0.10, 0.06, 0.03), vec3(0.26, 0.42, 0.62), smoothstep(-0.05, 0.75, gvY)) + vec3(1.0, 0.58, 0.22) * exp(-(gvY - 0.16) * (gvY - 0.16) * 70.0);
+  vec3 gvEnv = mix(vec3(0.10, 0.06, 0.03), vec3(0.26, 0.42, 0.62), smoothstep(-0.05, 0.75, gvY)) + vec3(1.0, 0.58, 0.22) * exp(-(gvY - 0.16) * (gvY - 0.16) * 70.0) * 0.5;
   float gvMx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
   float gvSat = (gvMx - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) / max(gvMx, 1e-3);
   float gvMetal = 1.0 - smoothstep(0.25, 0.6, gvSat);
-  outgoingLight += gvEnv * (0.035 + 0.55 * gvF) + gvEnv * diffuseColor.rgb * (0.15 + 0.6 * gvMetal);
+  outgoingLight += gvEnv * (0.012 + 0.3 * gvF) + gvEnv * diffuseColor.rgb * (0.15 + 0.6 * gvMetal);
 }
 #endif
 `;

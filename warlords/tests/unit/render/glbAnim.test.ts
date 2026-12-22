@@ -4,6 +4,7 @@
 // GlbAnimator (no asset files needed).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import type { HandFrame } from '../../../src/render/models/refine';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import {
   VF_AIRBORNE,
@@ -823,6 +824,39 @@ describe('GlbBody + GlbAnimator on a synthetic rig', () => {
     retainTemplate(tpl);
     releaseTemplate(tpl);
     expect(evictUnusedTemplates()).toBe(0);
+  });
+
+  it('lays the support hand round the gun: the hollow of the closed hand sits on the barrel line, not the wrist', () => {
+    setClipsForTests(syntheticClips());
+    const tpl = syntheticTemplate();
+    // hands as refine.ts measures them: fingers along the arm, palms down, the hollow 10 cm out
+    const hand = (sx: number): HandFrame => ({ axis: new THREE.Vector3(sx, 0, 0), palm: new THREE.Vector3(0, -1, 0), hollow: new THREE.Vector3(10 * sx, -4, 0) });
+    const body = new GlbBody({ ...tpl, hands: { Left: hand(1), Right: hand(-1) } }, 1.8);
+    const root = new THREE.Group();
+    root.add(body.group);
+    body.setWeapon('carbine', 'rifle', false);
+    const fi = { dt: 1 / 30, speed: 0, moveX: 0, moveZ: 0, pitch: 0, flags: 0, hold: 'rifle' as const, mounted: false, meleeStyle: 'thrust' as const, mountHip: 0, mountBob: 0, reloadTime: 2 };
+    for (let i = 0; i < 40; i++) body.update(fi);
+    root.updateMatrixWorld(true);
+    let gun: THREE.Object3D | null = null;
+    let left: THREE.Object3D | null = null;
+    let right: THREE.Object3D | null = null;
+    root.traverse((o) => {
+      if (o.name.startsWith('weapon_carbine')) gun = o;
+      if (o.name === 'LeftHand') left = o;
+      if (o.name === 'RightHand') right = o;
+    });
+    const inGun = (h: THREE.Object3D, v: THREE.Vector3): THREE.Vector3 => gun!.worldToLocal(h.localToWorld(v));
+    const hollow = inGun(left!, new THREE.Vector3(10, -4, 0));
+    const wrist = inGun(left!, new THREE.Vector3());
+    expect(Math.hypot(hollow.x, hollow.y)).toBeLessThan(0.09);
+    expect(hollow.z).toBeLessThan(-0.05);
+    // the wrist is off to the shooter's left, the palm under the gun
+    expect(wrist.x).toBeLessThan(hollow.x - 0.04);
+    // and the weapon hand's hollow is on the pistol grip
+    const grip = inGun(right!, new THREE.Vector3(-10, -4, 0));
+    expect(Math.hypot(grip.x, grip.y + 0.045, grip.z + 0.03)).toBeLessThan(0.02);
+    body.dispose();
   });
 
   it('keeps the character fog clamp (FOG_MAX) on the instance, its weapon and their faded variants', () => {

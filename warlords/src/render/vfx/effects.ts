@@ -218,7 +218,9 @@ export class Effects {
     const nx = this.groundY(x - e, z) - this.groundY(x + e, z);
     const nz = this.groundY(x, z - e) - this.groundY(x, z + e);
     const l = 1 / Math.hypot(nx, 2 * e, nz);
-    this.alpha.stamp(x, gy + 0.03 + this.cropY(x, z), z, nx * l, 2 * e * l, nz * l, size, alpha * Math.max(0, 1 - Math.max(0, h) * 0.55));
+    const crop = this.cropY(x, z);
+    // (among crops a fainter one: half of it lies in front of the feet)
+    this.alpha.stamp(x, gy + 0.03 + crop, z, nx * l, 2 * e * l, nz * l, size, (crop > 0 ? 0.6 : 1) * alpha * Math.max(0, 1 - Math.max(0, h) * 0.55));
   }
 
   /** The caster's seal struck in gold on the ground at their feet (never in the air: it hides nobody). */
