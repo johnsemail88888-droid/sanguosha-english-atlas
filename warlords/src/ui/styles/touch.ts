@@ -24,6 +24,13 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud.touch .hud-feed { right: calc(${u(250)} + var(--sx)); top: calc(${u(16)} + 50px); max-width: 34vw; }
 @media (min-width: 901px) { .sg-hud.touch .hud-feed { top: ${u(16)}; max-width: min(30vw, calc(50vw - ${u(250)} - var(--sx) - 92px)); } }
 .sg-hud.touch.loot-open .hud-feed .kf:nth-last-child(n + 3) { display: none; }
+/* phones: two lines end above the eye */
+@media (max-width: 900px) { .sg-hud.touch .hud-feed .kf:nth-last-child(n + 3) { display: none; } }
+/* first-ready skill tips: over the vitals, short of the skill buttons */
+.sg-hud.touch .hud-sktips { bottom: calc(${b(0.95)} + 62px + var(--sb)); }
+.sg-hud.touch .hud-sktips .tip { max-width: calc(100vw - 2 * var(--sx) - ${b(9)}); overflow: hidden; white-space: nowrap; }
+.sg-hud.touch.loot-open .hud-sktips { visibility: hidden; }
+@media (max-width: 760px) { .sg-hud.touch .hud-touchbar { top: calc(${u(16)} + 43px); } }
 /* vitals: over the weapons and cards, on the same centre line */
 .sg-hud.touch { --iw: calc(var(--b) * 2.8 + 12px); --gw: calc(var(--b) * 3.3 + 5px); --barw: calc(var(--iw) + var(--gw) + 8px); }
 .sg-hud.touch .hud-left { left: calc(var(--sx) + max(var(--stick-x) + 62px, min(50% - var(--sx) - var(--barw) / 2, 100% - 2 * var(--sx) - ${b(4.72)} - var(--barw)))); transform: none; bottom: calc(${b(0.95)} + 14px + var(--sb)); }
@@ -43,6 +50,16 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud.touch .hud-guide { right: calc(${b(4.7)} + var(--sx)); top: calc(${u(16)} + 50px); max-height: calc(100% - ${u(16)} - 50px - ${b(2.35)} - var(--sb)); }
 .sg-hud.touch[data-lord-btn] .hud-guide { right: calc(${b(4.7)} + var(--sx)); }
 .sg-hud.touch { --gl: 42%; }
+/* (first two matches only) the card needs the room: the eye and the view switch wait until it is closed */
+.sg-hud.touch[data-guide] .sg-touch :is(.eye, .viewb) { visibility: hidden; }
+/* a phone: a strip in two columns above the crosshair, between the menu buttons and the minimap; clipped even in tight type → the column below */
+@media (min-width: 761px) and (max-height: 500px) {
+  .sg-hud.touch[data-lord-btn] .hud-guide:not(.fit-wide), .sg-hud.touch .hud-guide:not(.fit-wide) { left: calc(${u(16)} + 238px + var(--sx)); right: calc(${u(210)} + ${u(16)} + 8px + var(--sx)); top: 54px; max-height: calc(50% - 54px - 24px); }
+  .sg-hud.touch .hud-guide:not(.fit-wide) .gd-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
+  .sg-hud.touch .hud-guide:not(.fit-wide) .gd-claim { margin: 0.2em 0 0; }
+  .sg-hud.touch:is([data-guide="on"], [data-guide="fit-tight"]) .hud-interact { left: 50%; transform: translateX(-50%); }
+  .sg-hud.touch:is([data-guide="on"], [data-guide="fit-tight"]) .hud-zonewarn { left: 50%; transform: translateX(-50%); top: calc(50% + 34px); }
+}
 .sg-hud.touch .hud-guide.fit-wide { max-height: calc(100% - ${u(16)} - 46px - ${b(2.3)} - var(--sb)); }
 
 /* ── overlay ───────────────────────────────────────────── */
@@ -58,7 +75,7 @@ export const TOUCH_CSS = /* css */ `
 /* ── stick ─────────────────────────────────────────────── */
 /* its resting place: the HUD's --stick-x / --stick-top (the pickup lines keep off the ring) say the same */
 .sg-touch .stick-base { left: clamp(70px, 16vmin, 110px); top: calc(100% - clamp(80px, 22vmin, 130px)); width: 120px; height: 120px; border-radius: 50%; translate: -50% -50%; border: 2px solid rgba(245, 220, 152, 0.4); background: radial-gradient(circle, rgba(0, 0, 0, 0.28) 55%, rgba(0, 0, 0, 0.08)); opacity: 0.6; pointer-events: none; }
-.sg-touch .stick-base:is(.active, .running) { opacity: 1; }
+.sg-touch .stick-base:is(.active, .running) { opacity: 1; z-index: 2; }
 .sg-touch .stick-base.sprint { border-color: #ff9a6a; }
 .sg-touch .stick-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%; transform: translate(-50%, -50%); background: radial-gradient(circle at 35% 30%, #f5dc98, #8c6a26); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); }
 .sg-touch .stick-base.sprint .stick-knob { background: radial-gradient(circle at 35% 30%, #ffc8a0, #b3261e); }
@@ -113,12 +130,14 @@ export const TOUCH_CSS = /* css */ `
 .sg-touch .interact.idle { display: none; }
 
 /* ── pickup list ───────────────────────────────────────── */
-.sg-touch .loot-list { right: ${b(4.45)}; bottom: ${b(2.55)}; width: clamp(118px, 21vw, 220px); display: flex; flex-direction: column-reverse; gap: 4px; --lrh: max(34px, ${b(0.74)}); height: calc(var(--lrh) * 4 + 12px); }
+.sg-touch .loot-list { right: ${b(4.45)}; bottom: ${b(2.55)}; width: min(clamp(118px, 21vw, 220px), calc(50vw - var(--sx) - ${b(4.45)} - 34px)); display: flex; flex-direction: column-reverse; gap: 4px; --lrh: max(34px, ${b(0.74)}); height: calc(var(--lrh) * 4 + 12px); }
 /* (room for a full list whatever lies there: the best row keeps its place, a moved list stays on the screen) */
 /* narrow phones: it would reach the crosshair — over the skill buttons instead */
-@media (max-width: 760px) { .sg-touch .loot-list { right: ${b(3.0)}; bottom: ${b(3.62)}; width: calc(50vw - var(--sx) - ${b(3.0)} - 34px); height: calc(var(--lrh) * 2 + 4px); } }
-/* a button that opens / revives stands where the narrow list does: the rows go above it */
-@media (max-width: 760px) { .sg-touch .tc:has(> .interact:not(.idle)) .loot-list { bottom: ${b(4.85)}; } }
+@media (max-width: 760px) { .sg-touch .loot-list { right: ${b(3.0)}; bottom: ${b(3.54)}; width: calc(50vw - var(--sx) - ${b(3.0)} - 34px); --lrh: 29px; gap: 3px; height: 61px; } }
+/* a phone's rows are short: the name says enough, only a swap is spelled out */
+@media (max-width: 960px) { .sg-touch .lr { gap: 4px; padding-right: 5px; } .sg-touch .lr.take .lr-v { display: none; } }
+/* a button that opens / revives stands over part of the narrow list: the rows end left of it */
+@media (max-width: 760px) { .sg-touch .tc:has(> .interact:not(.idle)) .loot-list { right: ${b(4.2)}; width: calc(50vw - var(--sx) - ${b(4.2)} - 34px); } }
 .sg-touch .lr { --rc: #d6ad52; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; flex: none; height: var(--lrh); padding: 0 7px 0 5px; border-radius: 6px; background: linear-gradient(90deg, rgba(18, 12, 7, 0.86), rgba(18, 12, 7, 0.66)); border: 1px solid rgba(214, 173, 82, 0.45); border-left: 3px solid var(--rc); color: #f5ead0; font-size: max(11px, ${b(0.25)}); touch-action: none; }
 .sg-touch .lr.down { background: rgba(46, 125, 72, 0.92); }
 .sg-touch .lr-art { width: 24px; }

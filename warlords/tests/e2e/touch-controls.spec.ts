@@ -136,7 +136,7 @@ class Fingers {
   async down(id: number, x: number, y: number): Promise<void> {
     this.at.set(id, { x, y });
     await this.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: this.points() });
-    await this.page.waitForTimeout(50);
+    await this.settle();
   }
   async move(id: number, x: number, y: number, steps = 6): Promise<void> {
     const from = this.at.get(id)!;
@@ -144,12 +144,19 @@ class Fingers {
       this.at.set(id, { x: from.x + ((x - from.x) * i) / steps, y: from.y + ((y - from.y) * i) / steps });
       await this.cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: this.points() });
     }
-    await this.page.waitForTimeout(60);
+    await this.settle();
   }
   async up(id: number): Promise<void> {
+    // (a touchEnd names the finger that lifts; the others stay down)
+    const p = this.at.get(id)!;
     this.at.delete(id);
-    await this.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: this.points() });
-    await this.page.waitForTimeout(60);
+    await this.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: this.at.size > 0 ? [{ id, ...p }] : [] });
+    await this.settle();
+  }
+  /** a few frames: the event is handled and the game has sampled its input (software rendering is slow) */
+  private async settle(): Promise<void> {
+    await this.page.waitForTimeout(40);
+    await this.page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))));
   }
 }
 const centre = async (page: Page, sel: string): Promise<{ x: number; y: number }> => {
@@ -211,7 +218,8 @@ test('every control sits inside the notches, clear of the others, on ten screens
 });
 
 test('WebKit (Safari’s engine) lays the controls out the same', async () => {
-  const wk = await webkit.launch();
+  // (launched outside the config: its launch options are Chromium's)
+  const wk = await webkit.launch({ args: [], executablePath: undefined });
   try {
     const problems: string[] = [];
     for (const [name, w, h, ins] of SCREENS.filter((s) => ['se', 'iphone', 'tablet-small'].includes(s[0]))) {
@@ -323,14 +331,17 @@ test('run lock, free look, overlays and a lost page let everything go', async ()
   const fr = await centre(page, '.sg-touch .fire');
   await f.down(4, fr.x, fr.y);
   await page.locator('.hud-touchbar .tb[data-key="wheel"]').dispatchEvent('click');
+  await expect(page.locator('.sg-hud[data-overlay="wheel"]')).toHaveCount(1);
   await f.up(4);
-  await page.locator('.hud-touchbar .tb[data-key="wheel"]').dispatchEvent('click');
+  if (await page.locator('.sg-hud[data-overlay="wheel"]').count()) await page.locator('.hud-touchbar .tb[data-key="wheel"]').dispatchEvent('click');
+  await expect(page.locator('.sg-hud[data-overlay="none"]')).toHaveCount(1);
   await page.waitForTimeout(100);
   s = await frame(page);
   expect(s.buttons & B.FIRE).toBe(0);
   // a phone call: the page loses focus with a finger down
   await f.down(5, 150, 320);
   await f.move(5, 150, 250);
+  expect((await frame(page)).moveZ).toBeGreaterThan(0.9);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await page.waitForTimeout(80);
   expect((await frame(page)).moveZ).toBe(0);
@@ -350,7 +361,9 @@ test('skills: hold, turn, let go to cast; let go on 取消 to drop', async () =>
   const slot = await page.evaluate(async () => {
     const m = (await import(/* @vite-ignore */ '/src/game/input.ts' as string)) as { aimSlotsFor(l: unknown): string[] };
     const v = (window as unknown as { __ui: { deps: { lastSession: { view: { local(): unknown } } } } }).__ui.deps.lastSession.view;
-    return m.aimSlotsFor(v.local()).find((x) => x !== 'lord') ?? null;
+    const me = v.local() as { cooldowns: Record<string, number> };
+    for (const k of Object.keys(me.cooldowns)) me.cooldowns[k] = 0;
+    return m.aimSlotsFor(me).find((x) => x !== 'lord') ?? null;
   });
   expect(slot, 'the sample hero has an aimed skill').not.toBeNull();
   const b = await centre(page, `.sg-touch .ab-${slot}`);
@@ -513,7 +526,8 @@ test('自定义按键: drag, size, save; the match follows; 全部还原 puts it
   await page.locator('.sg-tedit .te-save').tap();
   await expect(page.locator('.sg-tedit')).toHaveCount(0);
   await page.locator('.sg-settings .set-foot .sg-btn.gold').tap();
-  await page.locator('.hud-touchbar .tb[data-key="menu"]').tap({ force: true }).catch(() => undefined);
+  await page.locator('.pm-box .sg-btn', { hasText: '继续' }).tap();
+  await expect(page.locator('.sg-touch .fire')).toBeVisible();
   const inMatch = (await page.locator('.sg-hud .fire').first().boundingBox())!;
   expect(Math.abs(inMatch.x - big.x)).toBeLessThan(2);
   expect(Math.abs(inMatch.width - big.width)).toBeLessThan(2);
@@ -529,9 +543,11 @@ test('keyboard and mouse still play: no touch controls, keys and skills as befor
   await page.goto(`${URL}?screen=hud&input=real&role=rebel`);
   await expect(page.locator('.sg-hud .hud-weapon')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.sg-touch')).toHaveCount(0);
+  // click to enter: the mouse is taken
+  await page.mouse.click(640, 200);
+  await expect(page.locator('.sg-hud[data-overlay="none"]')).toHaveCount(1);
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(80);
-  expect((await frame(page)).moveZ).toBe(1);
+  await expect.poll(async () => (await frame(page)).moveZ).toBe(1);
   await page.keyboard.up('KeyW');
   await page.keyboard.press('KeyR');
   await expect.poll(() => actions(page)).toContain('reload');

@@ -1216,15 +1216,16 @@ test('PLATFORM-5/6/9/10 phones: touch labels, emblem captions, card captions, th
     await expect.poll(() => guide.evaluate((el) => el.scrollHeight - el.clientHeight), { message: `${at} guide clipped` }).toBeLessThanOrEqual(1);
     const g = await guide.boundingBox();
     const controls = await page.locator('.sg-touch .tbtn:not(.sg-hidden):not(.idle), .sg-touch .stick-base, .hud-touchbar .tb, .hud-minimap, .hud-vitals, .hud-topcenter').evaluateAll((els) =>
-      els.map((e) => {
+      els.filter((e) => getComputedStyle(e).visibility !== 'hidden').map((e) => {
         const r = e.getBoundingClientRect();
         return { cls: e.className, x: r.x, y: r.y, width: r.width, height: r.height };
       }),
     );
     for (const c of controls) expect(overlaps(g, c), `${at}: guide over ${c.cls}`).toBe(false);
-    // never into the stick zone (the left 42 % — 36 % as the last resort); right of the crosshair when there is room
-    expect(g!.x, at).toBeGreaterThanOrEqual(w * 0.36 - 1);
-    if (w >= 844) expect(g!.x, at).toBeGreaterThan(w / 2);
+    // a wide phone: a strip above the crosshair (touches pass through it to the stick's zone); else never into
+    // the stick zone (the left 42 % — 36 % as the last resort)
+    if (w === 844) expect(g!.y + g!.height, at).toBeLessThanOrEqual(hgt / 2 - 20);
+    else expect(g!.x, at).toBeGreaterThanOrEqual(w * 0.36 - 1);
     // the weapons are bottom centre on touch: no second panel top right
     await expect(page.locator('.hud-weapon')).toBeHidden();
     // PLATFORM-6: painted emblems keep the skill's name and a ≥ 10 px key letter; card captions ≥ 10 px, 桃 / 酒 / 杀 / 闪 too
