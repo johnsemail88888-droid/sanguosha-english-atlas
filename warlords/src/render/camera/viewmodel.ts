@@ -334,6 +334,20 @@ export function buildHands(hold: HoldStyle, fore: THREE.Vector3 | null, c: HandC
   return toCreasedNormals(b.build(), 0.95);
 }
 
+/** seconds of a swing of the held weapon in first person */
+export const SWING_TIME = 0.38;
+/** −0.2 (drawn back to the right) … 1 (across to the left) … 0, `age` seconds into the swing. */
+export function swingCurve(age: number): number {
+  if (age <= 0 || age >= SWING_TIME) return 0;
+  if (age < 0.1) {
+    const k = age / 0.1;
+    return -0.2 + 1.2 * (1 - (1 - k) * (1 - k));
+  }
+  if (age < 0.15) return 1;
+  const k = (age - 0.15) / (SWING_TIME - 0.15);
+  return 1 - k * k * (3 - 2 * k);
+}
+
 /**
  * The viewmodel: its own scene + camera (camera space; the camera never moves),
  * posed every frame from the local hero's state.
@@ -445,7 +459,7 @@ export class ViewModel {
     this.kickBack *= kd;
     this.kickPitch *= kd;
     this.kickYaw *= kd;
-    this.swing = Math.max(0, this.swing - dt / 0.32);
+    this.swing = Math.max(0, this.swing - dt / SWING_TIME);
     // look sway: the weapon lags behind the turn a little
     if (this.initialised && dt > 1e-4) {
       const dy = wrapAngle(inp.yaw - this.lastYaw) / dt;
@@ -521,12 +535,17 @@ export class ViewModel {
     p.z += this.kickBack;
     p.pitch += this.kickPitch;
     p.yaw += this.kickYaw;
-    // melee swing: a quick diagonal cut
+    // melee swing: the muzzle (and the blade under it) cuts across the picture from the right to the
+    // left, there within 50 ms like the hit, and comes back
     if (this.swing > 0) {
-      const w = Math.sin((1 - this.swing) * Math.PI);
-      p.yaw -= 0.9 * w;
-      p.pitch -= 0.4 * w;
-      p.x -= 0.08 * w;
+      const w = swingCurve((1 - this.swing) * SWING_TIME);
+      const f = Math.max(0, w);
+      p.yaw += 1.15 * w;
+      p.pitch -= 0.18 * f;
+      p.roll += 0.7 * f;
+      p.x -= 0.05 * f;
+      p.y += 0.05 * f;
+      p.z -= 0.14 * f;
     }
     this.applyPose(this.rig, p, false);
     if (this.left.visible) this.applyPose(this.left, p, true);

@@ -3,6 +3,7 @@
 import { BLADE_TIME, bladeReaches } from '../sim/blade';
 import type { EntityId, ViewEntity } from '../core/types';
 import { VF_DEAD } from '../core/types';
+import { STROKE_HIT } from './anim/glbAnimator';
 
 /** a stroke the host never confirmed is forgotten after this long (s) */
 const TTL = 0.7;
@@ -22,7 +23,8 @@ export function bladeTarget(me: Pick<ViewEntity, 'id' | 'x' | 'y' | 'z'>, yaw: n
 export class LocalBlade {
   private until = -1;
   private readonly pending: number[] = [];
-  /** the picture holds until then */
+  /** the picture holds from … until (from the contact of the stroke, not from its first frame) */
+  private stopFrom = -1;
   private stopUntil = -1;
   private struckAt = -99;
 
@@ -45,10 +47,11 @@ export class LocalBlade {
   landed(time: number, knock: boolean): void {
     // (武圣 and the like cut too: only a stroke of this blade stops the picture)
     if (time - this.struckAt > BLADE_TIME + 0.4) return;
-    this.stopUntil = Math.max(this.stopUntil, time + (knock ? HIT_STOP_KNOCK : HIT_STOP));
+    if (time >= this.stopUntil) this.stopFrom = Math.max(time, this.struckAt + STROKE_HIT);
+    this.stopUntil = Math.max(this.stopUntil, this.stopFrom + (knock ? HIT_STOP_KNOCK : HIT_STOP));
   }
 
   stopped(time: number): boolean {
-    return time < this.stopUntil;
+    return time >= this.stopFrom && time < this.stopUntil;
   }
 }

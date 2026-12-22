@@ -391,6 +391,7 @@ export class GameRenderer {
     const pose = this.blade.stopped(this.time) ? 0 : d;
     const ctx = this.entityCtx(pose, localId, local);
     ctx.focusPos = this.cameraFocus(localEnt);
+    ctx.eye = this.rig.mode === 'first' || this.rig.mode === 'spectateFirst';
     this.entities.sync(view.entities(), ctx);
     this.glints.update(view.entities(), localId, this.camera.position, this.time, this.zoomNow, ctx.blocked);
 
@@ -551,6 +552,7 @@ export class GameRenderer {
     this.updateCamera(0, localEnt, local?.dead ?? false, local);
     const ctx = this.entityCtx(0, localId, local);
     ctx.focusPos = this.cameraFocus(localEnt);
+    ctx.eye = this.rig.mode === 'first' || this.rig.mode === 'spectateFirst';
     this.entities.sync(view.entities(), ctx);
     this.addWarmSamples();
     // every object visible for the compile (pools / hidden meshes still need their programs)

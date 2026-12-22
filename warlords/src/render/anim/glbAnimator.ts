@@ -112,7 +112,20 @@ export const WALK_BACK_MAX = 2;
 /** One-shot durations (s). */
 export const ROLL_TIME = 0.55;
 export const CAST_TIME = 0.9;
-export const MELEE_TIME = 0.62;
+export const MELEE_TIME = 0.42;
+/**
+ * A stroke hurts the moment it is swung (the sim has no wind-up), so the clips start a breath before the
+ * blade gets there: [clip time to start at, clip time of the contact, clip time to end at] (s).
+ */
+const STROKE = { meleeThrust: [0.8, 0.93, 1.3], meleeHeavy: [1.28, 1.44, 1.8] } as const;
+export const STROKE_HIT = 0.04;
+/** Clip time `age` seconds into a stroke: fast to the contact, the follow-through runs out. */
+export function strokeClipTime(slot: keyof typeof STROKE, age: number): number {
+  const [from, hit, to] = STROKE[slot];
+  if (age < STROKE_HIT) return from + (hit - from) * clamp(age / STROKE_HIT, 0, 1);
+  const k = clamp((age - STROKE_HIT) / (MELEE_TIME * 0.75 - STROKE_HIT), 0, 1);
+  return hit + (to - hit) * (1 - (1 - k) * (1 - k));
+}
 export const HIT_TIME = 0.4;
 /** a last hit from this much damage throws a man off his feet */
 export const HARD_HIT = 80;
@@ -619,6 +632,9 @@ type Bones = Partial<Record<string, THREE.Bone>>;
 const SPINE = ['Spine02', 'Spine01', 'Spine'] as const;
 /** Share of the torso solves taken by each spine joint. */
 const SPINE_SHARE = [0.3, 0.3, 0.4];
+/** A hit bends him from the belt, not from the neck (so the whole upper body is seen to go); the hips give this much (m per rad). */
+const LEAN_SHARE = [0.6, 0.25, 0.15];
+const LEAN_HIPS = 0.2;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const DOWN_AXIS = new THREE.Vector3(0, -1, 0);
 const RIGHT_AXIS = new THREE.Vector3(-1, 0, 0); // the model's right in armature space (it faces +Z)
@@ -841,6 +857,13 @@ export class GlbAnimator {
       const st = i === U.aim || i === U.bow ? stepUpSlow : stepUp;
       this.wUp[i] = w < tgt ? Math.min(tgt, w + st) : Math.max(tgt, w - st);
     }
+    // a stroke is there at once: no fading in over the very moment it lands
+    const stroke = b.start & ((1 << (16 + U.meleeHeavy)) | (1 << (16 + U.meleeThrust)));
+    if (stroke) {
+      for (let i = 0; i < this.wUp.length; i++) this.wUp[i] = b.upper[i] > 0 ? 1 : this.wUp[i] * 0.2;
+      this.wBase *= 0.2;
+      this.aimW *= 0.3;
+    }
     this.wBase = this.wBase < b.base ? Math.min(b.base, this.wBase + stepUpSlow) : Math.max(b.base, this.wBase - stepUpSlow);
     let sumUp = this.wBase;
     for (let i = 0; i < this.wUp.length; i++) sumUp += this.wUp[i];
@@ -962,7 +985,8 @@ export class GlbAnimator {
         break;
       case 'meleeHeavy':
       case 'meleeThrust':
-        a.timeScale = dur / MELEE_TIME;
+        a.timeScale = 0;
+        a.time = Math.min(dur, strokeClipTime(slot, MELEE_TIME - this.mem.meleeT));
         break;
       case 'hit':
         a.timeScale = dur / HIT_TIME;
@@ -1126,8 +1150,13 @@ export class GlbAnimator {
     // back = + about the model's right, to his right = + about the model's front
     for (let i = 0; i < SPINE.length; i++) {
       const parent = i === 0 ? 'Hips' : SPINE[i - 1];
-      this.rotateWorld(bones[SPINE[i]], parent, RIGHT_AXIS, -f.z * SPINE_SHARE[i] * k);
-      this.rotateWorld(bones[SPINE[i]], parent, FWD_AXIS, f.x * SPINE_SHARE[i] * k);
+      this.rotateWorld(bones[SPINE[i]], parent, RIGHT_AXIS, -f.z * LEAN_SHARE[i] * k);
+      this.rotateWorld(bones[SPINE[i]], parent, FWD_AXIS, f.x * LEAN_SHARE[i] * k);
+    }
+    if (bones.Hips) {
+      const give = (LEAN_HIPS / this.unitM) * k;
+      bones.Hips.position.x -= f.x * give;
+      bones.Hips.position.z += f.z * give;
     }
     this.rotateWorld(bones.Head, 'neck', RIGHT_AXIS, -f.headZ * k);
     this.rotateWorld(bones.Head, 'neck', FWD_AXIS, f.headX * k);

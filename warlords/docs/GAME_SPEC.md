@@ -305,6 +305,16 @@ tesla staff, `chainLightning`), wushuang (吕布 heavy battle rifle), huben (许
 (华佗 dart pistol). Troop weapons (non-lootable): troop_rifle, troop_smg, troop_crossbow,
 troop_shotgun, troop_melee, turret_smg.
 
+**白刃, the blade on every gun** (`src/sim/blade.ts`, weapon id `hero_blade`, never loot): 55 damage,
+2.2 m, 100° arc, one stroke per 0.45 s, the gun back up 0.3 s after it. With an **empty magazine and
+somebody who is not yours in reach, the fire button strikes** (held on: again and again; the reload goes
+on underneath); key **3** or a mouse side button (`InputAction {a:'melee'}`) strikes at any time. Not
+while disarmed, stunned, dancing or down. It goes through the same swing as every melee weapon, so it cuts
+lantern strings, chains and bridge ropes. Your own client draws the stroke on the frame you press
+(`src/render/localBlade.ts`); the host's 'melee' event is then not drawn twice. **Hit stop** exists only
+here: your picture's figures hold 60 ms on a hit, 100 ms on a knock; the sim, bullets, the camera and
+your input never stop. Touch: a small blade shows on the fire button while it would strike.
+
 ## 7. Items — 三国杀 cards as consumables (`src/data/items.ts`)
 
 Four item slots (keys 4–7). Basic cards: **杀** ammo box (refill 50 % reserve), **闪** +1 dodge
@@ -385,6 +395,7 @@ removed). Mounts: offensive −1 马 赤兔/大宛/紫骍 (+30–40 % speed); de
 | Q / E | abilities · **G** lord skill |
 | F | interact: pick up / open crate / revive (hold) |
 | 1 / 2 / wheel | primary / secondary weapon |
+| 3 / mouse side buttons | blade (白刃); fire does it by itself when empty and at arm's length |
 | 4 5 6 7 | use item slots |
 | Z X C V | squad: follow / hold / attack / charge |
 | B / MMB | mark target |
@@ -401,6 +412,12 @@ crosshair points at any range. Your body is hidden from your own camera only (it
 the held weapon is a viewmodel drawn over the world (never clips into walls) with recoil, reload,
 sprint, sway and ADS poses; scoped weapons show the scope. Dead / spectating: the third-person
 spectator camera.
+
+**What your movement does to the picture** (`src/render/camera/leads.ts`, render only; the centre keeps
+looking along the aim ray): a landing dips the camera 2–6 cm by falling speed (60 ms down, 180 ms back),
+a sprint opens the view by 5° within 0.2 s, a dodge leans it 3° to its side (about 1° straight on).
+设置 → 画面晃动 (`cameraMotion`, 0–100 %) scales these and the blast shake, not the recoil: 100 % with a
+mouse, 60 % on a phone, 0 % when the system asks for reduced motion.
 
 Touch (mobile): left virtual stick, right side drag = aim, buttons: fire, ADS, jump, dodge,
 reload, Q, E, G, interact, item bar, squad button (cycles order). Auto-detected.
@@ -440,6 +457,11 @@ reload, Q, E, G, interact, item bar, squad button (cycles order). Auto-detected.
   chest). Height ≈ 1.8 m. Procedural animation (walk/run cycle, aim pose, recoil, reload, dodge
   roll, downed crawl, death ragdoll-ish fall, dance for 乐不思蜀). If `public/assets/heroes/<id>.glb`
   exists it replaces the procedural model (future AI-generated assets).
+- **Bodies answer a hit** (`src/render/anim/flinch.ts`, `src/render/vfx/hitDir.ts`): the upper body is
+  thrown the way the shot flew — 6° under 25 damage, 12° at 40, 20° from 80, out in 40 ms, back in
+  200 ms, never beyond 24° under a fast gun; a headshot snaps the head 25°. Your own body in third person
+  takes 35 % of it; your aim is never touched. A man falls the way of the last shot (0.6 s memory): back,
+  forward, left or right. Damage without a direction (zone, burning, poison) uses the old flinch.
 - Weapons: procedural guns fused with ancient ornaments (dragon heads, crescent blades, tassels,
   phoenix feathers) per `WeaponModelSpec`.
 - Nameplates: hero name + player name, HP bar, crown for Lord, role badge when public, claim tag.
@@ -453,7 +475,15 @@ warning horn, war drums (战鼓) + pentatonic guzheng/erhu-like synth music for 
 intensity rising with zone phase. 3D positional audio for world events. Master/music/sfx volume.
 Combat cues only you hear: hit tick (climbs on consecutive hits of one target), headshot bell, armor /
 shield tick, shield break, knock confirm, kill confirm (climbs with the streak), assist bell — each in
-its own throttle group (`src/audio/voices.ts`), so none is dropped next to another. Hits of your
+its own throttle group (`src/audio/voices.ts`), so none is dropped next to another.
+**Footsteps by danger** (`src/audio/steps.ts`): six slots; whoever holds his gun on you within 40 m
+first (+6 dB), then every hero that is not you within 28 m — all alike, so a step never hints at a role —
+then other people's soldiers, your own squad last (two slots, a third of the volume).
+**Guns**: the first shot after 0.5 s of quiet is +3 dB with a deeper layer; the last five rounds of a
+magazine (a quarter of a small one) lose 4 dB of powder and gain metal; phones hear a cheap outdoor echo.
+Six guns have a voice of their own (`src/audio/recipes/famous.ts`): 诸葛连弩 string and wood, over at
+once; 青龙偃月刀 a ringing blade; 丈八蛇矛 a hissing spread and the pump; 方天画戟 three rockets one after
+the other; 麒麟弓 a crack and a long cry; 贯石斧 a thud and iron. Hits of your
 soldiers / turrets / summons (`hit.squad`) make none of them.
 
 ## 14. UI screens (`src/ui/`)
@@ -463,7 +493,8 @@ display font stack (`"STKaiti","KaiTi","Kaiti SC","楷体",serif`) — **no web 
 Screens: Title (animated), Lobby (seats, settings, room code + copy link, chat), Role reveal (card
 flip), Hero select (cards with portrait render, abilities, kingdom), HUD (HP/shield bar, weapon +
 ammo, ability icons with cooldown sweeps, item slots, dodge charges, squad panel with order,
-minimap + zone, kill feed with role reveals, announcements, damage numbers, hit marker, crosshair
+minimap + zone, kill feed with role reveals, announcements, damage numbers, hit marker (a shape per
+layer, not only a colour: shield 「( )」, flesh ✕, head ✕ with a dot, knock ✕ in a ring), crosshair
 per weapon, downed overlay, spectate bar), Scoreboard (Tab), Big map (M), Pause/settings (Esc),
 Game over, 武将图鉴 gallery (3D model turntable + skills), 玩法说明 (rules + controls), Settings
 (language, sensitivity, FOV, volume, graphics quality, server config). Mobile touch overlay.

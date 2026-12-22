@@ -367,7 +367,8 @@ export class CharacterAnimator {
     wp.y -= 0.05 * w.reload;
     // melee: sweep (blades) or bayonet thrust (guns)
     if (w.melee > 0) {
-      const m = w.melee;
+      // (the stroke hurts as it is swung: a tenth of a second to the contact would come after the blood)
+      const m = w.melee < 0.13 ? (w.melee / 0.13) * 0.5 : 0.5 + ((w.melee - 0.13) / 0.87) * 0.5;
       if (inp.hold === 'pole' || inp.hold === 'sword') {
         const sweep = Math.cos(m * Math.PI); // +1 → −1
         wr.y += sweep * 1.3;

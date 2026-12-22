@@ -28,6 +28,10 @@ describe('the local blade', () => {
     expect([b.stopped(6.15), b.stopped(6.17)]).toEqual([true, false]);
     b.landed(6.2, true);
     expect([b.stopped(6.29), b.stopped(6.31)]).toEqual([true, false]);
+    // the host answers before the blade is there: the picture holds at the contact, not at the wind-up
+    b.update(7, false, true, true);
+    b.landed(7.01, false);
+    expect([b.stopped(7.02), b.stopped(7.05), b.stopped(7.11)]).toEqual([false, true, false]);
   });
 
   it('strikes at whoever stands in front at arm’s length: not your own men, the dead or a crate', () => {

@@ -317,6 +317,7 @@ export class CharacterView {
         fo.squad = inSquad;
         fo.camDir = ctx.camDir ?? null;
         fo.fovDeg = ctx.fovDeg;
+        fo.eye = ctx.eye === true;
         // low crawling camera while your hero is downed: troops / NPCs get a larger near volume
         fo.downedCam = !isHero && (ctx.local?.downed ?? false);
         // a rider's body reaches the mount's head / rump: its "radius" is the half length
