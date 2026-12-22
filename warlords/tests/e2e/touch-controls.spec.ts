@@ -75,6 +75,7 @@ function overlap(a: Rect, b: Rect): boolean {
   if (round(a) && round(b)) return Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) < (a.width + b.width) / 2 - 1;
   return a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
 }
+const where = (r: Rect): string => `[${[r.x, r.y, r.width, r.height].map((v) => v.toFixed(1)).join(' ')}]`;
 const CONTROLS = '.sg-touch .tbtn:not(.sg-hidden), .sg-touch .lr, .hud-touchbar .tb, .hud-minimap .mm-ring';
 
 /** Put a chest-less pile (weapon, armor, card) at the hero's feet so the pickup list shows. */
@@ -149,6 +150,15 @@ class Fingers {
     }
     await this.settle();
   }
+  /** a flick: down, across and up with no waiting in between */
+  async swipe(id: number, x: number, y: number, x2: number, y2: number): Promise<void> {
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]): Promise<unknown> => this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const all = [send('touchStart', [{ id, x, y }])];
+    for (let i = 1; i <= 3; i++) all.push(send('touchMove', [{ id, x: x + ((x2 - x) * i) / 3, y: y + ((y2 - y) * i) / 3 }]));
+    await Promise.all(all);
+    await send('touchEnd', []);
+    await this.settle();
+  }
   async up(id: number): Promise<void> {
     // (a touchEnd names the finger that lifts; the others stay down)
     const p = this.at.get(id)!;
@@ -198,7 +208,7 @@ async function checkLayout(o: Opened, at: string, w: number, h: number, ins: Ins
     if (r.x < ins.l - 1 || r.x + r.width > w - ins.r + 1 || r.y < (ins.t ?? 0) - 1 || r.y + r.height > h + 1) problems.push(`${at}: ${r.cls} off the safe area`);
     if (r.width < 28 || r.height < 28) problems.push(`${at}: ${r.cls} too small (${r.width.toFixed(0)}×${r.height.toFixed(0)})`);
   }
-  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (overlap(all[i], all[j])) problems.push(`${at}: ${all[i].cls} over ${all[j].cls}`);
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (overlap(all[i], all[j])) problems.push(`${at}: ${all[i].cls} ${where(all[i])} over ${all[j].cls} ${where(all[j])}`);
   const [stick] = await rects(page, '.sg-touch .stick-base');
   for (const r of all) if (overlap(stick, r)) problems.push(`${at}: ${r.cls} over the stick`);
   // the vitals and the zone banner are only looked at, but must stay readable
@@ -332,6 +342,16 @@ test('run lock, free look, overlays and a lost page let everything go', async ()
   await expect(page.locator('.hud-xhair')).toHaveCSS('visibility', 'hidden');
   await f.up(2);
   await expect(page.locator('.sg-hud.free-look')).toHaveCount(0);
+  // the top row and the map answer a second finger while the first is on the stick
+  await f.down(7, 150, 320);
+  const tbMap = await centre(page, '.hud-touchbar .tb[data-key="map"]');
+  await f.down(8, tbMap.x, tbMap.y);
+  await f.up(8);
+  await expect(page.locator('.sg-hud[data-overlay="map"]')).toHaveCount(1);
+  await f.down(9, tbMap.x, tbMap.y);
+  await f.up(9);
+  await expect(page.locator('.sg-hud[data-overlay="none"]')).toHaveCount(1);
+  await f.up(7);
   // touching the stick stops the run
   await f.down(3, 150, 320);
   await f.up(3);
@@ -387,7 +407,13 @@ test('skills: hold, turn, let go to cast; let go on 取消 to drop', async () =>
   await f.up(1);
   expect(await n()).toBe(before + 1);
   await expect(page.locator('.sg-touch .skill-cancel')).toBeHidden();
+  // a quick swipe that starts on the button only turns the view (the thumb looks round right beside it)
+  const y1 = (await frame(page)).yaw;
+  await f.swipe(4, b.x, b.y, b.x - 90, b.y);
+  expect((await frame(page)).yaw).toBeGreaterThan(y1 + 0.05);
+  expect(await n(), 'a look swipe casts nothing').toBe(before + 1);
   await f.down(2, b.x, b.y);
+  await expect(page.locator('.sg-touch .skill-cancel')).toBeVisible();
   const c = await centre(page, '.sg-touch .skill-cancel');
   await f.move(2, c.x, c.y, 10);
   await expect(page.locator('.sg-touch .skill-cancel.over')).toHaveCount(1);
@@ -469,8 +495,11 @@ test('the other schemes and aim modes', async () => {
   const rode = await centre(page, '.sg-touch .fire');
   expect(Math.hypot(rode.x - (fr.x - 80), rode.y - (fr.y - 40))).toBeLessThan(3);
   await f.up(3);
-  const home = await centre(page, '.sg-touch .fire');
-  expect(Math.hypot(home.x - fr.x, home.y - fr.y)).toBeLessThan(1);
+  const away = async (): Promise<number> => {
+    const home = await centre(page, '.sg-touch .fire');
+    return Math.hypot(home.x - fr.x, home.y - fr.y);
+  };
+  await expect.poll(away, { message: 'let go: the button comes home' }).toBeLessThan(1);
   // hold to aim
   await set({ touchScheme: 1, touchAdsMode: 'hold' });
   const ads = await centre(page, '.sg-touch .ads');

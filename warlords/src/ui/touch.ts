@@ -33,11 +33,11 @@ export const TOUCH_LOOK_SCALE = 2.1;
 
 /**
  * Speed acceleration (settings: 转身加速): a slow drag aims 1:1, a flick turns further, so a half turn
- * fits under one thumb. `v`: the finger's speed in CSS px / ms; aimed, the gain stays small.
+ * is one swipe of the thumb. `v`: the finger's speed in CSS px / ms; aimed, the gain stays small.
  */
 export function lookGain(v: number, aiming: boolean): number {
   const t = Math.min(1, Math.max(0, (v - 0.35) / 1.25));
-  return 1 + t * t * (3 - 2 * t) * (aiming ? 0.35 : 0.9);
+  return 1 + t * t * (3 - 2 * t) * (aiming ? 0.35 : 1.6);
 }
 /** How long after the last shot, sight or hit the HUD stays in its fight look (s). */
 export const FIGHT_HOLD = 3;
@@ -101,6 +101,18 @@ export function stickVector(dx: number, dy: number, radius = STICK_R): { x: numb
   if (mag < 0.08) return { x: 0, z: 0, mag: 0 };
   return { x, z, mag };
 }
+
+/**
+ * How fast he walks for a push of `mag` (share of the stick's radius): full speed from just over half
+ * way (≈ 5 mm), so a short strafe does not crawl. Sprinting still takes the rim.
+ */
+export function stickSpeed(mag: number): number {
+  return Math.min(1, Math.max(0, (mag - 0.08) / 0.47));
+}
+
+/** A press on a skill button that travels this far (px, ≈ 2.3 mm) within SKILL_WAIT ms is a look swipe that began there. */
+export const SKILL_SLOP = 14;
+export const SKILL_WAIT = 130;
 
 /** How far past the stick's rim (× its radius) and how straight up the thumb must be to lock the run. */
 export const RUN_LOCK_DIST = 1.75;
@@ -221,8 +233,9 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
   };
   let lookAt = 0;
   let lookSpeed = 0;
-  const look = (dx: number, dy: number): void => {
-    const now = performance.now();
+  const look = (dx: number, dy: number, ev?: Event): void => {
+    // (the time the finger moved, not the time a busy frame got to it)
+    const now = ev?.timeStamp || performance.now();
     const dt = now - lookAt;
     lookAt = now;
     // (after a rest the finger starts slow again; two events of one frame count as one frame)
@@ -348,8 +361,8 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       ride = { x: 0, y: 0 };
       firePress();
     },
-    move: (dx, dy) => {
-      look(dx, dy);
+    move: (dx, dy, ev) => {
+      look(dx, dy, ev);
       if (settings.get().touchScheme !== 2) return;
       ride = { x: ride.x + dx, y: ride.y + dy };
       const k = Number.parseFloat(fire.style.getPropertyValue('scale')) || 1;
@@ -438,26 +451,57 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     let aiming = false;
     // a skill button placed under the cancel button: only a finger that came from outside cancels
     let armed = false;
+    /** the press waits a moment: a skill, or the start of a look swipe? */
+    let waiting: ReturnType<typeof setTimeout> | null = null;
+    let far = { x: 0, y: 0 };
+    let at: PointerEvent | null = null;
+    const forget = (): void => {
+      if (waiting !== null) clearTimeout(waiting);
+      waiting = null;
+    };
+    cleanup.push(forget);
+    const begin = (): void => {
+      aiming = sink.skillDown ? sink.skillDown(slot) : (push({ a: 'ability', slot }), false);
+      if (!aiming) return;
+      b.classList.add('aiming');
+      heldSkills.add(slot);
+      cancelBtn.classList.remove('over');
+      setClass(cancelBtn, 'sg-hidden', false);
+      armed = !at || !overCancel(at);
+    };
     const b = btn(`ab ab-${slot}`, {
       ctl,
       text: key,
+      // the thumb looks round right beside these buttons: a swipe that starts on one only turns the view
       down: (ev) => {
-        aiming = sink.skillDown ? sink.skillDown(slot) : (push({ a: 'ability', slot }), false);
-        if (!aiming) return;
-        b.classList.add('aiming');
-        heldSkills.add(slot);
-        cancelBtn.classList.remove('over');
-        setClass(cancelBtn, 'sg-hidden', false);
-        armed = !overCancel(ev);
+        forget();
+        far = { x: 0, y: 0 };
+        at = ev;
+        waiting = setTimeout(() => {
+          waiting = null;
+          begin();
+        }, SKILL_WAIT);
       },
       move: (dx, dy, ev) => {
-        look(dx, dy);
+        look(dx, dy, ev);
+        if (waiting !== null) {
+          at = ev;
+          far = { x: far.x + dx, y: far.y + dy };
+          if (Math.hypot(far.x, far.y) < SKILL_SLOP) return;
+          forget();
+          b.classList.remove('down');
+        }
         if (!aiming) return;
         const over = overCancel(ev);
         if (!over) armed = true;
         setClass(cancelBtn, 'over', over && armed);
       },
       up: (cancelled, ev) => {
+        // a quick tap: pressed and let go in one
+        if (waiting !== null) {
+          forget();
+          if (!cancelled) begin();
+        }
         b.classList.remove('aiming');
         if (!aiming) return;
         aiming = false;
@@ -622,7 +666,7 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       if (moved <= LOOT_SLOP) return;
       // a drag, not a tap: the look zone takes the finger over, the list is free to change
       letGo();
-      look(dx, dy);
+      look(dx, dy, ev);
       lookers.set(ev.pointerId, last);
       try {
         lookZone.setPointerCapture(ev.pointerId);
@@ -705,7 +749,8 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     const dy = y - origin.y;
     const v = stickVector(dx, dy, stickR);
     stickKnob.style.transform = `translate(calc(-50% + ${(v.x * STICK_R).toFixed(1)}px), calc(-50% + ${(-v.z * STICK_R).toFixed(1)}px))`;
-    sink.setMove(v.x, v.z);
+    const k = v.mag > 0 ? stickSpeed(v.mag) / v.mag : 0;
+    sink.setMove(v.x * k, v.z * k);
     setSprint(v.mag > 0.95 && v.z > 0.7);
     const ready = onRunLock(dx, dy, stickR);
     if (ready !== lockReady) {
@@ -779,7 +824,7 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     }
     const last = lookers.get(ev.pointerId);
     if (!last) return;
-    look(ev.clientX - last.x, ev.clientY - last.y);
+    look(ev.clientX - last.x, ev.clientY - last.y, ev);
     last.x = ev.clientX;
     last.y = ev.clientY;
   };
@@ -942,6 +987,8 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     const now = performance.now();
     if (firing > 0 || adsOn || me.hp + me.shield < lastHp - 3) fightAt = now;
     lastHp = me.hp + me.shield;
+    // (firing or aiming this moment: a thumb near the crosshair is not there to swap guns)
+    setClass(container, 'engaged', firing > 0 || adsOn);
     setClass(container, 'fighting', !me.dead && !me.downed && now - fightAt < FIGHT_HOLD * 1000);
   };
 
@@ -950,6 +997,8 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     update(me) {
       if (!me) return;
       if (!opts.edit) updateFight(me);
+      // another gun in hand comes up lowered (the sights would slow the walk and bar the sprint)
+      if (me.activeSlot !== activeSlot && adsOn && settings.get().touchAdsMode !== 'hold') setAds(false);
       activeSlot = me.activeSlot;
       lastMe = me;
       const wid = me.weapons[me.activeSlot]?.id;
@@ -1020,6 +1069,7 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       // nothing to do: no button (things on the ground are rows of the pickup list)
       const shown = kind !== null && kind !== 'pickup' && kind !== 'full';
       setClass(interact, 'idle', !shown);
+      setClass(container, 'can-use', shown);
       if (!shown) return;
       labelFor(interact, 'interact');
       setClass(interact, 'ready', kind !== 'selfRevive');
@@ -1066,7 +1116,7 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       if (holdAimTimer !== null) clearTimeout(holdAimTimer);
       sink.setHeld('ads', false);
       for (const c of cleanup) c();
-      container.classList.remove('free-look', 'loot-open', 'fighting');
+      container.classList.remove('free-look', 'loot-open', 'can-use', 'engaged', 'fighting');
       sink.setTouchMode(false);
       el.remove();
     },
