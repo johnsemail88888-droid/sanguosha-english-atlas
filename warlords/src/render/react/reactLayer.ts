@@ -114,6 +114,8 @@ export class ReactLayer {
   private points = 14;
   private columns = 1;
   private low = false;
+  /** fewer flames and puffs on the cheap tiers stand a little bigger, so the fire keeps its size */
+  private grow = 1;
   private lightIn = 0;
   private lights = 0;
   private readonly lightAt = new THREE.Vector3();
@@ -147,6 +149,7 @@ export class ReactLayer {
   setQuality(p: QualityPreset): void {
     const b = p.particles;
     this.low = b <= 0.5;
+    this.grow = b <= 0.3 ? 1.35 : b <= 0.5 ? 1.22 : 1;
     this.tongues = Math.round(2 + 4.5 * b);
     this.embers = b <= 0.3 ? 1 : b <= 0.5 ? 2 : 4;
     this.points = Math.round(8 + 14 * b);
@@ -329,11 +332,11 @@ export class ReactLayer {
       for (let q = 0; q < t; q++) {
         const x = cx + (hash(i, q + 50) - 0.5) * 3.1;
         const z = cz + (hash(i, q + 70) - 0.5) * 3.1;
-        this.flames.tongue(x, deck ? y : this.surface(x, z), z, h * (0.62 + 0.75 * hash(i, q + 90)) * (far ? 1.35 : 1), hash(i, q + 110), heat, veil);
+        this.flames.tongue(x, deck ? y : this.surface(x, z), z, h * (0.62 + 0.75 * hash(i, q + 90)) * (far ? 1.35 : 1) * this.grow, hash(i, q + 110), heat, veil);
       }
       if (!far) for (let q = 0; q < embers; q++) this.flames.ember(cx + (hash(i, q + 130) - 0.5) * 2.6, y, cz + (hash(i, q + 140) - 0.5) * 2.6, 1 + h * 0.5, hash(i, q + 150), heat, hash(i, q + 160));
       if (hash(i, 5) < b.smoke * 1.6 * this.columns) {
-        for (let q = 0; q < puffs; q++) this.smoke.column(cx + (hash(i, q + 174) - 0.5) * 2, y + h * 0.7, cz, 1.7 + 0.7 * b.smoke, columnSeed(q, puffs, hash(i, 170), hash(i, 172)), 0.62 * heat * (0.45 + 0.6 * b.smoke), 0.14);
+        for (let q = 0; q < puffs; q++) this.smoke.column(cx + (hash(i, q + 174) - 0.5) * 2, y + h * 0.7, cz, (1.7 + 0.7 * b.smoke) * this.grow, columnSeed(q, puffs, hash(i, 170), hash(i, 172)), 0.62 * heat * (0.45 + 0.6 * b.smoke), 0.14);
         if (b.smoke > 0.7) this.smoke.column(cx + 0.8, y + h * 0.5, cz - 0.6, 1.9, hash(i, 171), 0.9 * heat, 0.06);
       }
       this.shine(cx, y + h * 0.6, cz, heat * 0.55, cam);
@@ -380,7 +383,7 @@ export class ReactLayer {
         if ((k + 1) / many > run + 1e-3) break;
         this.things.firePoint(r, k, _a);
         if (_a.y < this.map.waterLevel + 0.05 && this.overWater(_a.x, _a.z)) continue;
-        const s = size * (0.6 + 0.75 * hash(r.i, k + 40));
+        const s = size * this.grow * (0.6 + 0.75 * hash(r.i, k + 40));
         const veil = this.veil(_a.x, _a.y, _a.z, cam);
         this.flames.tongue(_a.x, _a.y - 0.08, _a.z, s, hash(r.i, k + 60), r.burn, veil);
         if (k % 3 === 0 && !dead) this.flames.sheet(_a.x, _a.y - 0.1, _a.z, s * 0.8, hash(r.i, k + 80), r.burn * 0.9, veil);
@@ -401,7 +404,7 @@ export class ReactLayer {
       // one great column from the middle of it
       const cols = Math.round((r.t.sx > 8 ? 16 : r.t.sx > 2 ? 8 : 3) * (this.low ? 0.6 : 1));
       for (let k = 0; k < cols; k++)
-        this.smoke.column(sx + (hash(r.i, k + 140) - 0.5) * r.t.sx * 0.45, (top + r.t.y) / 2, sz + (hash(r.i, k + 150) - 0.5) * r.t.sz * 0.5, 0.9 + size * 0.9, columnSeed(k, cols, hash(r.i, k + 160), hash(r.i, 159)), (dead ? 0.6 : 0.95) * Math.min(1, r.burn * 1.4) * (0.5 + 0.5 * run), dead ? 0.35 : 0.05);
+        this.smoke.column(sx + (hash(r.i, k + 140) - 0.5) * r.t.sx * 0.45, (top + r.t.y) / 2, sz + (hash(r.i, k + 150) - 0.5) * r.t.sz * 0.5, (0.9 + size * 0.9) * this.grow, columnSeed(k, cols, hash(r.i, k + 160), hash(r.i, 159)), (dead ? 0.6 : 0.95) * Math.min(1, r.burn * 1.4) * (0.5 + 0.5 * run), dead ? 0.35 : 0.05);
       if (!dead) this.shine(sx, (top + r.t.y) / 2 + 0.4, sz, r.burn * Math.min(1, 0.35 + size * 0.5) * run, cam);
       if (!dead && r.t.type !== 'boat' && r.t.type !== 'strawBoat' && r.t.type !== 'ropeBridge' && r.burnt > 2) this.ground.scorch(r.t.x, r.t.z, Math.min(1, r.char * 1.2));
     }

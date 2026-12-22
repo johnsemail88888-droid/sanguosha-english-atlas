@@ -245,7 +245,7 @@ void main() {
   vec2 q = vUv * 2.0 - 1.0;
   float body = clamp((t.a - 0.18 * vS.z) * 2.2, 0.0, 1.0);
   // (steam has no edge; soot is painted with one)
-  body = mix(body * smoothstep(1.0, 0.55, dot(q, q)), body * t.a * 1.5 * (1.0 - smoothstep(0.10, 0.95, dot(q, q))), vS.y);
+  body = mix(body * (0.35 + 0.65 * t.a) * smoothstep(1.0, 0.30, dot(q, q)) * 1.15, body * t.a * 1.5 * (1.0 - smoothstep(0.10, 0.95, dot(q, q))), vS.y);
   float a = body * vS.x;
   if (a < 0.004) discard;
   // a ball of smoke lit by the low sun: pale on its side, blue in the shade, red underneath where the fire is
