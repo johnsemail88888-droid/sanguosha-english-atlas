@@ -11,15 +11,18 @@ import { BATTLE_FILM } from '../../src/render/dev/battleFilm';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const PORT = Number(process.env.RIVER_E2E_PORT ?? 5198);
 const OUT = resolve(process.env.RIVER_DIR ?? join(ROOT, 'test-results/river'));
-const URL = `http://localhost:${PORT}`;
+/** RIVER_URL: a page that is served already (the offline trial), instead of the game's own dev server */
+const READY = process.env.RIVER_URL;
+const URL = READY ?? `http://localhost:${PORT}`;
 
-let server: ViteDevServer;
+let server: ViteDevServer | undefined;
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
   test.setTimeout(120_000);
+  mkdirSync(OUT, { recursive: true });
+  if (READY) return;
   server = await createServer({ root: ROOT, configFile: join(ROOT, 'vite.config.ts'), logLevel: 'error', server: { port: PORT, strictPort: true, hmr: false } });
   await server.listen();
-  mkdirSync(OUT, { recursive: true });
 });
 test.afterAll(async () => {
   await server?.close();
