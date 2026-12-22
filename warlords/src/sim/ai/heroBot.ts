@@ -40,10 +40,11 @@ import { observerFor } from './observer';
 import type { ObsEvent } from './observer';
 import { registerMind } from './registry';
 import { Sight } from './sight';
-import { ElementTricks, curious, heedElements } from './elements';
+import { ElementTricks, NOTICE, curious, heedElements } from './elements';
 import type { Escape } from './elements';
 import { UNIT_KINDS, aimPointOf, dist2d, hasLineOfSight, hazardEscape, isTargetable } from './perception';
 import { RoleStrategy, clampIntoZone, pressure } from './strategy';
+import { mapTempo } from './tempo';
 import { Witness } from './witness';
 import { AdsTracker, BurstControl, LOCK_DODGE, RECOIL_COMP, kickBlend, launcherTooClose, lockedRocketAt, onTarget, plantsFeet, sidearmInside, sightsReady, wantsAds } from './weaponUse';
 
@@ -601,6 +602,8 @@ export class HeroBot implements BotBrain, BotView {
       if (c === this.target) s *= 1.3;
       if (bounty !== undefined && c.id === bounty) s *= 1.4;
       if (this.focus && this.focus.id === c.id) s *= 1.8;
+      // he carries this one's own arrows (还你的箭)
+      if (this.tricks.lender && this.tricks.lender.id === c.id && now < this.tricks.lender.until) s *= 1.3;
       // the rebels' push focuses ONE crown (the agreed one) and ignores soldiers when it is in reach
       if (pushing) {
         // the crown down on the ground: finish him before his escort gets a 桃 into him
@@ -672,7 +675,7 @@ export class HeroBot implements BotBrain, BotView {
     if (this.role === 'rebel' && pushing && t && wearsCrown(this.sim, t) && this.hpFrac(t) < 0.35) retreatHp -= 0.12;
     // …and in the first minutes nobody fights to the death over a 密诏
     if (this.role !== 'lord' && !pushing && now < EARLY_MERCY) retreatHp += this.role === 'rebel' ? 0.05 : 0.12;
-    if (this.role === 'lord' || this.role === 'traitor' || this.role === 'opportunist') retreatHp += this.role === 'traitor' && this.sim.heroes().length > 5 ? 0.14 : 0.08;
+    if (this.role === 'lord' || this.role === 'traitor' || this.role === 'opportunist') retreatHp += this.role === 'traitor' && this.sim.heroes().length > 6 ? 0.14 : 0.08;
     if (this.role === 'lord' && this.threats.filter((x) => x.e.kind === 'hero' && x.hostility >= 0.8 && x.dist < 40).length >= 2) retreatHp += 0.06;
     const closeThreat = this.threats.find((x) => x.hostility >= 0.5 && x.dist < 32 && (x.los || x.e.kind === 'hero'));
     // zone emergencies first
@@ -910,7 +913,7 @@ export class HeroBot implements BotBrain, BotView {
     const avoid = this.role === 'rebel' && !this.strategy!.pushing(this) ? this.crownsNear(140) : [];
     const consider = (e: Entity, maxD: number): void => {
       if ((this.lootBlacklist.get(e.id) ?? 0) > now) return;
-      for (const c of avoid) if (dist2d(c, e.pos) < 62) return;
+      for (const c of avoid) if (dist2d(c, e.pos) < 62 * mapTempo(sim.map)) return;
       const d = dist2d(e.pos, self.pos);
       if (d > maxD || Math.abs(e.pos.y - self.pos.y) > 4) return;
       const v = lootValue(e, self, this.role);
@@ -1033,13 +1036,19 @@ export class HeroBot implements BotBrain, BotView {
     // step out of harmful fields (fire, storm clouds, frost) unless busy reviving
     if (this.mode !== 'revive' && now >= this.hazardAt) {
       this.hazardAt = now + 0.3;
-      this.hazardDir = hazardEscape(this.sim, self);
+      this.hazardDir = hazardEscape(this.sim, self, NOTICE[this.prof.name]);
     }
     if (this.hazardDir && this.mode !== 'revive') {
       mv = { x: mv.x * 0.3 + this.hazardDir.x, z: mv.z * 0.3 + this.hazardDir.z };
       const l = Math.hypot(mv.x, mv.z) || 1;
       mv = { x: mv.x / l, z: mv.z / l };
       if (this.hazardDir.jump) jump = true;
+      if (this.hazardDir.run) {
+        // turn round and leg it: no shooting over the shoulder
+        this.aimer.face(self, Math.atan2(-this.hazardDir.x, -this.hazardDir.z), dt, 0.08);
+        aimed = true;
+        sprint = true;
+      }
     }
     // the elements: a lantern to shoot, straw to rob, a blaze not to walk into
     let tricking = false;

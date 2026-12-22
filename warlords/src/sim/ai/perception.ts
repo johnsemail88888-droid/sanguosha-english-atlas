@@ -74,8 +74,8 @@ export function harmfulHazard(h: Entity): boolean {
  * Direction (unit x/z) out of the harmful hazard `self` stands in, or null.
  * Own side's hazards are ignored (they never hurt their owner's side).
  */
-export function hazardEscape(sim: SimApi, self: Entity): Escape | null {
-  const out = fireEscape(sim, self);
+export function hazardEscape(sim: SimApi, self: Entity, notice?: number): Escape | null {
+  const out = fireEscape(sim, self, notice);
   if (out) return out;
   let ex = 0;
   let ez = 0;

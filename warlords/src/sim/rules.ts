@@ -197,12 +197,16 @@ function tickSoul(w: World, e: Entity, heroes: readonly Entity[]): void {
   if (by === undefined && w.time >= soul.until) h.soul = undefined;
 }
 
-/** A hero hostile to `e` (hit him lately, a known enemy…) stands within SQUAD_AID_CLEAR m. */
+/**
+ * A hero hostile to `e` (hit him lately, a known enemy…) stands within SQUAD_AID_CLEAR m. Judged as his
+ * soldiers judge it: whether they come must not give his card away (hostility.ts).
+ */
 function squadAidBlocked(w: World, e: Entity, heroes: readonly Entity[]): boolean {
+  const eyes = w.get(e.hero!.squad.find((id) => w.get(id)?.alive)) ?? e;
   for (const o of heroes) {
     if (o === e || !o.alive || o.hero!.dead || o.hero!.downed) continue;
     if (Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z) > SQUAD_AID_CLEAR) continue;
-    if (w.isHostileTo(e, o)) return true;
+    if (w.isHostileTo(eyes, o)) return true;
   }
   return false;
 }

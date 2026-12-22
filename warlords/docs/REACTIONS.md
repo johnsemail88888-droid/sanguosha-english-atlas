@@ -85,10 +85,29 @@ whoever they hit. Your own are just ammunition. If the straw burns they are lost
 from a snapshot (`net/clientView` calls it). The nav grid is patched the same way (`nav.rebuildNavAreas`, on the world's
 own copy, when somebody next asks for a path): `SimExt.navGrid()` is the grid as it is now.
 
-## Brains
-Out of a fire toward safe ground, off a burning deck over the rail, into water when alight; round a blaze, not through
-it. A hero bot with an enemy in reach of a lantern's or a basin's fire, no clean shot and no friend in the way shoots the
-lamp (at most every 6 s). Short of ammunition and left alone, he robs the nearest straw.
+## Brains (`ai/elements.ts`)
+Fires: 0.5 / 0.7 / 0.9 s (hard / normal / easy) to notice, then out toward safe ground, off a burning deck over the
+rail, into water when alight; round a blaze, not through it; off a bridge at a run once its first rope is gone, and
+nobody steps onto one that is being cut.
+
+Hero bots with nothing better to do look for a trick every second or so (easy sees one chance in three), one per 6 s:
+the bridge under an enemy, the lamp or basin whose fire would reach him, a fire gun at the reeds he vanished into, the
+drum when a fire that burns (or a lamp) would then go for him; never when a friend stands in the way. On their own boat
+they cut the chain to a burning one. Left alone they rob straw: when short of rounds, or full of an enemy's arrows
+(`ent.ownerId`), and then go for its owner.
+
+Straw men and straw boats 25 m off take bots in: 8 / 5 / 3 rounds, at most 3 / 2 / 1 times a match (easy / normal /
+hard); a bot's soldiers for a second, once per figure.
+
+## Reeds hide
+Whoever stands in standing reeds is not seen beyond 8 m (20 m when he sprints, rides or has fired in the last 1.5 s) by
+bots, soldiers, camps, turrets and target locks: `World.canSee` → `reedsHide`. Whom he hits knows where he is; marks and
+outlines show him. Burnt reeds hide nobody. 伏兵 (a squad holding in reeds): soldiers carry `VF_OPENED`, to be drawn low
+and without a nameplate.
+
+## Small maps
+On a ground under 200 m with things the bots' clocks and distances shrink with its size (`ai/tempo.ts`), and the idle go
+where the shooting is. When every living role is public (`knowledge.ts openWar`) everybody attacks from the first second.
 
 ## For map makers
 Keep a bridge at least 4 m wide, or centre it on an odd metre: paths use a 2 m grid. A gate must close its gap.

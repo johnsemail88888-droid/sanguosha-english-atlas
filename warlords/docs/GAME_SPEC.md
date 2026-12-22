@@ -165,7 +165,7 @@ since both crowns carry the lord's bonus), swapping in:
 
 Players may publicly claim a role at any time (T wheel: 我是忠臣 / 我是反贼 / 我是内奸 / 保护主公 /
 集火此人 / 需要桃 / 跟我来). Claims show as a small tag above the nameplate and in the scoreboard.
-Lies are allowed. Bots claim too: most bot rebels 跳反 after the opening loot (a few bluff 忠,
+Lies are allowed. Bots claim too: one bot rebel in five or so 跳反 in the first three minutes (a quarter bluff 忠,
 the rest keep quiet until the push), the 内奸 bluffs 忠. Loyalists hunt a rebel who admitted it
 and rebels stand by one who is being shot. A bot standing in for a dropped player never claims
 (or sends identity quick-chat) in his name. A bot Lord holds his post: before the endgame he
@@ -347,11 +347,17 @@ removed). Mounts: offensive −1 马 赤兔/大宛/紫骍 (+30–40 % speed); de
 - Hostility (identity-aware!): troops engage (a) anyone who damaged their commander or them in
   the last 10 s, (b) whatever their commander is shooting at / marked, (c) NPCs that aggro,
   (d) heroes whose **known** role is hostile to the commander's role (e.g. revealed rebels for the
-  Lord's troops). They never attack heroes they have no reason to — this keeps the hidden-role
-  tension. One stray hit on a hero on the commander's side (the public lord; a revealed / claimed
-  fellow 忠 or 反) is no reason either: (a)/(b) need the commander's sustained fire (~90 damage by
-  his own hand in the last few seconds), a mark or an order. A charm duel (离间 / 反间) is no reason: the hits and aim it forces don't count, both
-  heroes' squads (and turrets) sit it out, and both sides forget it when the charm ends.
+  Lord's troops). That holds for a commander whose own role is public. **A hidden role is never read**,
+  neither the commander's nor anybody's: his soldiers and turrets engage another hero's side only on his
+  order or mark, in a feud (`World.feud`: he dealt that hero ≥ 75 by his own hand, or took ≥ 60 from
+  him, in the last 8 s), or to answer soldiers who shoot at them. An idle player's squad does exactly the
+  same whatever card he holds (`tests/unit/ai/squadTell.test.ts`); it used to open fire on the Lord by
+  itself when he was a rebel. For public commanders one stray hit on a hero on their side is no reason
+  either: (a)/(b) need their sustained fire (~90 damage by hand), a mark or an order. A charm duel
+  (离间 / 反间) is no reason: the hits and aim it forces don't count, both heroes' squads (and turrets) sit
+  it out, and both sides forget it when the charm ends.
+- **伏兵**: a squad told to hold (X) where it stands in reeds lies low: no shot until its commander fires,
+  one of them or he is hit, or an enemy is 6 m away; then it fights for 12 s, whom he shoots at first.
   Troops don't respawn; recruit with 征兵令 / abilities.
 - **Troops vs heroes** (`sim/combat.ts TROOP_VS_HERO`): units a hero commands (troops, summons,
   turrets; not the wild camps) deal 80 % of their weapon damage to heroes, and past 55 damage a second

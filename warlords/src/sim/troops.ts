@@ -576,7 +576,23 @@ export function updateTroops(w: World, list: readonly Entity[], brain: TroopBrai
     }
     const weapon = weaponDef(def.weapon);
     driveUnit(w, u, intent, def.speed, weapon, def.accuracy, def.attackRange, tr, 1, dt);
+    if (intent.decoy && w.react) shootStraw(w, u, intent.decoy, weapon, tr);
   }
+}
+
+/** A round into a straw man taken for a person: real, seen and heard like any other, and it sticks. */
+function shootStraw(w: World, u: Entity, at: Vec3, weapon: WeaponDef, fire: FireState): void {
+  if (weapon.melee || weapon.projectile || fire.reloadUntil > 0 || w.time < fire.nextFireAt) return;
+  const from = w.eyePos(u);
+  const to = { x: at.x + (w.rng.next() - 0.5) * 0.8, y: at.y + (w.rng.next() - 0.5) * 0.5, z: at.z + (w.rng.next() - 0.5) * 0.8 };
+  const l = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) || 1;
+  const d = { x: (to.x - from.x) / l, y: (to.y - from.y) / l, z: (to.z - from.z) / l };
+  const hit = w.raycast(from, d, Math.min(weapon.maxRange, l + 10), { ignore: [u.id], entities: false });
+  if (u.troop) u.troop.ai.lastShot = w.time;
+  w.emit({ t: 'shot', src: u.id, weapon: weapon.id, from, to: hit?.point ?? to });
+  w.react!.onShot(from, d, hit ? hit.dist : l + 10, hit, weapon.damage, weapon.dtype, u.id);
+  fire.nextFireAt = w.time + 1 / Math.max(0.05, weapon.fireRate);
+  if (weapon.magSize > 0 && --fire.mag <= 0) fire.reloadUntil = w.time + weapon.reloadTime;
 }
 
 // ── turrets ─────────────────────────────────────────────────────────────────

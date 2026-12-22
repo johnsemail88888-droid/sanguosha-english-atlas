@@ -114,11 +114,13 @@ describe('C3-3: a human loyalist’s friendly fire on the bot lord', () => {
     }
   }, 120000);
 
-  it('three carbine shots, no claim: his squad stays out of it; the lord (who cannot tell him from a rebel) answers but does not execute him', () => {
+  it('three carbine shots, no claim: the lord (who cannot tell him from a rebel) answers but does not execute him; his squad at most covers him while he is under fire', () => {
     for (const l of LORDS) {
       const r = ffRun(l, 3, false, 'carbine', 20);
       process.stdout.write(fmt(l, '3 carbine', r) + ` penalty ${r.lordPenalty}\n`);
-      expect(r.myTroopShotsAtLord, l).toBe(0);
+      // (soldiers do not read cards, their own commander's neither: whoever takes 60 from a hero is defended)
+      if (r.meTook < 60) expect(r.myTroopShotsAtLord, l).toBe(0);
+      expect(r.myTroopShotsAtLord, l).toBeLessThan(25);
       expect(r.downed || r.dead, l).toBe(false);
     }
   }, 120000);
