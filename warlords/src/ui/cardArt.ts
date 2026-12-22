@@ -43,9 +43,9 @@ export interface ArtRef {
   shape: ArtShape;
 }
 
-/** Weapons only units use (troops, NPC beasts, turrets): no render. */
+/** Weapons nobody picks up (troops, NPC beasts, turrets, the blade on every gun): no render. */
 export function isUnitWeapon(id: string): boolean {
-  return /^(troop|npc|turret)_/.test(id);
+  return /^(troop|npc|turret)_|^hero_blade$/.test(id);
 }
 
 /**

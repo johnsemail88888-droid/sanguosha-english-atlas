@@ -127,4 +127,3 @@ export class Flinch {
 /** Yaw of a fall in his own frame (rad, + = toward his right): 0 forward, π back. */
 export const FALL_YAW: Readonly<Record<FallSide, number>> = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
 
-export const isDown = (flags: number): boolean => (flags & (VF_DEAD | VF_DOWNED)) !== 0;
