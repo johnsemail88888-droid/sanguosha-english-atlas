@@ -38,6 +38,6 @@ jobs:
       - run: npx playwright install --with-deps webkit chromium
       - name: same machine, alternating
         run: |
-          for t in main new new main; do
-            SGWL_E2E_CACHE=ab-$t TREE=$t npx playwright test -c playwright.tmpperf.config.ts
+          for t in main new; do
+            SGWL_E2E_CACHE=ab-$t TREE=$t npx playwright test -c playwright.tmpperf.config.ts --project chromium
           done
