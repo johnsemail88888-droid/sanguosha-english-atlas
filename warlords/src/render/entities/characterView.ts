@@ -36,7 +36,7 @@ import type { EntityCtx } from './context';
 import { CAM_FADE_HIDDEN, cameraFadeTarget, type CamFadeOptions } from './camFade';
 import { LOS_MAX_AGE_HERO, LosCache, needsLos, overheadTarget, stepOcclusion, type OverheadVisibility } from './occlusion';
 import { displayName } from '../../game/names';
-import { animDue, animStride, farBody, inViewSides } from './lod';
+import { animDue, animStride, closeBody, farBody, inViewSides } from './lod';
 
 const _v = new THREE.Vector3();
 const _losTop = new THREE.Vector3();
@@ -114,6 +114,7 @@ export class CharacterView {
   /** dt accumulated while a far hero skips animation frames */
   private animDt = 0;
   private farLod = false;
+  private closeLod = true;
   // per-frame scratch (no allocations in update)
   private readonly rigIn: RigUpdate = { speed: 0, moveX: 0, moveZ: 0, pitch: 0, flags: 0 };
   private readonly plateData: PlateData = {
@@ -287,7 +288,8 @@ export class CharacterView {
     }
     // far LOD (the local hero never; hysteresis so it does not flicker at the threshold)
     this.farLod = !isLocal && farBody(isHero, dist, lodScale, this.farLod);
-    this.rig.setLod(this.farLod);
+    this.closeLod = isLocal || closeBody(isHero, dist, lodScale, this.closeLod);
+    this.rig.setLod(this.farLod, this.closeLod);
     this.applyTint(e.flags, dt, ctx.time, isLocal);
     const inSquad = ctx.squad.has(e.id);
     // characters hugging the camera, your own soldiers filling the view, and anyone

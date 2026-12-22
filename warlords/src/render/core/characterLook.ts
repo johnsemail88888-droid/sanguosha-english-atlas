@@ -9,7 +9,7 @@
 //   • an ink contour where the outline turns away from the light.
 // Kingdom colours keep their hue: nothing here tints the lit side.
 
-type Shader = { fragmentShader: string };
+type Shader = { vertexShader?: string; fragmentShader: string; uniforms?: Record<string, { value: unknown }> };
 
 /** Linear luminance from which whites are compressed, and how hard. */
 export const WHITE_KNEE = 0.17;
@@ -40,6 +40,146 @@ const LIGHT = /* glsl */ `
 }
 #endif
 `;
+
+/**
+ * What a body wears, read back from its paint: the files carry colour only, so
+ * armour, leather, cloth and skin all shone alike. Per texel, from hue and
+ * saturation: steel (grey), gold, dark lacquer and leather, skin; the rest is
+ * cloth. x steel, y gold, z how glossy the dark parts are (per model, below).
+ */
+export type Wear = readonly [steel: number, gold: number, dark: number];
+export const DEFAULT_WEAR: Wear = [0.55, 0.85, 0.5];
+/** Models whose greys are cloth, or whose yellows are, or that are plate from head to foot. */
+export const WEAR: Readonly<Record<string, Wear>> = {
+  caocao: [0.8, 1, 0.9],
+  daqiao: [0, 0.5, 0.2],
+  diaochan: [0.9, 0.9, 0.75],
+  guojia: [0, 0.6, 0.3],
+  huanggai: [0.5, 0.8, 0.95],
+  huatuo: [0, 0.3, 0.3],
+  lubu: [1, 1, 0.9],
+  lumeng: [0, 0.4, 0.5],
+  luxun: [0.7, 0.2, 0.5],
+  machao: [1, 0.9, 0.8],
+  menghuo: [0, 0.4, 0.2],
+  npc_barbarian: [0, 0.2, 0.2],
+  npc_yellowTurban: [0, 0, 0.2],
+  qun: [0.9, 0.5, 0.4],
+  shu: [0.9, 0.7, 0.4],
+  simayi: [0.4, 0.9, 0.35],
+  sunquan: [0.4, 0.9, 0.5],
+  wei: [0.8, 1, 0.95],
+  wu: [0.5, 0.7, 0.4],
+  xiahoudun: [0.8, 0.9, 0.8],
+  xiahouyuan: [0.3, 0.6, 0.4],
+  yuanshao: [1, 1, 0.6],
+  zhangfei: [0.5, 0.5, 0.75],
+  zhangjiao: [0, 0.25, 0.4],
+  zhangliao: [0.8, 0.8, 0.8],
+  zhaoyun: [0.95, 1, 0.5],
+  zhenji: [0.25, 0.8, 0.5],
+  zhouyu: [0.9, 1, 0.5],
+  zhugeliang: [0, 0.6, 0.5],
+};
+
+const WEAR_GLSL = /* glsl */ `
+#ifdef USE_MAP
+{
+  vec3 wc = sqrt(clamp(diffuseColor.rgb, 0.0, 1.0));
+  float wMx = max(wc.r, max(wc.g, wc.b));
+  float wMn = min(wc.r, min(wc.g, wc.b));
+  float wSat = (wMx - wMn) / max(wMx, 1e-3);
+  float wHue = (wc.g - wc.b) / max(wc.r - wc.b, 1e-3); // among warm colours: 0 red, 1 yellow
+  float wWarm = step(wc.g, wc.r) * step(wc.b, wc.g + 0.02);
+  float wGold = wWarm * smoothstep(0.5, 0.66, wHue) * (1.0 - smoothstep(0.92, 1.0, wHue)) * smoothstep(0.24, 0.42, wSat) * smoothstep(0.38, 0.55, wMx) * uWear.y;
+  // (paper white is cloth more often than steel)
+  float wSteel = (1.0 - smoothstep(0.1, 0.22, wSat)) * smoothstep(0.26, 0.42, wMx) * (1.0 - 0.45 * smoothstep(0.82, 0.93, wMx)) * uWear.x;
+  float wDark = (1.0 - smoothstep(0.2, 0.42, wMx)) * uWear.z;
+  lkSkin = wWarm * smoothstep(0.62, 0.78, wc.r) * smoothstep(0.14, 0.22, wSat) * (1.0 - smoothstep(0.42, 0.55, wSat)) * (1.0 - smoothstep(0.62, 0.72, wHue)) * (1.0 - wGold);
+  lkMetal = max(wGold, wSteel);
+  roughnessFactor = mix(mix(mix(0.86, 0.46, wDark), 0.36, lkMetal), 0.58, lkSkin);
+  metalnessFactor = lkMetal * 0.62;
+}
+#endif
+`;
+
+/** Relief from the paint itself: seams, scales and embroidery catch the light (view-space bump, no extra texture). */
+const RELIEF = /* glsl */ `
+#ifdef USE_MAP
+{
+  vec2 rdx = dFdx(vMapUv);
+  vec2 rdy = dFdy(vMapUv);
+  // gone where a pixel covers several texels (it would only sparkle)
+  float rk = 1.0 - smoothstep(0.0012, 0.0042, max(length(rdx), length(rdy)));
+  if (rk > 0.0) {
+    const vec3 rl = vec3(0.35, 0.5, 0.15);
+    vec2 re = vec2(0.0011, 0.0);
+    // height gradient in texture space, turned into the view by the screen derivatives
+    float rh = sqrt(dot(texture2D(map, vMapUv).rgb, rl));
+    vec2 rg = vec2(sqrt(dot(texture2D(map, vMapUv + re.xy).rgb, rl)) - rh, sqrt(dot(texture2D(map, vMapUv + re.yx).rgb, rl)) - rh) / re.x;
+    vec3 rsx = dFdx(vViewPosition);
+    vec3 rsy = dFdy(vViewPosition);
+    vec3 r1 = cross(rsy, normal);
+    vec3 r2 = cross(normal, rsx);
+    float rdet = dot(rsx, r1) * faceDirection;
+    vec2 rd = clamp(vec2(dot(rg, rdx), dot(rg, rdy)), -0.6, 0.6) * RELIEF_M * rk;
+    normal = normalize(abs(rdet) * normal + sign(rdet) * (rd.x * r1 + rd.y * r2));
+  }
+}
+#endif
+`;
+
+const OCCLUDE = /* glsl */ `
+#ifdef LK_AO
+{
+  // (gamma: open skin stays bright, folds go deep)
+  float lkO = mix(0.28, 1.0, smoothstep(0.12, 0.78, vLkAo));
+  reflectedLight.indirectDiffuse *= lkO;
+  reflectedLight.directDiffuse *= mix(1.0, lkO, 0.45);
+  reflectedLight.directSpecular *= lkO;
+}
+#endif
+`;
+
+/** What polished surfaces mirror: a painted sky, the gold horizon, warm ground; and skin's soft red edge of shade. */
+const SHEEN = /* glsl */ `
+#if NUM_DIR_LIGHTS > 0 && NUM_HEMI_LIGHTS > 0 && defined( USE_MAP )
+{
+  vec3 shV = normalize(vViewPosition);
+  vec3 shR = reflect(-shV, normal);
+  float shY = dot(shR, hemisphereLights[0].direction);
+  float shF = pow(1.0 - clamp(dot(normal, shV), 0.0, 1.0), 4.0);
+  vec3 shEnv = mix(vec3(0.13, 0.08, 0.05), vec3(0.42, 0.6, 0.82), smoothstep(-0.15, 0.7, shY)) + vec3(0.8, 0.54, 0.3) * exp(-(shY - 0.12) * (shY - 0.12) * 46.0);
+  float shO = 1.0;
+  #ifdef LK_AO
+  shO = smoothstep(0.2, 0.8, vLkAo);
+  #endif
+  float shG = clamp(1.0 - roughnessFactor, 0.0, 1.0);
+  outgoingLight += shEnv * shO * (diffuseColor.rgb * lkMetal * 1.05 + vec3(0.05 * lkMetal + (0.03 + 0.3 * shF) * shG * shG));
+  float shS = dot(normal, directionalLights[0].direction);
+  outgoingLight += diffuseColor.rgb * vec3(0.2, 0.06, 0.04) * lkSkin * exp(-(shS - 0.02) * (shS - 0.02) * 9.0);
+}
+#endif
+`;
+
+/** Height of the paint's relief (m). */
+const RELIEF_M = 0.0035;
+
+/** Materials read from the paint (armour, leather, skin), relief and baked occlusion, for a textured body or weapon. */
+export function applyWear(shader: Shader, wear: Wear, relief: boolean): void {
+  if (shader.uniforms) shader.uniforms.uWear = { value: [...wear] };
+  if (shader.vertexShader)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n#ifdef LK_AO\nattribute float ao;\nvarying float vLkAo;\n#endif')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef LK_AO\nvLkAo = ao;\n#endif');
+  let f = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 uWear;\n#ifdef LK_AO\nvarying float vLkAo;\n#endif')
+    .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nfloat lkMetal = 0.0;\nfloat lkSkin = 0.0;\n${WEAR_GLSL}`)
+    .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${OCCLUDE}`)
+    .replace('#include <opaque_fragment>', `${SHEEN}#include <opaque_fragment>`);
+  if (relief) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF.replace('RELIEF_M', RELIEF_M.toFixed(4))}`);
+  shader.fragmentShader = f;
+}
 
 /** Add the look to a standard material's fragment shader (from onBeforeCompile). `rim`: strength of the gold rim. */
 export function applyCharacterLook(shader: Shader, rim = 1.15): void {

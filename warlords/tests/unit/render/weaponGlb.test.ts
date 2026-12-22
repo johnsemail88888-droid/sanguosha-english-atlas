@@ -300,7 +300,7 @@ describe('weapon art', () => {
       setWorldArtQuality('high');
       const high = shipped();
       expect(prepareWeaponArt('carbine', WEAPON_GLB_CAL.carbine, high.scene)!.material.map).toBe(high.map);
-      expect(QUALITY_PRESETS.low.charTexture).toBe(512);
+      expect(QUALITY_PRESETS.low.charTexture).toBe(1024);
       expect(QUALITY_PRESETS.high.charTexture).toBe(1024);
     } finally {
       setWorldArtQuality('medium');
