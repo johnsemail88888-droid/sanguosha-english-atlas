@@ -23,7 +23,9 @@ const DRAW_DIR = [0.62, -0.16, 0.77] as const;
 /** The drawing hand hooks the string: palm to the shooter, fingers across to the left. */
 const DRAW_HAND = { palm: [0.1, 0, 1], fingers: [-1, 0.1, 0] } as const;
 /** Forearms are drawn a little longer than they are, so their cut end stays out of view. */
-const ARM_STRETCH = 1.35;
+const ARM_STRETCH = 1.5;
+/** … and slimmer: right at the lens a life-size glove hides the gun. */
+const ARM_SCALE = 0.84;
 
 interface Cut {
   /** source vertices, their place in the hand bone's rest frame (m) and share of forearm (0 hand … 1 forearm) */
@@ -97,6 +99,8 @@ interface Part {
   q: THREE.Quaternion;
   p: THREE.Vector3;
   dir: THREE.Vector3;
+  /** the hollow of the hand (hand bone frame, m): it stays on the gun as the arm is drawn smaller */
+  hold: THREE.Vector3;
 }
 
 /** Both arms round a weapon, or null when this body cannot give them (no measured hands, clips not loaded). */
@@ -111,7 +115,7 @@ export function buildFpArms(tpl: CharTemplate, hold: HoldStyle, fore: THREE.Vect
   if (!mc) return null;
   const grip = gripFor(tpl, hold, false);
   const back = grip.q.clone().invert();
-  parts.push({ cut: mc, q: back, p: grip.p.clone().multiplyScalar(-unitM).applyQuaternion(back), dir: v(ARM_DIR[main]) });
+  parts.push({ cut: mc, q: back, p: grip.p.clone().multiplyScalar(-unitM).applyQuaternion(back), dir: v(ARM_DIR[main]), hold: tpl.hands[main]!.hollow.clone().multiplyScalar(unitM) });
   const other: Side = bow ? 'Right' : 'Left';
   if (hold !== 'akimbo' && hold !== 'sword' && (fore || hold === 'pistol')) {
     const oc = cutArm(tpl, other, unitM);
@@ -126,7 +130,7 @@ export function buildFpArms(tpl: CharTemplate, hold: HoldStyle, fore: THREE.Vect
       const at = fore ? fore.clone() : new THREE.Vector3(-0.03, -0.05, 0.02);
       if (fore && !art && !bow && hold !== 'pistol') at.set(0, at.y + GUARD_RISE, at.z);
       const p = at.addScaledVector(palm, bow ? 0 : -SUPPORT_HOLD.drop).sub(hand.hollow.clone().multiplyScalar(unitM).applyQuaternion(q));
-      parts.push({ cut: oc, q, p, dir: v(bow ? DRAW_DIR : ARM_DIR.Left) });
+      parts.push({ cut: oc, q, p, dir: v(bow ? DRAW_DIR : ARM_DIR.Left), hold: hand.hollow.clone().multiplyScalar(unitM) });
     }
   }
   const n = parts.reduce((s, x) => s + x.cut.verts.length, 0);
@@ -143,7 +147,7 @@ export function buildFpArms(tpl: CharTemplate, hold: HoldStyle, fore: THREE.Vect
   const qb = new THREE.Quaternion();
   const none = new THREE.Quaternion();
   let o = 0;
-  for (const { cut, q, p, dir } of parts) {
+  for (const { cut, q, p, dir, hold } of parts) {
     // the wrist bends so the arm comes in from the lower corner of the view
     const armW = cut.arm.clone().applyQuaternion(q);
     bend.setFromUnitVectors(armW, dir);
@@ -153,7 +157,7 @@ export function buildFpArms(tpl: CharTemplate, hold: HoldStyle, fore: THREE.Vect
       qb.slerpQuaternions(none, bend, s * s * (3 - 2 * s));
       a.fromArray(cut.at, i * 3);
       const along = Math.max(0, a.dot(cut.arm));
-      a.addScaledVector(cut.arm, along * (ARM_STRETCH - 1)).applyQuaternion(q).applyQuaternion(qb).add(p).toArray(P, k * 3);
+      a.addScaledVector(cut.arm, along * (ARM_STRETCH - 1)).lerp(hold, 1 - ARM_SCALE).applyQuaternion(q).applyQuaternion(qb).add(p).toArray(P, k * 3);
       a.fromArray(cut.nrm, i * 3).applyQuaternion(q).applyQuaternion(qb).toArray(N, k * 3);
       if (uv) {
         T[k * 2] = uv.getX(cut.verts[i]);

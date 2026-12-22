@@ -113,7 +113,7 @@ export const MATERIALS: readonly SurfMaterial[] = [
   { layer: 2, u: 1.9, v: 1.9, contrast: 0.85, bump: 0.03, rough: 0.4, sheen: 0.5 }, // glazed
   { layer: -1, u: 1, v: 1, contrast: 0, bump: 0, rough: 0.42, sheen: 0.4, round: true }, // lacquer
   { layer: 1, u: 0.9, v: 1.6, contrast: 0.9, bump: 0.006, rough: 0.4, sheen: 0.6, round: true }, // bronze
-  { layer: 3, u: 0.42, v: 2.6, contrast: 1.0, bump: 0.02, rough: 0.96, sheen: 0 }, // thatch (planks grain squeezed into straw, across the slope)
+  { layer: 3, u: 0.42, v: 2.6, contrast: 0.42, bump: 0.02, rough: 0.96, sheen: 0 }, // thatch (planks grain squeezed into straw, across the slope)
   { layer: 1, u: 1.4, v: 1.4, contrast: 0.9, bump: 0.03, rough: 0.95, sheen: 0 }, // cloth
   { layer: 1, u: 1.7, v: 1.1, contrast: 0.8, bump: 0.008, rough: 0.55, sheen: 0.15 }, // marble
   { layer: 0, u: 1.15, v: 1.15, contrast: 0.9, bump: -0.01, rough: 0.88, sheen: 0 }, // smallBrick
