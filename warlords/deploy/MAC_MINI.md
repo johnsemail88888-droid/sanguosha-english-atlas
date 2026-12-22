@@ -252,7 +252,7 @@ launchctl print "gui/$(id -u)/com.sanguo-warlords.server" | grep -E 'state =|pid
 | 这台 Mac 上还有别的服务也想用 Funnel | `"$TS" funnel status` | 游戏服务只占 **443 端口的根路径**，安装 / `update` / `stop` 都只动 443，别的端口（例如 `:8443` 上的另一个服务）不会被碰。别的服务请开在 8443 或 10000（Funnel 只允许 443 / 8443 / 10000）。 |
 | 朋友打不开网址 | `status`；`$TS funnel status` | Funnel 没指向 8787：重跑第 3 步。Tailscale 掉线：👤 主人点菜单栏重新连接。机器 key 过期：👤 主人在后台 Disable key expiry 并重新登录。 |
 | 朋友看到「需要房主发的邀请链接（带密钥）」 | `grep '\[auth\]' ~/sanguo-warlords/server.log \| tail -5`（`key-required` = 没带密钥，`bad-key` = 旧密钥） | 把**分享链接**（`status` 或上表「只要分享链接」）发给他，让他用这个链接打开一次（密钥会记在他的浏览器里）。换过密钥（`rotate-key`）以后，所有人都要新链接。 |
-| 网址能打开，但创建房间失败或连不上 | `curl -s http://127.0.0.1:8787/sgwl.json`；`tail -n 50 ~/sanguo-warlords/server.log` | 本机没响应：`launchctl kickstart -k "gui/$(id -u)/com.sanguo-warlords.server"`，30 秒后再查。日志里有 `more than 8 sockets` / `rooms a minute`：同一个公网地址连接太多或开房太频繁（家里 8 个人以上共用一个网络时会碰到），过一分钟再试。 |
+| 网址能打开，但创建房间失败或连不上 | `curl -s http://127.0.0.1:8787/sgwl.json`；`tail -n 50 ~/sanguo-warlords/server.log` | 本机没响应：`launchctl kickstart -k "gui/$(id -u)/com.sanguo-warlords.server"`，30 秒后再查。日志里有 `more than 12 sockets` / `rooms a minute`：同一个公网地址连接太多或开房太频繁（家里 十几个人以上共用一个网络时会碰到），过一分钟再试。 |
 | 房主看到「服务器房间已满，请稍后再试」 | `sgwl.json` 的 `rooms` | 正常：这台 Mac 最多同时开 4 个房间（`MAX_ROOMS=4`）。等别的房间结束再开。 |
 | 房主看到「你这边已经开着房间了，请先关掉一个再创建」 | `grep 'already holds' ~/sanguo-warlords/server.log \| tail -3` | 正常：同一个公网地址（一家人共用一个网络也算一个）最多同时开 2 个房间，服务器托管的也算，免得一个人占满 4 个房间。关掉一个再开。 |
 | 房主看到「服务器关闭了这个房间（空闲太久或开得太久）」 | `grep 'ended' ~/sanguo-warlords/server.log \| tail -5` | 正常，不是故障：房间 15 分钟没有任何玩家之间的对局流量（例如房主一个人在大厅等），或者已经开了 24 小时（一晚上连着玩很多局碰不到；服务器托管的房间没有这个上限），中转服务器就关掉它，这个房间号 10 分钟内不能再用。让房主重新创建房间，把新的邀请链接发出去。 |

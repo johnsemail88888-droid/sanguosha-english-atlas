@@ -208,12 +208,19 @@ export function createTicker(intervalMs: number, cb: () => void, opts?: TickerOp
   return new IntervalTicker(intervalMs, cb);
 }
 
+/**
+ * How often the loop looks at the clock (ms). A step runs up to this late: with half a step
+ * (16 ms) the ticks — and with them every guest's snapshots — wobbled by up to 16 ms, which the
+ * guests had to hide with a longer delay. A look that finds nothing due costs nothing.
+ */
+export const TICKER_MS = 5;
+
 export interface FixedStepLoopOptions {
   hz: number;
   /** max steps run per wake-up (then the backlog is dropped) */
   maxCatchUp?: number;
   now?: () => number;
-  /** ticker interval (default: half a step) */
+  /** ticker interval (default: TICKER_MS) */
   intervalMs?: number;
   preferWorker?: boolean;
   /** consecutive throwing steps before the loop gives up (default 30 = 1 s at 30 Hz) */
@@ -294,7 +301,7 @@ export class FixedStepLoop {
     this.last = this.now();
     this.acc = 0;
     this.failures = 0;
-    this.ticker = createTicker(this.opts.intervalMs ?? this.stepMs / 2, () => this.pump(), {
+    this.ticker = createTicker(this.opts.intervalMs ?? Math.min(TICKER_MS, this.stepMs / 2), () => this.pump(), {
       preferWorker: this.opts.preferWorker,
       ...this.opts.tickerOptions,
     });

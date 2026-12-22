@@ -46,7 +46,7 @@ import {
 import type { GameSession, LeaveOptions, SessionEvent, SessionEventMap } from '../game/session';
 import type { ViewSource } from '../render/view';
 import type { ClientView } from './clientView';
-import { BIN_SNAPSHOT, isHostMsg, MAX_HERO_ID_LEN, MAX_OWNER_KEY_LEN, MAX_TOKEN_LEN, sanitizeChat, sanitizeName, type ClientMsg, type HostMsg, type OwnerMsg } from './protocol';
+import { BIN_SNAPSHOT, CAP_COMPACT, isHostMsg, MAX_HERO_ID_LEN, MAX_OWNER_KEY_LEN, MAX_TOKEN_LEN, sanitizeChat, sanitizeName, type ClientMsg, type HostMsg, type OwnerMsg } from './protocol';
 import { binaryTag, decodeJson, encodeInputMsg, encodeJson, SnapshotReceiver, StringTable } from './codec';
 import { COMPAT_ID } from './compat';
 import { Emitter } from './emitter';
@@ -75,8 +75,8 @@ export interface ClientSessionOptions {
    */
   ownerKey?: string;
   /** opens a new transport to the same room: enables automatic rejoin after a drop */
-  reconnect?: () => Promise<Transport>;
-  /** delays (ms) before the first rejoin attempts; default [0, 1500, 3000, 5000], then every 5 s */
+  reconnect?: (attempt: number) => Promise<Transport>;
+  /** delays (ms) before the first rejoin attempts; default DEFAULT_REJOIN_DELAYS, then every 5 s */
   rejoinDelaysMs?: readonly number[];
   /**
    * An automatic rejoin that cannot reach the host ("room not found": PeerJS reports
@@ -126,7 +126,7 @@ const RECOVERABLE: ReadonlySet<NetErrorCode> = new Set<NetErrorCode>(['connectio
  * ends the rejoin at once.
  */
 const TRANSIENT_REJOIN: ReadonlySet<NetErrorCode> = new Set<NetErrorCode>(['roomNotFound', 'timeout', 'networkRestricted', 'serverUnreachable', 'connectionLost', 'closed']);
-const DEFAULT_REJOIN_DELAYS = [0, 1500, 3000, 5000];
+const DEFAULT_REJOIN_DELAYS = [0, 500, 1000, 2000, 3000, 5000];
 /** How long an automatic rejoin keeps trying to reach a host it cannot find (responsive ms, MP2-2). */
 export const REJOIN_WINDOW_MS = 120_000;
 /** Pause between rejoin attempts once the first ones (rejoinDelaysMs) failed (ms). */
@@ -263,7 +263,7 @@ export class ClientSession implements GameSession {
   private readonly hostTimeoutMs: number;
   private readonly helloTimeoutMs: number;
   private readonly roomCode: string | undefined;
-  private readonly reconnectFn: (() => Promise<Transport>) | null;
+  private readonly reconnectFn: ((attempt: number) => Promise<Transport>) | null;
   private readonly rejoinDelays: readonly number[];
   private readonly rejoinWindowMs: number;
   private readonly rejoinRetryMs: number;
@@ -425,7 +425,7 @@ export class ClientSession implements GameSession {
         },
       };
       // (canOwn: this client knows a server-run room's owner powers; build: which game it is)
-      const hello: ClientMsg = { t: 'hello', v: PROTOCOL_VERSION, name: this.name, canOwn: true };
+      const hello: ClientMsg = { t: 'hello', v: PROTOCOL_VERSION, name: this.name, canOwn: true, caps: CAP_COMPACT };
       if (COMPAT_ID !== null) hello.build = COMPAT_ID;
       if (this.token) hello.token = this.token;
       if (this.ownerKey) hello.owner = this.ownerKey;
@@ -1023,7 +1023,7 @@ export class ClientSession implements GameSession {
     if (this.watchdog) clearInterval(this.watchdog);
     this.watchdog = null;
     this.emitter.emit('status', { zh: '连接中断，正在重新连接…', en: 'Connection lost — reconnecting…' });
-    const reconnect = this.reconnectFn as () => Promise<Transport>;
+    const reconnect = this.reconnectFn as (attempt: number) => Promise<Transport>;
     this.restartRejoinBudget();
     let final: NetError | null = null;
     /** the last attempt could not reach the server at all (the relay / signalling server is down) */
@@ -1037,9 +1037,12 @@ export class ClientSession implements GameSession {
         let err: NetError | null = null;
         let t: Transport | null = null;
         try {
-          t = await reconnect();
+          t = await reconnect(attempt);
         } catch (e) {
           err = e instanceof NetError ? e : new NetError('connectionLost', e instanceof Error ? e.message : undefined);
+          // (the relay counts our own dead sockets, and those of guests who are back like us, for a
+          // while: full now is not full in a moment — our seat is ours. The host's word is another matter)
+          if (err.code === 'roomFull') err = new NetError('timeout', 'relay room full of old connections');
         }
         // the server is back ("room not found": it answers, the host has not re-created the room yet)
         if (err?.code === 'roomNotFound' && serverDown) this.extendRejoinBudget(this.serverBackGraceMs);

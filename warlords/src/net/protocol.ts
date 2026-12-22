@@ -1,7 +1,7 @@
 // Wire protocol between host and clients (GAME_SPEC §3, §11).
 //
 // Control messages are JSON text (see codec.encodeJson/decodeJson). The two hot
-// paths — Snapshot (host → client, 20 Hz) and InputFrame (client → host, 30 Hz)
+// paths — Snapshot (host → client, SNAPSHOT_HZ) and InputFrame (client → host, 30 Hz)
 // — are compact binary (codec.encodeSnapshotMsg / encodeInputMsg); binary frames
 // start with a one-byte tag (BIN_*).
 //
@@ -48,9 +48,10 @@ export type ClientMsg =
    * a server-run room was created with (POST /api/rooms) — its seat becomes the room owner;
    * `canOwn`: this client can use a server-run room's owner powers (an older one cannot — the
    * room is never handed to it); `build`: the client's game-compatibility id (a server-run room
-   * refuses a different one: versionMismatch). Additive.
+   * refuses a different one: versionMismatch); `caps`: what this client can read beyond the
+   * first protocol (CAP_*; an older one says nothing and gets the old forms). Additive.
    */
-  | { t: 'hello'; v: number; name: string; token?: string; owner?: string; canOwn?: boolean; build?: string }
+  | { t: 'hello'; v: number; name: string; token?: string; owner?: string; canOwn?: boolean; build?: string; caps?: number }
   | { t: 'setName'; name: string }
   | { t: 'ready'; ready: boolean }
   | { t: 'pick'; heroId: string }
@@ -199,6 +200,9 @@ export interface InputPacket {
   /** newest snapshot tick the client holds (delta baseline acknowledgement) */
   snapAck?: number;
 }
+
+/** hello.caps: reads compact snapshots (codec.encodeCompactSnapshot). */
+export const CAP_COMPACT = 1;
 
 /** How many previous frames' actions are repeated in each InputPacket. */
 export const INPUT_REDUNDANCY = 3;
