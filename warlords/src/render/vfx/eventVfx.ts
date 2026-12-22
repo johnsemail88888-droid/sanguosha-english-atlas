@@ -10,6 +10,7 @@ import { FX_COLORS, type Effects, type ShotClass } from './effects';
 import { genericAbilityVfx, getAbilityVfx, type AbilityVfxContext } from './abilities';
 import { getItemVfx } from './itemRegistry';
 import { QUICKCHAT, type QuickChatLine } from '../../ui/theme';
+import { speechBubble, speechOf } from '../../ui/speech';
 import type { StatusId } from '../../core/types';
 
 /** Statuses without a snapshot flag that the nameplate badges follow from 'status' events. */
@@ -61,6 +62,8 @@ export interface EventVfxDeps {
   fx: Effects;
   entities: EntityManager;
   localId: EntityId | null;
+  /** hero id of an entity (指认 names him) */
+  heroOf?: (id: EntityId) => string | undefined;
   /**
    * Called for each host 'shot' by the local hero (with its weapon id): returns
    * true (and consumes it) when local fire feedback already drew that shot's
@@ -326,7 +329,10 @@ export function handleEvents(evs: readonly GameEvent[], deps: EventVfxDeps): voi
         }
         case 'quickchat': {
           const tv = entities.character(ev.who);
-          if (tv) tv.say(quickChatBubble(ev.id, deps.lang), deps.time + 3);
+          if (!tv) break;
+          const speech = speechOf(ev, deps.heroOf ?? (() => undefined));
+          if (speech) tv.say(speechBubble(speech, deps.lang), deps.time + 4.5);
+          else tv.say(quickChatBubble(ev.id, deps.lang), deps.time + 3);
           break;
         }
         default:

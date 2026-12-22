@@ -1,11 +1,11 @@
 name: tmp shots
 on:
   push:
-    branches: [claude/mobile-controls]
+    branches: [tmp-mobile-combo]
 permissions:
   contents: write
 concurrency:
-  group: tmp-shots
+  group: tmp-combo
   cancel-in-progress: true
 jobs:
   shots:
@@ -15,7 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: before, ref: main, run: 'npx playwright test before; npx playwright test game-mobile -g "touch HUD"' }
           - { name: controls, ref: '', run: 'npx playwright test touch-controls' }
           - { name: harness, ref: '', run: 'npx playwright test ui-harness -g "touch|phone|NP-11|PLATFORM"' }
           - { name: match, ref: '', run: 'npx playwright test game-mobile' }
@@ -69,7 +68,7 @@ jobs:
           NAME: ${{ matrix.name }}
           TOKEN: ${{ github.token }}
         run: |
-          B=tmp-mobile-shots-$NAME
+          B=tmp-mobile-combo-$NAME
           mkdir out && cd out && git init -q -b "$B"
           find ../warlords/test-results -name '*.png' | while read -r f; do cp "$f" "$(basename "$f")"; done
           git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com

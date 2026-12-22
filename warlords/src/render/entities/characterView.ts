@@ -34,6 +34,7 @@ import { Nameplate, TIMED_BADGES, plateStatuses, type PlateData } from './namepl
 import type { EntityCtx } from './context';
 import { CAM_FADE_HIDDEN, cameraFadeTarget, type CamFadeOptions } from './camFade';
 import { LOS_MAX_AGE_HERO, LosCache, needsLos, overheadTarget, stepOcclusion, type OverheadVisibility } from './occlusion';
+import { isSecretRole } from '../../ui/secret';
 import { displayName } from '../../game/names';
 import { animDue, animStride, farBody, inViewSides } from './lod';
 
@@ -185,6 +186,8 @@ export class CharacterView {
   onShot(): void {
     this.rig.fire(1);
   }
+  /** his role card was turned over in front of everyone */
+  private cardOpen = false;
   onMelee(): void {
     this.rig.melee();
   }
@@ -355,6 +358,9 @@ export class CharacterView {
         d.shield = e.shield;
         d.lord = (e.flags & VF_LORD) !== 0;
         d.role = e.role as RoleId | undefined;
+        // (seen dead once: his card is open for everyone, a 影武者 called back included)
+        if (e.flags & VF_DEAD) this.cardOpen = true;
+        d.secret = !this.cardOpen && isSecretRole(e, null);
         d.claim = e.claim;
         d.claimLabel = this.claimLabelFor(e.claim, ctx.lang);
         d.downed = (e.flags & VF_DOWNED) !== 0;

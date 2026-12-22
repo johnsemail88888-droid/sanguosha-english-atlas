@@ -161,7 +161,7 @@ describe('opportunist (墙头草) and bounty hunter (赏金猎人)', () => {
     place(w, hero(w, 0), -50, -52);
     place(w, hero(w, 1), -40, -52);
     place(w, hero(w, 4), -30, -52);
-    setTime(w, 200);
+    setTime(w, 250); // (past the early minutes, when strangers are let go: earlyMercy)
     w.step();
     w.dealDamage({ targetId: prey.id, amount: 1e4, type: 'true' });
     expect(prey.hero!.downed).toBe(true);

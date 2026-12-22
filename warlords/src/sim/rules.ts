@@ -2,6 +2,7 @@
 // and penalties, bounty targets, win conditions, MVP.
 import type { Entity, EntityId, Faction, GameResult, RoleId } from '../core/types';
 import { ROLE_BY_ID } from '../data';
+import { buildRecap } from './recap';
 import { clearStatuses } from './status';
 import type { World } from './world';
 
@@ -41,6 +42,14 @@ export const RECALL_TIME = 5;
 export const RECALL_HP = 150;
 /** spawn protection after a 招魂 (s) */
 const RECALL_INVULN = 2;
+/**
+ * 休整: a standing hero left alone for REST_AFTER s slowly recovers — REST_RATE HP a second, and only up
+ * to REST_CAP of his max HP. A 桃 (or a healer) is still the only way back to full; but nobody has to
+ * spend the rest of the match hiding on his last 50 HP.
+ */
+export const REST_AFTER = 10;
+export const REST_RATE = 4;
+export const REST_CAP = 0.5;
 export const REVIVE_TIME = 1.5;
 export const REVIVE_HP = 100;
 export const SQUAD_DISBAND_TIME = 20;
@@ -96,6 +105,7 @@ export function reviveHero(w: World, e: Entity, hp: number, byId: EntityId | und
   h.downedTotal = undefined;
   h.rescue = undefined;
   e.hp = Math.max(1, Math.min(e.maxHp, hp));
+  e.lastDamagedAt = w.time; // 休整 starts counting when he is back on his feet
   w.emit(squad ? { t: 'revived', target: e.id, by: byId, squad: true } : { t: 'revived', target: e.id, by: byId });
   if (byId !== undefined && byId !== e.id) {
     const by = w.get(byId);
@@ -272,6 +282,7 @@ export function recallHero(w: World, e: Entity, byId: EntityId | undefined): boo
   rt.recalled = true;
   rt.knocks = 0;
   rt.deathAt = undefined;
+  rt.willSpent = undefined;
   rt.downedBy = undefined;
   rt.downedBySource = undefined;
   h.dead = false;
@@ -504,7 +515,7 @@ export function buildResult(w: World, partial: Omit<GameResult, 'roles' | 'mvp' 
       mvp = id;
     }
   }
-  return { ...partial, roles, mvp, durationSec: Math.round(w.time * 10) / 10 };
+  return { ...partial, roles, mvp, durationSec: Math.round(w.time * 10) / 10, recap: buildRecap(w, w.matchLog, partial.winners) };
 }
 
 export function checkWin(w: World): GameResult | null {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EDICT_ITEM, rollAirdrop } from '../../../src/sim/loot';
 import { Rng } from '../../../src/core/rng';
 import { defaultSettings, type Kingdom, type StatusId } from '../../../src/core/types';
 import {
@@ -55,6 +56,8 @@ const SPEC_TROOP_WEAPONS = ['troop_rifle', 'troop_smg', 'troop_crossbow', 'troop
 const SPEC_ITEMS = [
   'sha', 'shan', 'tao', 'jiu', 'wuzhong', 'guohe', 'shunshou', 'juedou', 'jiedao', 'wuxie', 'nanman', 'wanjian',
   'taoyuan', 'wugu', 'huogong', 'tiesuo', 'lebusishu', 'bingliang', 'shandian', 'zhengbing',
+  // 密诏: ours, not a 三国杀 card
+  'mizhao',
 ];
 const SPEC_ARMORS = ['bagua', 'renwang', 'tengjia', 'baiyin'];
 const SPEC_MOUNTS = ['chitu', 'dawan', 'zixing', 'dilu', 'jueying', 'zhuahuang'];
@@ -632,7 +635,9 @@ describe('loot', () => {
     expect(LOOT_TABLES.reward.every((e) => e.kind === 'item')).toBe(true);
     // every item and lootable weapon can actually be found somewhere
     const all = new Set(Object.values(LOOT_TABLES).flat().map((e) => e.id));
-    for (const i of ITEMS) expect(all.has(i.id), `item ${i.id} obtainable`).toBe(true);
+    // (密诏 is in no table: sim/loot.ts rollAirdrop puts one in every airdrop)
+    for (const i of ITEMS) if (i.id !== EDICT_ITEM) expect(all.has(i.id), `item ${i.id} obtainable`).toBe(true);
+    expect(rollAirdrop(new Rng(3)).filter((r) => r.itemId === EDICT_ITEM)).toHaveLength(1);
     for (const w of WEAPONS.filter((x) => x.lootable)) expect(all.has(w.id), `weapon ${w.id} obtainable`).toBe(true);
     for (const x of [...ARMORS, ...MOUNTS]) expect(all.has(x.id), `${x.id} obtainable`).toBe(true);
   });

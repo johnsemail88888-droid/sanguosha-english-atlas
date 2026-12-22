@@ -23,6 +23,9 @@ import {
   stepSoundOf,
 } from './classify';
 import type { GunSound } from './classify';
+import { KillMoments, momentTags } from '../game/killMoments';
+import type { KillMoment } from '../game/killMoments';
+import { HitChain } from './hitChain';
 import type { MusicTrack } from './music';
 import type { LoopName } from './recipes/loops';
 import type { LoopOpts, PlayOpts, SfxHandle } from './sfx';
@@ -178,6 +181,10 @@ export const PROC_GAIN = 0.5;
 export const PROC_SIZE = 0.6;
 /** EMP pulses play the 'thunder' explosion at this (small) size. */
 export const EMP_SIZE = 0.6;
+/** Pitch of the kill confirm per streak step (双杀 … 无双): up the pentatonic scale, in semitones. */
+const STREAK_SEMITONES = [0, 2, 4, 7, 9] as const;
+/** Two kills / knocks at once (a grenade): the second confirm follows this much later (s), never swallowed. */
+const CONFIRM_STAGGER = 0.13;
 const horiz = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
 /** Rockets locked on you: the two-beep warning repeats this often (s). */
 export const LOCK_BEEP_EVERY = 0.8;
@@ -237,6 +244,12 @@ export class EventRouter {
   /** rockets homing on the local hero (proj id → forget-after time) and the next warning beep */
   private locksOnMe = new Map<EntityId, number>();
   private nextLockBeep = 0;
+  /** streaks, first blood, revenge, assists (the HUD keeps its own: ui/hud/hitFeel.ts) */
+  private moments = new KillMoments();
+  private seeded = false;
+  private readonly chain = new HitChain();
+  /** when the next kill / knock confirm may start (CONFIRM_STAGGER) */
+  private nextConfirm = new Map<SfxName, number>();
   /** short-term combat heat 0..1 (nearby gunfire / explosions / damage) */
   heat = 0;
 
@@ -259,6 +272,10 @@ export class EventRouter {
     this.lastLocalReload = 0;
     this.lastLocalDowned = false;
     this.locksOnMe.clear();
+    this.moments = new KillMoments();
+    this.seeded = false;
+    this.chain.reset();
+    this.nextConfirm.clear();
     this.heat = 0;
   }
 
@@ -389,6 +406,13 @@ export class EventRouter {
 
   private event(ev: GameEvent, view: ViewSource, localId: EntityId | null, now: number, batch: Batch): void {
     const lis = this.sink.listener();
+    if (!this.seeded) {
+      this.seeded = true;
+      this.moments.seed(view.players());
+    }
+    const clock = view.elapsed();
+    const bySquad = (ev.t === 'death' || ev.t === 'downed') && this.moments.bySquad(ev.target, clock);
+    const moment = this.moments.push(ev, localId, clock, (id) => view.get(id)?.kind === 'hero' || view.players().some((p) => p.entityId === id));
     switch (ev.t) {
       case 'shot':
         return this.onShot(ev, view, localId, now, batch, lis);
@@ -490,7 +514,7 @@ export class EventRouter {
         if (local) {
           this.sink.play('tinnitus', {});
           this.heat = Math.min(1, this.heat + 0.3);
-        }
+        } else if (ev.src !== undefined && ev.src === localId) this.confirm('knockConfirm', { gain: bySquad ? 0.6 : 1 }, now);
         return;
       }
       case 'revived': {
@@ -502,12 +526,12 @@ export class EventRouter {
         const local = ev.target === localId;
         if (ev.kind === 'hero') {
           this.sink.play('deathGong', { local });
-          if (ev.killer !== undefined && ev.killer === localId && !local) this.sink.play('killConfirm', { delay: 0.05 });
+          if (moment) this.onMoment(moment, now);
         } else if (ev.kind === 'troop' || ev.kind === 'npc') {
           const pos = this.entityPos(view, ev.target, 0.8);
           if (pos) this.sink.play('unitDeath', { pos });
           if (ev.killer !== undefined && ev.killer === localId && this.gate('kc:unit', 0.3, now)) {
-            this.sink.play('killConfirm', { gain: 0.45, pitch: 1.12 });
+            this.sink.play('killConfirm', { gain: bySquad ? 0.25 : 0.45, pitch: 1.12 });
           }
         }
         return;
@@ -587,6 +611,24 @@ export class EventRouter {
       default:
         return;
     }
+  }
+
+  /** A hero's death that is yours: the kill confirm climbs with the streak; an assist is one soft bell. */
+  private onMoment(m: KillMoment, now: number): void {
+    if (m.kind === 'assist') {
+      this.sink.play('assist', { delay: 0.05 });
+      return;
+    }
+    const tier = Math.min(STREAK_SEMITONES.length, m.streak);
+    const accent = momentTags(m).some((k) => k === 'first' || k === 'revenge' || k === 'ended');
+    this.confirm('killConfirm', { size: tier, pitch: 2 ** (STREAK_SEMITONES[tier - 1] / 12), flavor: accent ? 'accent' : undefined }, now);
+  }
+
+  /** Play a kill / knock confirm; several at once follow one another. */
+  private confirm(name: SfxName, o: PlayOpts, now: number): void {
+    const at = Math.max(now + 0.05, this.nextConfirm.get(name) ?? 0);
+    this.nextConfirm.set(name, at + CONFIRM_STAGGER);
+    this.sink.play(name, { ...o, delay: at - now });
   }
 
   /** sim `crateOpen` sfx: tier from the crate / airdrop entity at `pos` */
@@ -743,10 +785,15 @@ export class EventRouter {
   private onHit(ev: Extract<GameEvent, { t: 'hit' }>, view: ViewSource, localId: EntityId | null, now: number): void {
     const local = ev.target === localId;
     const target = view.get(ev.target);
+    // the ticks answer your own aim: a hit of your soldier / turret / summon is only heard where it lands
+    const own = ev.src !== undefined && ev.src === localId && !local && !ev.squad && ev.amount > 0;
+    const climb = own ? this.chain.pitch(ev.target, now) : 1;
+    if (own && ev.broke) this.sink.play('shieldBreak', {});
     if (ev.blocked) {
       const variant =
         ev.blocked === 'shield' ? 'shield' : ev.blocked === 'armor' ? 'armor' : ev.blocked === 'invuln' ? 'invuln' : ev.blocked === 'nullify' ? 'nullify' : 'dodge';
       this.sink.play('impact', { pos: local ? undefined : ev.pos, variant, gain: local ? 0.7 : 0.9 });
+      if (own && ev.blocked === 'shield' && !ev.broke) this.sink.play('shieldTick', { pitch: climb });
       return;
     }
     if (ev.dtype === 'zone') {
@@ -755,6 +802,7 @@ export class EventRouter {
     }
     if (local) {
       if (this.gate('hurt', 0.12, now)) this.sink.play('hurt', { size: Math.max(0.5, Math.min(1.6, ev.amount / 60)) });
+      if (ev.head) this.sink.play('hurtHead', {});
       this.heat = Math.min(1, this.heat + 0.08);
     } else if (ev.dtype === 'normal' || ev.dtype === 'pierce' || ev.dtype === 'melee' || ev.dtype === 'true') {
       let variant: Surface | 'flesh' = 'flesh';
@@ -767,9 +815,9 @@ export class EventRouter {
       this.sink.play('impact', { pos: ev.pos, variant, size: ev.dtype === 'melee' ? 1.4 : 1 });
       if (variant === 'flesh' && target?.armor && Math.random() < 0.35) this.sink.play('impact', { pos: ev.pos, variant: 'armor', gain: 0.5 });
     }
-    if (ev.src !== undefined && ev.src === localId && !local && ev.amount > 0) {
-      if (ev.head) this.sink.play('headshot', {});
-      else this.sink.play('hitmarker', { pitch: ev.amount >= 50 ? 0.85 : 1 });
+    if (own) {
+      if (ev.head) this.sink.play('headshot', { pitch: climb });
+      else this.sink.play('hitmarker', { pitch: climb * (ev.amount >= 50 ? 0.85 : 1) });
       // an armor soaked part of it: a dull tick on top (players learn armor matters)
       if (armorSoaked(ev) && this.gate('armorTick', 0.09, now)) this.sink.play('armorTick', {});
     }

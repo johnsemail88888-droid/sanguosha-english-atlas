@@ -13,6 +13,7 @@ import type { ItemImplEx } from '../ext';
 import { getItem } from '../items/registry';
 import type { BotView, ItemPlan } from './botTypes';
 import { areaClear, knownHeroes, wildSummonClear } from './abilityUse';
+import { roleKnownTo, wearsCrown } from './knowledge';
 import { dist2d } from './perception';
 
 const FAIL_BACKOFF = 4;
@@ -118,6 +119,25 @@ export class ItemUser {
           else if (v.hostility(k.e) > 0.4) foes++;
         }
         return foes <= friends ? base : null;
+      }
+      case 'mizhao': {
+        // 密诏: read the hero this seat is least sure about, in plain sight and not mid-burst
+        if (v.underFire > 0.35) return null;
+        let best: Entity | undefined;
+        let bs = 0.12;
+        for (const e of sim.heroes()) {
+          if (e === self || !e.hero || e.hero.dead || wearsCrown(sim, e) || roleKnownTo(sim, self, e) !== undefined || !v.seesNow(e)) continue;
+          const away = dist2d(e.pos, self.pos);
+          if (away > def.range - 4) continue;
+          const loyal = v.beliefs.lordSideness(sim, self, e);
+          const rebel = v.beliefs.rebelness(sim, self, e);
+          const s = 1 - Math.max(loyal, rebel, 0.34) + (e.hero.claim === 'rebel' ? -0.5 : 0) - away / 400;
+          if (s > bs) {
+            bs = s;
+            best = e;
+          }
+        }
+        return best ? { ...base, mode: 'lock', targetId: best.id } : null;
       }
       case 'wuzhong':
       case 'wugu':

@@ -68,10 +68,14 @@ describe('near the bot lord', () => {
 
   it('one shot at the lord from a rebel walking into his squad: punished, not deleted', () => {
     for (const lord of LORD_CANDIDATE_IDS) {
-      const r = runLordFocus({ lord, scenario: 'rebelShot', dist: 8, seconds: 6, seed: 1001 });
-      process.stdout.write(`[lord focus] ${fmtLordFocus(r)}\n`);
-      expect(r.downed, `${lord}: not downed within 6 s of one shot`).toBe(false);
-      expect(r.peak1s, `${lord}: damage in the worst second`).toBeLessThan(200);
+      // (several draws: one seed is a coin toss on whether 雷击 lands in the same second as a burst)
+      const runs = [1001, 1002, 1003, 1004, 1005].map((seed) => runLordFocus({ lord, scenario: 'rebelShot', dist: 8, seconds: 6, seed }));
+      for (const r of runs) {
+        process.stdout.write(`[lord focus] ${fmtLordFocus(r)}\n`);
+        expect(r.downed, `${lord}: not downed within 6 s of one shot`).toBe(false);
+        expect(r.peak1s, `${lord}: damage in the worst second`).toBeLessThan(260);
+      }
+      expect(runs.reduce((s, r) => s + r.peak1s, 0) / runs.length, `${lord}: damage in the worst second, on average`).toBeLessThan(180);
     }
   }, 120000);
 

@@ -34,9 +34,9 @@ import type {
   WeaponInstance,
   ZoneView,
 } from '../core/types';
-import { BTN_ADS, BTN_FIRE, BTN_FIRST_PERSON, SIM_DT, emptyInput } from '../core/types';
-import type { GameMode } from '../core/types';
-import { ROLE_BY_ID, isPassiveAbility } from '../data';
+import { BTN_ADS, BTN_FIRE, BTN_FIRST_PERSON, DENY_CHAT, SIM_DT, emptyInput } from '../core/types';
+import type { AccuseWhy, GameMode } from '../core/types';
+import { LORD_SQUAD_BONUS, ROLE_BY_ID, isPassiveAbility } from '../data';
 import { aimProfile, stepAdsT } from '../data/weaponFeel';
 import { adsMoveMul, raiseFromSprint } from './handling';
 import type { AbilityDef, HeroDef, WeaponDef } from '../data/types';
@@ -140,7 +140,11 @@ import {
   pickBountyTarget,
   reviveHero,
   tickDowned,
+  REST_AFTER,
+  REST_CAP,
+  REST_RATE,
 } from './rules';
+import { MatchLog } from './recap';
 import { ViewCache, buildSnapshot } from './snapshot';
 import { EntityGrid } from './spatial';
 import {
@@ -203,6 +207,13 @@ export interface HeroRuntime {
   /** the hero who downed us did it personally (not via troops / summons) — kept in case the source despawns */
   downedDirect?: boolean;
   bountyKills: number;
+  /** 指认 / 担保: when he last spoke up (SPEAK_GAP), and whether his 遗言 is spent */
+  spokeAt?: number;
+  /** 「冤枉！」 has its own clock: an answer must not wait for one's last accusation */
+  deniedAt?: number;
+  /** 跳身份: when he last changed his claim (CLAIM_GAP) */
+  claimedAt?: number;
+  willSpent?: boolean;
   baseMaxHp: number;
   appliedHpBonus: number;
   markId?: EntityId;
@@ -269,11 +280,23 @@ const ATTACK_MEMORY = 10;
 /** half-life (s) of the per-pair tally of damage a hero dealt another by his own hand (heroHarm) */
 const HARM_HALF_LIFE = 3;
 const MARK_TIME = 12;
+/** 指认 / 担保: seconds between one hero's lines (the chat stays readable) */
+const SPEAK_GAP = 6;
+/** seconds between two changes of one hero's claim */
+const CLAIM_GAP = 1;
+/** 遗言: a dead hero may still name one hero this long (s) after his death */
+export const WILL_TIME = 40;
+/** …and a little for the trip of a line sent in his last second */
+const WILL_GRACE = 1.5;
+/** …a bot takes this long (s) to say his */
+const BOT_WILL_DELAY = 2.5;
 /** a downed hero's F 「需要桃！」 call repeats at most this often (s) */
 export const HELP_CALL_GAP = 3;
 const AIRDROP_RADIUS = 1.0;
 /** airdrops stay this far from the map edge */
 const AIRDROP_EDGE_MARGIN = 25;
+/** …and at least this far (m) from a living crown, while the circle is larger than that */
+const AIRDROP_CROWN_GAP = 58;
 /** A* searches started per tick (more are refused; callers retry later) */
 const PATH_BUDGET_PER_TICK = 1;
 /** A* node expansions per search (caps the worst single search at ~1–2 ms) */
@@ -307,6 +330,8 @@ export class World implements SimExt, SimHost {
   readonly history = new LagHistory();
   readonly zone: Zone;
   readonly airdropSchedule = new AirdropSchedule();
+  /** the match's story so far (战报 on the end screen, sim/recap.ts) */
+  readonly matchLog = new MatchLog();
   readonly hooks: HookDispatcher;
   readonly slots: PlayerSlot[] = [];
   readonly hazardRt = new Map<EntityId, HazardRuntime>();
@@ -903,7 +928,7 @@ export class World implements SimExt, SimHost {
       if (slot.isBot) {
         if (!slot.brain) slot.brain = this.makeBot(slot.seat);
         if (e.hero.dead) {
-          frame = { ...EMPTY_INPUT, yaw: e.yaw, actions: [] };
+          frame = { ...EMPTY_INPUT, yaw: e.yaw, actions: this.botLastWords(slot, e, rt) };
         } else {
           try {
             frame = slot.brain.think(this, e, dt);
@@ -947,6 +972,21 @@ export class World implements SimExt, SimHost {
     }
   }
 
+  /** A dead bot's 遗言, a moment after its death. */
+  private botLastWords(slot: PlayerSlot, e: Entity, rt: HeroRuntime): InputAction[] {
+    if (rt.willSpent || rt.deathAt === undefined || this.time - rt.deathAt < BOT_WILL_DELAY) return [];
+    rt.willSpent = true;
+    let w: { id: string; target: EntityId } | undefined;
+    try {
+      w = slot.brain?.lastWords?.(this, e);
+    } catch (err) {
+      warnOnce(`bot:${slot.seat}`, `bot brain threw: ${String(err)}`);
+    }
+    if (!w) return [];
+    rt.willSpent = false; // speakAbout() spends it
+    return [{ a: 'quickchat', id: w.id, target: w.target }];
+  }
+
   // ── heroes ──────────────────────────────────────────────────────────────
   private refreshModifiers(e: Entity): void {
     const rt = this.heroRts.get(e.id);
@@ -968,6 +1008,8 @@ export class World implements SimExt, SimHost {
     const rt = this.heroRts.get(e.id)!;
     const now = this.time;
     if (h.dead) {
+      // 遗言: the fallen may still name one hero
+      for (const a of rt.actions) if (a.a === 'quickchat') this.speakAbout(e, rt, a);
       rt.actions = [];
       e.vel.x = 0;
       e.vel.z = 0;
@@ -984,6 +1026,9 @@ export class World implements SimExt, SimHost {
       if (h.dead) return;
     }
     rt.actions = [];
+
+    // 休整: left alone for a while, he gets back to half his HP
+    if (!h.downed && e.hp < e.maxHp * REST_CAP && e.lastDamagedAt !== undefined && now - e.lastDamagedAt >= REST_AFTER) e.hp = Math.min(e.maxHp * REST_CAP, e.hp + REST_RATE * dt);
 
     // charges / dodge recharge
     this.rechargeAbilities(e, rt);
@@ -1112,13 +1157,15 @@ export class World implements SimExt, SimHost {
     // communication works in any state
     switch (a.a) {
       case 'claim':
-        if (a.role && ROLE_BY_ID[a.role] && a.role !== h.claim) {
+        if (a.role && ROLE_BY_ID[a.role] && a.role !== h.claim && (rt.claimedAt === undefined || this.time - rt.claimedAt >= CLAIM_GAP)) {
+          rt.claimedAt = this.time;
           h.claim = a.role;
           this.emit({ t: 'claim', who: e.id, role: a.role });
         }
         return;
       case 'quickchat':
-        if (typeof a.id === 'string' && a.id.length <= 32) this.emit({ t: 'quickchat', who: e.id, id: a.id });
+        if (typeof a.id !== 'string' || a.id.length > 32) return;
+        if (!this.speakAbout(e, rt, a)) this.emit({ t: 'quickchat', who: e.id, id: a.id });
         return;
       case 'command':
         if (!h.downed) this.commandSquad(e, a.order);
@@ -1347,6 +1394,48 @@ export class World implements SimExt, SimHost {
     this.setSquadOrder(e.id, order);
   }
 
+  /**
+   * 指认 / 担保 (ACCUSE_CHAT, VOUCH_CHAT; `id:SEAT` names a seat, else the hero under the crosshair):
+   * returns true when `a` was one of these lines (spoken or refused). A dead hero may say one within
+   * WILL_TIME s of his death (遗言). `target` / `why` on the action are honoured for bots only.
+   */
+  private speakAbout(e: Entity, rt: HeroRuntime, a: Extract<InputAction, { a: 'quickchat' }>): boolean {
+    const h = e.hero!;
+    const m = /^(accuse|vouch|deny)(?::(\d{1,2}))?$/.exec(a.id);
+    if (!m) return h.dead;
+    const id = m[1];
+    const isBot = this.slots.some((s) => s.entityId === e.id && s.isBot);
+    if (h.dead && (id === DENY_CHAT || rt.willSpent || rt.deathAt === undefined || this.time - rt.deathAt > WILL_TIME + WILL_GRACE)) return true;
+    const last = id === DENY_CHAT ? rt.deniedAt : rt.spokeAt;
+    if (last !== undefined && this.time - last < SPEAK_GAP && !h.dead) {
+      this.emit({ t: 'sfx', name: 'abilityDenied', reason: 'tooSoon', privateTo: e.id });
+      return true;
+    }
+    let t: Entity | undefined;
+    if (isBot && a.target !== undefined) t = this.get(a.target);
+    else if (m[2] !== undefined) t = this.heroList().find((x) => x.hero!.seat === Number(m[2]));
+    else if (!h.dead) t = this.aimTarget(e, 150, { kinds: ['hero'], exclude: [e.id] });
+    if (!t?.hero || t === e || t.hero.dead) {
+      this.emit({ t: 'sfx', name: 'abilityDenied', reason: t?.hero?.dead ? 'fallen' : 'noTarget', privateTo: e.id });
+      return true;
+    }
+    if (id === DENY_CHAT) rt.deniedAt = this.time;
+    else rt.spokeAt = this.time;
+    if (h.dead) rt.willSpent = true;
+    // a player's reason is what everybody could see: his 遗言, or that he read this very hero's 密诏
+    const why: AccuseWhy | undefined = h.dead ? 'will' : isBot ? a.why : id !== DENY_CHAT && h.intel?.[t.id] !== undefined ? 'edict' : undefined;
+    this.emit({ t: 'quickchat', who: e.id, id, target: t.id, ...(why ? { why } : null) });
+    return true;
+  }
+
+  /** 密诏: `who` reads `target`'s role card — everyone sees that he read it, only he learns what it says. */
+  readEdict(who: Entity, target: Entity): void {
+    if (!who.hero || !target.hero) return;
+    (who.hero.intel ??= {})[target.id] = target.hero.role;
+    this.emit({ t: 'edict', who: who.id, target: target.id });
+    this.emit({ t: 'edict', who: who.id, target: target.id, role: target.hero.role, privateTo: who.id });
+  }
+
   /** A downed hero's call for a 桃 (F): the public 「需要桃！」 quick chat, at most every HELP_CALL_GAP s. */
   private callForHelp(e: Entity, rt: HeroRuntime): void {
     if (rt.helpCallAt !== undefined && this.time - rt.helpCallAt < HELP_CALL_GAP) return;
@@ -1440,7 +1529,11 @@ export class World implements SimExt, SimHost {
         }
       : undefined;
     const o = { radius: AIRDROP_RADIUS + 0.2, margin };
-    const spot = findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, { ...o, accept: reachable }) ?? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, o);
+    // away from the crowns while the circle leaves room: the race for the 密诏 is run without the lord's guard
+    const crowns = radius > AIRDROP_CROWN_GAP ? this.heroList().filter((e) => !e.hero!.dead && this.knownRole(e) === 'lord') : [];
+    const clear = (p: Vec3): boolean => (!reachable || reachable(p)) && !crowns.some((c) => Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < AIRDROP_CROWN_GAP);
+    const far = crowns.length > 0 ? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, { ...o, accept: clear }) : null;
+    const spot = far ?? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, { ...o, accept: reachable }) ?? findOpenGround(this.cw, cx, cz, Math.max(0, radius * 0.8), rand, o);
     if (spot) return spot;
     warnOnce('airdrop-spot', 'no open ground for an airdrop; dropping at the nearest free spot');
     return findFreeSpot(this.cw, { x: cx, y: groundAt(this.cw, cx, cz), z: cz }, AIRDROP_RADIUS, 1.2, 30);
@@ -1454,7 +1547,7 @@ export class World implements SimExt, SimHost {
     e.onGround = false;
     e.crate = { tier: 3, opened: false };
     this.emit({ t: 'airdrop', pos: { ...pos }, id: e.id });
-    this.announce('天降锦囊！空投正在降落', 'A heavenly supply drop is falling!', 'info');
+    this.announce('天降锦囊！内有密诏：可查一人的真身份', 'A heavenly drop is falling — the secret edict inside reads one hero\'s true role!', 'info');
   }
 
   private processTimers(): void {
@@ -2255,6 +2348,7 @@ export class World implements SimExt, SimHost {
 
   emit(ev: GameEvent): void {
     this.viewDirty = true; // state changed: invalidate the cached public views
+    this.matchLog.note(this, ev);
     // a bounty reward reveals who the 赏金猎人 is: it is only ever the hunter's (net/eventFilter.ts)
     if (ev.t === 'reward' && ev.kind === 'bounty' && ev.privateTo === undefined) ev.privateTo = ev.who;
     this.events.push(ev);
@@ -2343,7 +2437,7 @@ export class World implements SimExt, SimHost {
     const rt = this.heroRts.get(heroId);
     if (!e?.hero || !rt) return 0;
     // 影武者 also gets the lord's +2 so the disguise holds (its tell is the missing lord skill)
-    const lordBonus = e.hero.role === 'lord' || e.hero.role === 'double' ? 2 : 0;
+    const lordBonus = e.hero.role === 'lord' || e.hero.role === 'double' ? LORD_SQUAD_BONUS[this.settings.playerCount] : 0;
     return Math.max(0, Math.round(this.settings.troopsPerHero + rt.def.troopBonus + lordBonus + rt.mods.squadBonus));
   }
 

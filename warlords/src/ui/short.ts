@@ -152,6 +152,7 @@ export const ITEM_SHORT: Readonly<Record<string, readonly [string, string]>> = {
   bingliang: ['兵粮', 'Starve'],
   shandian: ['闪电', 'Storm'],
   zhengbing: ['征兵', 'Recruit'],
+  mizhao: ['密诏', 'Edict'],
 };
 
 export function itemShort(id: string, lang: Lang): string {
