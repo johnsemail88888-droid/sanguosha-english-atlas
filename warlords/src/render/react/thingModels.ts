@@ -258,7 +258,7 @@ function hay({ c, part }: Kit): void {
     () => {
       surf(c, SURF.thatch);
       const prof: [number, number][] = [[1.02, -0.06], [1.08, 0.18], [1.03, 0.45], [0.86, 0.68], [0.55, 0.88], [0.2, 0.99], [0.02, 1.02]];
-      const g = latheGeo(prof, lowBuildDetail() ? 8 : 16);
+      const g = latheGeo(prof, lowBuildDetail() ? 10 : 22);
       const P = g.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < P.count; i++) {
         // lumpy: heaped by hand, not turned on a lathe
@@ -267,7 +267,12 @@ function hay({ c, part }: Kit): void {
         P.setX(i, P.getX(i) * k);
         P.setZ(i, P.getZ(i) * k);
       }
-      g.computeVertexNormals();
+      // (round, though the lathe gave it facets)
+      const N = g.getAttribute('normal') as THREE.BufferAttribute;
+      for (let i = 0; i < P.count; i++) {
+        TMP3.set(P.getX(i), Math.max(0, P.getY(i) - 0.25) * 1.5, P.getZ(i)).normalize();
+        N.setXYZ(i, TMP3.x, TMP3.y, TMP3.z);
+      }
       c.b.addWith(g, trs(0, 0, 0, 0, 0, 0, sx / 2, sy, sz / 2), (_x, y, _z, i) => TMP.copy(LIGHT_STRAW).lerp(DARK_STRAW, (1 - y) * 0.55 + 0.25 * ((i * 7) % 5) * 0.2));
       surf(c, SURF.plain);
       for (const [y, k] of [[0.3, 1.05], [0.62, 0.92]] as const) c.b.add(PRIM.torus(0.03, 3, 14), trs(0, sy * y, 0, Math.PI / 2, 0, 0, (sx / 2) * k * 1.02, (sz / 2) * k * 1.02, 1), STRAW_DARK);
@@ -279,6 +284,7 @@ function hay({ c, part }: Kit): void {
   part(PART.wreck, () => ashes(c, sx * 0.55, sz * 0.55));
 }
 const TMP = new THREE.Color();
+const TMP3 = new THREE.Vector3();
 const LIGHT_STRAW = new THREE.Color('#d6b066');
 const DARK_STRAW = new THREE.Color('#8a6a30');
 

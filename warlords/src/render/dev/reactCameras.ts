@@ -25,6 +25,8 @@ export const REACT_CAMS: Readonly<Record<string, ReactCam>> = {
   bridge: cam(30, 5.2, 34, 44, 1.2, 12),
   altar: cam(-26.5, 5.6, -27.5, -34, 3.6, -36),
   straw: cam(-41, 3.6, 22, -46, 1.8, 14.5),
+  /** a flag, the reeds and the last burning boat when the wind turns */
+  turn: cam(5, 3.4, 41, 16, 2.7, 24),
   yard: cam(-2, 3.4, 40.5, 4, 1.0, 33),
 };
 
@@ -45,5 +47,5 @@ export function camPose(c: ReactCam): { pos: Vec3; yaw: number; pitch: number } 
 
 /** The written play as a film: from this second, this camera. */
 export const REACT_FILM: readonly (readonly [number, string])[] = [
-  [0, 'altar'], [2.2, 'lantern'], [5.4, 'field'], [10.6, 'reeds'], [14.6, 'wide'], [17.2, 'bank'], [21.6, 'chain'], [26.6, 'wide'], [30.6, 'bank'], [32.6, 'field'], [35.4, 'bridge'], [38.4, 'wide'],
+  [0, 'altar'], [2.2, 'lantern'], [5.4, 'field'], [10.6, 'reeds'], [14.6, 'wide'], [17.2, 'bank'], [21.6, 'chain'], [25.6, 'wide'], [27.4, 'bank'], [32, 'turn'], [35.6, 'bridge'], [38.4, 'wide'],
 ];

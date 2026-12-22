@@ -132,7 +132,7 @@ export class ReactLayer {
     low: boolean,
   ) {
     this.group.name = 'react';
-    this.wind = new WindField(map.size * 0.72);
+    this.wind = new WindField(map.size / 2);
     if (map.wind) this.wind.start(map.wind.yaw, map.wind.speed);
     this.ground = new GroundState(map);
     this.cellY = new Float32Array(this.ground.cols * this.ground.rows).fill(NaN);

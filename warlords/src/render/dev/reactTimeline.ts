@@ -55,6 +55,8 @@ export class ReactTimeline implements ViewSource {
   private readonly people: { e: ViewEntity; path: readonly (readonly [number, number, number, number])[] }[] = [];
   private nextId = 5000;
   private readonly fired = new Set<string>();
+  /** boats going down: the steam comes up when the water reaches the fire */
+  private sunk: { x: number; z: number; at: number }[] = [];
   private clouds: { e: ViewEntity; life: number }[] = [];
 
   constructor() {
@@ -180,6 +182,8 @@ export class ReactTimeline implements ViewSource {
     if (this.t > TURN_AT - 4 && this.t < TURN_AT - 0.6) th('altar').e.flags |= VF_OPENED;
     this.spread();
     this.burnThings();
+    for (const s of this.sunk) if (this.t >= s.at) this.cloud('steam', s.x + 1, 0.4, s.z - 1, 2.3, 6);
+    this.sunk = this.sunk.filter((s) => this.t < s.at);
   }
 
   private cellAt(x: number, z: number): number {
@@ -270,8 +274,7 @@ export class ReactTimeline implements ViewSource {
           this.react('collapse', t.x, t.y, t.z, { id: e.id });
           if (t.type === 'boat' || t.type === 'strawBoat') {
             this.react('douse', t.x, 0.2, t.z);
-            this.cloud('steam', t.x + 2, 0.6, t.z, 3.6, 8);
-            this.cloud('steam', t.x - 3, 0.6, t.z + 1, 3, 7);
+            this.sunk.push({ x: t.x, z: t.z, at: this.t + 1.3 });
           }
         }
         continue;

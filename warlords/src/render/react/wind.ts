@@ -12,7 +12,7 @@ export const WIND_UNIT = 6;
 /** turns smaller than this (rad) are followed smoothly; a bigger one arrives as a gust front */
 export const FRONT_TURN = 0.35;
 /** speed of a gust front (m/s) */
-export const FRONT_SPEED = 24;
+export const FRONT_SPEED = 36;
 
 /** The breeze of a map without wind of its own. */
 const REST_X = 0.916;
@@ -84,7 +84,11 @@ export class WindField {
   live = false;
   private readonly d = { x: 0, z: 0 };
 
-  constructor(private readonly reach: number) {}
+  /** how far the map reaches along the new wind (m) */
+  private reach = 0;
+
+  /** `half`: half the map's side (m) */
+  constructor(private readonly half: number) {}
 
   /** The wind the map starts with. */
   start(yaw: number, speed: number): void {
@@ -117,6 +121,7 @@ export class WindField {
     const k = speed / WIND_UNIT;
     this.bx = this.d.x * k;
     this.bz = this.d.z * k;
+    this.reach = this.half * (Math.abs(this.d.x) + Math.abs(this.d.z));
     this.front = -this.reach - 8;
     this.hit = 1;
   }
@@ -142,7 +147,7 @@ export class WindField {
     yawDir(this.yaw, this.d);
     const k = this.speed / WIND_UNIT;
     if (this.hit > 0) {
-      this.front += dt * Math.max(FRONT_SPEED, this.reach / 4);
+      this.front += dt * Math.max(FRONT_SPEED, this.reach / 3);
       if (this.front > this.reach + 8) {
         this.hit = 0;
         this.ax = this.bx;

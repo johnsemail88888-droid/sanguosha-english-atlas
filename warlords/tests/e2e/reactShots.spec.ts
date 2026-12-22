@@ -21,7 +21,7 @@ const FILM_END = 44;
 type Shot = readonly [cam: string, t: number];
 const STILLS: readonly Shot[] = [
   ['wide', 1], ['altar', 1.4], ['straw', 2], ['yard', 2.4], ['lantern', 2.8], ['lantern', 3.6], ['field', 7], ['field', 8.6], ['field', 12], ['reeds', 13], ['reeds', 15],
-  ['deck', 18], ['bank', 20], ['chain', 24], ['wide', 26], ['bank', 28.4], ['bank', 29.5], ['wide', 31], ['field', 33.8], ['bridge', 36.3], ['bridge', 37], ['wide', 40],
+  ['deck', 18], ['bank', 20], ['chain', 24], ['wide', 26], ['bank', 28.4], ['bank', 29.5], ['wide', 31], ['turn', 32.6], ['turn', 34.6], ['bridge', 36.3], ['bridge', 37], ['wide', 40],
 ];
 const PHONE: readonly Shot[] = [['lantern', 2.8], ['field', 8.6], ['bank', 24], ['chain', 25]];
 
