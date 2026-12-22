@@ -97,13 +97,16 @@ export interface AimNames {
  * `st`: what releasing now would do (render/vfx/skillPreview.ts PreviewStatus; a bare
  * boolean: valid or not).
  */
-export function aimHintText(def: AbilityDef, key: string, st: PreviewStatus | boolean, lang: Lang, names: AimNames = {}): AimHint {
+export function aimHintText(def: AbilityDef, key: string, st: PreviewStatus | boolean, lang: Lang, names: AimNames = {}, touch = false): AimHint {
   const s: PreviewStatus = typeof st === 'boolean' ? { valid: st } : st;
   const name = nameOf(def, lang);
   const area = skillArea(def);
   const who = names.target ?? tr(lang, '目标', 'the target');
   const m = (v: number): string => tr(lang, `${Math.round(v)} 米`, `${Math.round(v)} m`);
-  const cancel = tr(lang, '右键取消', 'right click cancels');
+  // (touch: the button's own name is under the thumb — 「松手施放 · 拖到取消」)
+  if (touch) key = '';
+  const cancel = touch ? tr(lang, '拖到「取消」不放', 'drag to Cancel to drop it') : tr(lang, '右键取消', 'right click cancels');
+  const release = touch ? tr(lang, '松手', 'let go') : tr(lang, `松开 ${key}`, `release ${key}`);
   if (!s.valid) {
     const bad = (how: string): AimHint => ({ name, how, bad: true, warn: false });
     if (area?.kind === 'target') {
@@ -113,16 +116,16 @@ export function aimHintText(def: AbilityDef, key: string, st: PreviewStatus | bo
       const any = area.side === 'enemy' ? tr(lang, '一名敌人', 'an enemy') : area.maleOnly || def.params.maleOnly ? tr(lang, '一名男性武将', 'a male hero') : tr(lang, '一名武将', 'a hero');
       return bad(tr(lang, `准星对准${any}（${fmtNum(area.range)} 米内）`, `Put the crosshair on ${any} (within ${fmtNum(area.range)} m)`));
     }
-    return bad(tr(lang, `现在松开不会施放 · ${cancel}`, `Releasing now does nothing · ${cancel}`));
+    return bad(tr(lang, `现在${touch ? '松手' : '松开'}不会施放 · ${cancel}`, `Releasing now does nothing · ${cancel}`));
   }
-  const parts: string[] = [tr(lang, `松开 ${key} 施放`, `Release ${key} to cast`)];
+  const parts: string[] = [touch ? tr(lang, '松手施放', 'Let go to cast') : tr(lang, `松开 ${key} 施放`, `Release ${key} to cast`)];
   let warn = false;
   if (area?.kind === 'target') {
     if (s.reason === 'far' && s.dist !== undefined) {
       // aimed past the range, but the skill works without a target (青囊 on you, 宁教's free charge)
       warn = true;
       parts[0] = tr(lang, `${who} ${m(s.dist)} · 太远`, `${who} ${m(s.dist)} · too far`);
-      parts.push(area.side === 'ally' ? tr(lang, `松开 ${key} 对自己施放`, `release ${key}: on yourself`) : tr(lang, `松开 ${key} 不指定目标`, `release ${key}: no target`));
+      parts.push(area.side === 'ally' ? tr(lang, `${release} 对自己施放`, `${release}: on yourself`) : tr(lang, `${release} 不指定目标`, `${release}: no target`));
     } else if (s.targetId !== undefined && names.target) {
       if (s.fallback === 'disarm') {
         warn = true;
@@ -146,6 +149,8 @@ export class SkillAimHint {
   private key = '';
   /** a release that cast nothing keeps the hint up (red, shaken) until then */
   private holdUntil = 0;
+  /** touch controls: the words are the thumb's (松手 / 拖到「取消」), not the keyboard's */
+  touch = false;
 
   constructor() {
     this.nameEl = h('b');
@@ -163,12 +168,12 @@ export class SkillAimHint {
       return;
     }
     this.holdUntil = 0;
-    this.render(aimHintText(def, SLOT_KEY[def.slot], st, lang, names));
+    this.render(aimHintText(def, SLOT_KEY[def.slot], st, lang, names, this.touch));
   }
 
   /** The held skill was released with nothing to cast it on: say why for a moment, with a shake. */
   refused(def: AbilityDef, st: PreviewStatus, lang: Lang, names: AimNames, now: number): void {
-    this.render(aimHintText(def, SLOT_KEY[def.slot], { ...st, valid: false }, lang, names));
+    this.render(aimHintText(def, SLOT_KEY[def.slot], { ...st, valid: false }, lang, names, this.touch));
     this.holdUntil = now + 1.1;
     if (typeof this.el.animate === 'function') {
       this.el.animate(

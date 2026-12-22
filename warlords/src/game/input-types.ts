@@ -1,6 +1,6 @@
 // Contract between the input controller (RENDER owns src/game/input.ts) and the
 // touch overlay (UI owns src/ui/touch*.ts). The overlay only talks to InputSink.
-import type { InputAction } from '../core/types';
+import type { AbilitySlot, EntityId, InputAction } from '../core/types';
 
 /**
  * Held buttons from touch UI. 'breath' holds the breath while aimed through a
@@ -22,4 +22,20 @@ export interface InputSink {
   setTouchMode(on: boolean): void;
   /** optional: gyro look (radians of yaw / pitch the phone turned; the controller applies the gyro setting) */
   addGyro?(dYaw: number, dPitch: number): void;
+  /**
+   * optional: free look (the eye button) — while on, addFreeLook turns the camera only: the aim, the
+   * way you run and your shots stay where they were; off: the camera swings back behind you
+   */
+  setFreeLook?(on: boolean): void;
+  addFreeLook?(dx: number, dy: number): void;
+  /**
+   * optional: a skill button goes down / up. An aimed skill previews while held and casts on release
+   * (like its key); true: it is previewing. Any other skill casts on press (false). `cancel` drops it.
+   */
+  skillDown?(slot: AbilitySlot): boolean;
+  skillUp?(slot: AbilitySlot, cancel: boolean): void;
+  /** optional: pick this very item up (a row of the pickup list), not whatever is nearest */
+  interactWith?(id: EntityId): void;
+  /** optional: first ↔ third person */
+  toggleView?(): void;
 }

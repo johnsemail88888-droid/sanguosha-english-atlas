@@ -1,0 +1,56 @@
+name: tmp before shots
+on:
+  push:
+    branches: [claude/mobile-controls]
+permissions:
+  contents: read
+jobs:
+  before:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: warlords
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          cat > tests/e2e/before.spec.ts <<'T'
+          import { test, chromium } from '@playwright/test';
+          import { createServer } from 'vite';
+          import path from 'node:path';
+          test('before', async () => {
+            const root = path.resolve('.');
+            const s = await createServer({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', server: { port: 5199, strictPort: true, hmr: false } });
+            await s.listen();
+            const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+            for (const [n, w, h] of [['small', 640, 360], ['plain', 844, 390], ['tablet', 1024, 768]] as const) {
+              const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, reducedMotion: 'reduce' });
+              const p = await c.newPage();
+              await p.goto('http://localhost:5199/ui-dev.html?screen=hud&touch=1&input=real&lang=zh&role=lord');
+              await p.locator('.sg-touch .fire').waitFor({ timeout: 30000 });
+              await p.locator('.hud-guide .gd-x').click();
+              await p.waitForTimeout(500);
+              await p.screenshot({ path: test.info().outputPath(`before-${n}.png`) });
+              await c.close();
+            }
+            await b.close();
+            await s.close();
+          });
+          T
+          npx playwright test before
+          npx playwright test game-mobile -g "touch HUD" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: before
+          path: warlords/test-results/

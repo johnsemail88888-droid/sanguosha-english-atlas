@@ -186,6 +186,12 @@ export function mountMockGame(container: HTMLElement, view: ViewSource, opts: Mo
     setHeld: (btn, down) => state.setTouchHeld(btn, down),
     // dropped while disabled, exactly like InputState.pushAction
     pushAction: (a) => state.pushAction(a),
+    setFreeLook: (on) => state.setFreeLook(on),
+    addFreeLook: (dx, dy) => state.addFreeLook(dx, dy),
+    skillDown: (slot) => state.touchSkillDown(slot),
+    skillUp: (slot, cancel) => state.touchSkillUp(slot, cancel),
+    interactWith: (id) => state.interactWith(id),
+    toggleView: () => undefined,
     setTouchMode: (on) => {
       touchMode = on;
       if (on) setLocked(false);

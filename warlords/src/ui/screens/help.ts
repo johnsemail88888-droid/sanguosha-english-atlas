@@ -117,22 +117,24 @@ export interface TouchControlRow {
 }
 
 export const TOUCH_CONTROLS: readonly TouchControlRow[] = [
-  { caps: [['摇杆', 'Stick']], zh: '左侧摇杆移动，推到底自动冲刺', en: 'Left stick: move; push it all the way to sprint' },
-  { caps: [['拖动', 'Drag']], zh: '在右半屏拖动瞄准', en: 'Drag on the right half of the screen to aim' },
-  { caps: ['fire'], zh: '开火（按住并拖动可同时瞄准）', en: 'Fire (hold and drag to aim at the same time)' },
-  { caps: ['ads'], zh: '开镜瞄准（再点一次收镜）', en: 'Aim down sights (tap again to lower)' },
+  { caps: [['摇杆', 'Stick']], zh: '左下摇杆移动，推到底冲刺；推到上方「锁定奔跑」图标再松手，会一直往前跑，再碰摇杆停下', en: 'Left stick: move, all the way up to sprint; let go on the run lock above it to keep running, touch the stick to stop' },
+  { caps: [['拖动', 'Drag']], zh: '在屏幕空处拖动转视角；按住开火、开镜、技能键也能拖着瞄', en: 'Drag on empty screen to look; you can also drag on the fire, aim and skill buttons' },
+  { caps: ['fire'], zh: '开火，左右各一个：右手按住拖动边打边瞄，或左手开火、右手瞄准', en: 'Fire, one on each side: hold and drag the right one, or fire with the left thumb and aim with the right' },
+  { caps: ['ads'], zh: '开镜（设置里可选点按、长按或混合）', en: 'Aim down sights (tap, hold or mixed: see Settings)' },
   { caps: ['jump'], zh: '跳跃', en: 'Jump' },
   { caps: ['dodge'], zh: '闪避翻滚，短暂无敌 · 2 次充能，8 秒恢复', en: 'Dodge roll, brief invulnerability · 2 charges, 8 s recharge' },
   { caps: ['reload'], zh: '装弹', en: 'Reload' },
-  { caps: ['swap'], zh: '切枪：主 / 副武器', en: 'Swap between primary and secondary weapon' },
-  { caps: [['Q', 'Q'], ['E', 'E'], ['G', 'G']], zh: '武将技能（G：主公技，仅主公）', en: 'Hero abilities (G: lord skill, Lord only)' },
-  { caps: ['interact'], zh: '拾取 / 打开锦囊 / 按住救援——按钮上写着现在能做什么', en: 'Pick up / open chests / hold to revive — the button says what a tap does now' },
+  { caps: ['swap'], zh: '屏幕下方的武器栏：点一下切枪，看子弹也在这里', en: 'The two weapons at the bottom, with their rounds: tap one to switch to it' },
+  { caps: [['Q', 'Q'], ['E', 'E'], ['G', 'G']], zh: '武将技能（G：主公技，仅主公）。要瞄准的技能按住看落点，拖动调整，松手施放，拖到「取消」不放', en: 'Hero skills (G: lord skill, Lord only). Aimed ones: hold to see where it lands, drag to adjust, let go to cast, let go on Cancel to drop it' },
+  { caps: [['小眼睛', 'Eye']], zh: '小地图旁的小眼睛：按住拖动看四周，不改变跑的方向，松手回正', en: 'The eye by the minimap: hold and drag to look around without turning; let go to swing back' },
+  { caps: [['拾取', 'Take']], zh: '准星右侧的列表：点哪件拿哪件（脚边的锦囊会自动捡）', en: 'The list right of the crosshair: tap the thing you want (cards at your feet are picked up by themselves)' },
+  { caps: ['interact'], zh: '打开锦囊 / 按住救援 / 招魂：有事可做时才出现', en: 'Open chests / hold to revive / recall: it shows only when there is something to do' },
   { caps: [['4–7', '4–7']], zh: '锦囊栏：点击使用；长按查看说明，可「丢弃此锦囊」', en: 'Item slots: tap to use; long-press to read the card, with “Discard this card”' },
   { caps: ['order'], zh: '部曲命令：每点一次切换 随 跟随 → 守 驻守 → 攻 进攻 → 冲 冲锋', en: 'Squad order: each tap cycles Follow → Hold → Attack → Charge' },
   { caps: ['mark'], zh: '标记准星处目标（部曲会集火）', en: 'Mark the target under the crosshair (your troops focus it)' },
   { caps: ['wheel'], zh: '跳身份 & 快捷喊话轮盘', en: 'Claim & quick-chat wheel' },
   { caps: ['chat', 'map', 'score'], zh: '聊天 · 战场地图 · 战况', en: 'Chat · battle map · scoreboard' },
-  { caps: ['menu'], zh: '菜单（单机自动暂停，联机不暂停）', en: 'Menu (pauses single player; online matches keep running)' },
+  { caps: ['menu'], zh: '菜单（单机自动暂停，联机不暂停）；「设置 → 操作」里能改灵敏度、按键位置和大小', en: 'Menu (pauses single player; online matches keep running); Settings → Controls has the sensitivities and the button layout' },
 ];
 
 /** A touch control's caps as shown (the buttons' own labels in this language). */

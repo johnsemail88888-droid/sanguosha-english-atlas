@@ -1,0 +1,66 @@
+name: Warlords · Touch controls
+
+# The phone / tablet controls in real browser engines: Chromium with several fingers at once (CDP
+# touch events) and WebKit (Safari's engine) for the layout, on ten screen sizes with both notch
+# sides (tests/e2e/touch-controls.spec.ts), then a whole match on a landscape phone
+# (tests/e2e/game-mobile.spec.ts). Screenshots are the run's artifact.
+on:
+  pull_request:
+    paths:
+      - 'warlords/src/ui/**'
+      - 'warlords/src/game/input*.ts'
+      - 'warlords/src/game/settings.ts'
+      - 'warlords/tests/e2e/touch-controls.spec.ts'
+      - 'warlords/tests/e2e/game-mobile.spec.ts'
+      - '.github/workflows/warlords-touch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warlords-touch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  touch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: controls
+            run: npx playwright test touch-controls
+          - name: harness
+            run: npx playwright test ui-harness -g "touch|phone|NP-11|PLATFORM"
+          - name: match
+            run: npx playwright test game-mobile
+    name: ${{ matrix.name }}
+    defaults:
+      run:
+        working-directory: warlords
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: warlords/package-lock.json
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # (the Chinese labels need a CJK font: without one every glyph is an empty box)
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - run: npx playwright install --with-deps chromium webkit
+      - run: ${{ matrix.run }}
+        env:
+          VITE_OFFICIAL_RELAY: ''
+          VITE_OFFICIAL_WEB: ''
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: touch-${{ matrix.name }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: warlords/test-results/

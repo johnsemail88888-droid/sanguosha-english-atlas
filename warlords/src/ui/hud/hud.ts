@@ -15,6 +15,8 @@ import { getLang, heroName, roleName, t, tx } from '../i18n';
 import { CLAIM_TEXT, quickChatText, roleColor } from '../theme';
 import { touchLabel, type TouchKey } from '../short';
 import { mountTouchControls, shouldUseTouch, type TouchControls } from '../touch';
+import { fillScreenOnTouch } from '../mobileScreen';
+import { nearbyLoot } from './nearbyLoot';
 import { button, keyCap } from '../widgets';
 import { controlsFor, touchControlCells } from '../screens/help';
 import { AbilityBar, SquadPanel, TopBar, VitalsPanel, WeaponPanel } from './panels';
@@ -33,7 +35,7 @@ import { KillCauses } from './killcause';
 import { LinkStatus, silentSecs } from './connstatus';
 import { prewarmWeapons } from '../artIcons';
 import type { HudFrame } from './types';
-import { trackViewport } from './viewport';
+import { trackViewport, viewport } from './viewport';
 import { gpuWarnDismissed, gpuWarning, isMac, perfLines } from '../perfcheck';
 import type { AbilityDef } from '../../data/types';
 import type { SkillAimInfo } from '../../game/input';
@@ -149,6 +151,7 @@ export class Hud {
   private guideFitAt = 0;
   private guideRefits = 0;
   private touch: TouchControls | null = null;
+  private leaveFullScreen: (() => void) | null = null;
   /** portrait phone: the rotate-to-landscape cover is up */
   private rotating = false;
   /** last value sent to session.setPaused (single player only) */
@@ -488,6 +491,8 @@ export class Hud {
     this.bigmap.dispose();
     this.touch?.dispose();
     this.touch = null;
+    this.leaveFullScreen?.();
+    this.leaveFullScreen = null;
     this.hideCardInfo();
     this.closeGuide();
     try {
@@ -580,7 +585,10 @@ export class Hud {
     this.chat.update(now);
     this.touch?.update(f.me);
     // downed: the touch interact button calls for help (F)
-    this.touch?.setInteract?.(f.me?.downed && !f.me.dead ? 'selfRevive' : prompt?.kind ?? null);
+    if (this.touch) {
+      this.touch.setInteract?.(f.me?.downed && !f.me.dead ? 'selfRevive' : prompt?.kind ?? null);
+      this.touch.setLoot?.(nearbyLoot(f.me, f.myEnt, f.ents, viewport().w <= 760 ? 2 : 4));
+    }
     // touch: the guide is fitted once the HUD is on screen (it is built during loading), and again
     // when what it shares the screen with changes — the size, the Lord's G button appearing
     if (this.guide && this.isTouch() && this.guide.clientHeight > 0) {
@@ -1484,6 +1492,8 @@ export class Hud {
       }
     }
     setClass(this.el, 'touch', wantTouch);
+    this.skillAim.touch = wantTouch;
+    if (wantTouch && !this.leaveFullScreen) this.leaveFullScreen = fillScreenOnTouch(this.el);
     // settings change often during a match (sensitivity sliders…): rebuild only when needed
     const tk = `${wantTouch}|${getLang()}`;
     if (tk !== this.touchBarKey) {

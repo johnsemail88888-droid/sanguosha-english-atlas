@@ -46,6 +46,11 @@ const MAX_REMOTE_VALUE = 16 * 1024;
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isBool = (v) => typeof v === 'boolean';
 const oneOf = (...xs) => (v) => xs.includes(v);
+/** Three button layouts: control name → four numbers, nothing else (src/game/settings.ts TouchLayout). */
+const isTouchLayouts = (v) =>
+  Array.isArray(v) && v.length <= 3 && JSON.stringify(v).length <= 6144 &&
+  v.every((l) => !!l && typeof l === 'object' && !Array.isArray(l) &&
+    Object.values(l).every((p) => !!p && typeof p === 'object' && Object.entries(p).every(([k, n]) => ['x', 'y', 's', 'o'].includes(k) && isNum(n))));
 /**
  * The sgwl.settings.v1 fields that cross (src/game/settings.ts UserSettings: all but `net`, a test
  * keeps the two in step), each with the check a value from the official page must pass.
@@ -59,6 +64,15 @@ const REMOTE_SETTINGS = {
   adsCoef: isNum,
   touchLook: isNum,
   touchAds: isNum,
+  touchAds2: isNum,
+  touchAds4: isNum,
+  touchFire: isNum,
+  touchFree: isNum,
+  touchScheme: oneOf(1, 2, 3),
+  touchAdsMode: oneOf('tap', 'hold', 'mixed'),
+  touchLeftFire: oneOf('always', 'ads', 'off'),
+  touchLayouts: isTouchLayouts,
+  touchLayoutSlot: oneOf(0, 1, 2),
   aimAssist: oneOf('off', 'low', 'standard'),
   touchFireRelease: isBool,
   gyro: oneOf('off', 'scoped', 'always'),
