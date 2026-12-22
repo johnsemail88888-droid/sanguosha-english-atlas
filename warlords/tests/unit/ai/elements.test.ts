@@ -101,14 +101,14 @@ describe('reeds', () => {
 describe('a bot', () => {
   it('drums the wind round when that sends a fire at the enemy in the dry grass', () => {
     const { w, r, me, foe, bot } = rig({ bot: true });
-    // he stands north of the field's fire, the wind blows it west; the drum is at (−34, −36)
+    // he stands upwind of the fire (it is blown away from him, to the river); the drum is at (33, −12)
     let warned = false;
     for (let i = 0; i < 14 * S && !warned; i++) {
       foe.hp = foe.maxHp;
       me.hp = me.maxHp;
-      place(w, foe, -10, -38);
-      if (i === 0) place(w, me, -36, -29);
-      if (i === 30) r.heatCell(r.cellAt(-10, -28), 5, undefined);
+      place(w, foe, 1, -27);
+      if (i === 0) place(w, me, 34, -5);
+      if (i === 30) r.heatCell(r.cellAt(8, -18), 5, undefined);
       w.step();
       for (const e of w.drainEvents()) if (e.t === 'react' && e.k === 'windWarn') warned = true;
     }
