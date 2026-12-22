@@ -39,6 +39,37 @@ export interface NetServerConfig {
   turnPass: string;
 }
 
+/** One control the player moved: centre as a share of the safe area, size (× the default) and opacity. */
+export interface TouchPlace {
+  x: number;
+  y: number;
+  s: number;
+  o: number;
+}
+export type TouchLayout = Record<string, TouchPlace>;
+export const TOUCH_LAYOUT_SLOTS = 3;
+
+const num = (v: unknown, lo: number, hi: number, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+
+/** Stored layouts → exactly three clean ones (a broken entry is dropped: that control is back at its default place). */
+export function cleanTouchLayouts(v: unknown): TouchLayout[] {
+  const out: TouchLayout[] = [];
+  for (let i = 0; i < TOUCH_LAYOUT_SLOTS; i++) {
+    const l: TouchLayout = {};
+    const src = Array.isArray(v) ? (v[i] as unknown) : null;
+    if (src && typeof src === 'object') {
+      for (const [k, p] of Object.entries(src as Record<string, unknown>)) {
+        if (!p || typeof p !== 'object') continue;
+        const q = p as Partial<TouchPlace>;
+        if (typeof q.x !== 'number' || typeof q.y !== 'number' || !Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+        l[k] = { x: num(q.x, 0, 1, 0.5), y: num(q.y, 0, 1, 0.5), s: num(q.s, 0.6, 1.8, 1), o: num(q.o, 0.15, 1, 1) };
+      }
+    }
+    out.push(l);
+  }
+  return out;
+}
+
 export interface UserSettings {
   playerName: string;
   lang: Lang;
@@ -55,11 +86,31 @@ export interface UserSettings {
   adsCoef: number;
   /** touch: drag-to-look sensitivity and its aiming factor (relative, like adsSensitivity) */
   touchLook: number;
+  /** aiming, by sight (relative, like adsSensitivity): iron / red dot, 2–3×, 4× and up */
   touchAds: number;
+  touchAds2: number;
+  touchAds4: number;
+  /** the look while fire is held (recoil control) and the free look (eye button), relative to touchLook */
+  touchFire: number;
+  touchFree: number;
+  /**
+   * touch scheme: 1 = the stick appears under the thumb, the fire button stays put; 2 = fixed stick,
+   * the fire button follows the thumb; 3 = both fixed
+   */
+  touchScheme: 1 | 2 | 3;
+  /** the aim button: tap = on / off, hold = while pressed, mixed = a tap toggles, a long press holds */
+  touchAdsMode: 'tap' | 'hold' | 'mixed';
+  /** the second fire button on the left: always / only while aiming / never */
+  touchLeftFire: 'always' | 'ads' | 'off';
+  /** three saved button layouts (what the player moved; an absent control keeps its default place) */
+  touchLayouts: TouchLayout[];
+  touchLayoutSlot: number;
   /** touch / gamepad aim assist (never a mouse): off / half strength / standard */
   aimAssist: 'off' | 'low' | 'standard';
   /** touch, sniper / bows / DMRs: holding fire raises the sights, letting go shoots */
   touchFireRelease: boolean;
+  /** a quick flick turns further than a slow drag */
+  touchAccel: boolean;
   /** touch: steer the aim with the phone's gyro — off / while aimed through a scope or sight / always */
   gyro: 'off' | 'scoped' | 'always';
   gyroGain: number;
@@ -100,8 +151,18 @@ export const DEFAULT_SETTINGS: UserSettings = {
   adsCoef: 0,
   touchLook: 1,
   touchAds: 1,
+  touchAds2: 1,
+  touchAds4: 1,
+  touchFire: 1,
+  touchFree: 1,
+  touchScheme: 1,
+  touchAdsMode: 'tap',
+  touchLeftFire: 'always',
+  touchLayouts: [{}, {}, {}],
+  touchLayoutSlot: 0,
   aimAssist: 'standard',
   touchFireRelease: false,
+  touchAccel: true,
   gyro: 'off',
   gyroGain: 1.4,
   invertY: false,
@@ -374,7 +435,19 @@ function load(): UserSettings {
       // the ADS sensitivity became relative to the zoom (a stored 0.6, the old default, is 1.0 now)
       const ads = parsed.adsSensRelative === true ? {} : { adsSensitivity: migrateAdsSensitivity(parsed.adsSensitivity), adsSensRelative: true };
       const net = { ...DEFAULT_SETTINGS.net, ...(parsed.net ?? {}) };
-      return { ...DEFAULT_SETTINGS, ...parsed, ...ads, quality, qualityAuto, net: { ...net, keys: cleanKeys(net.keys) } };
+      // one touch ADS slider became three (by magnification): the old value goes on for all of them
+      const old = typeof parsed.touchAds === 'number' ? parsed.touchAds : DEFAULT_SETTINGS.touchAds;
+      const touch = {
+        touchLook: num(parsed.touchLook, 0.05, 10, DEFAULT_SETTINGS.touchLook),
+        touchAds: num(old, 0.05, 10, DEFAULT_SETTINGS.touchAds),
+        touchAds2: num(parsed.touchAds2, 0.05, 10, num(old, 0.05, 10, 1)),
+        touchAds4: num(parsed.touchAds4, 0.05, 10, num(old, 0.05, 10, 1)),
+        touchFire: num(parsed.touchFire, 0.05, 10, DEFAULT_SETTINGS.touchFire),
+        touchFree: num(parsed.touchFree, 0.05, 10, DEFAULT_SETTINGS.touchFree),
+        touchLayouts: cleanTouchLayouts(parsed.touchLayouts),
+        touchLayoutSlot: Math.round(num(parsed.touchLayoutSlot, 0, TOUCH_LAYOUT_SLOTS - 1, 0)),
+      };
+      return { ...DEFAULT_SETTINGS, ...parsed, ...ads, ...touch, quality, qualityAuto, net: { ...net, keys: cleanKeys(net.keys) } };
     }
   } catch {
     /* storage unavailable (private mode / file://) */

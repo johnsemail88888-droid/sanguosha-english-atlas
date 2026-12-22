@@ -200,3 +200,43 @@ export function isTextInput(el: EventTarget | null): boolean {
   const tag = el.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
+
+/** A finger that moved less than this (px) between press and lift tapped. */
+const TAP_SLOP = 12;
+
+/**
+ * A tap that works while another finger is down. Browsers make a `click` only from a lone finger, so a
+ * button with a click listener is dead while the thumb is on the stick; here the lift itself counts.
+ * Mouse, pen and keyboard keep the plain click.
+ */
+export function onTap(el: HTMLElement, fn: (ev: Event) => void): void {
+  let pid: number | null = null;
+  let at = { x: 0, y: 0 };
+  let tapped = -Infinity;
+  el.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType !== 'touch' || pid !== null) return;
+    pid = ev.pointerId;
+    at = { x: ev.clientX, y: ev.clientY };
+  });
+  el.addEventListener('pointerup', (ev) => {
+    if (ev.pointerId !== pid) return;
+    pid = null;
+    if (Math.hypot(ev.clientX - at.x, ev.clientY - at.y) > TAP_SLOP) return;
+    tapped = ev.timeStamp;
+    fn(ev);
+  });
+  el.addEventListener('pointercancel', (ev) => {
+    if (ev.pointerId === pid) pid = null;
+  });
+  // no click after the lift: it would land on whatever the tap just opened
+  el.addEventListener('touchend', (ev) => {
+    if (ev.cancelable && ev.timeStamp - tapped < 300) ev.preventDefault();
+  });
+  el.addEventListener('click', (ev) => {
+    if (ev.timeStamp - tapped < 600) {
+      ev.stopPropagation();
+      return;
+    }
+    fn(ev);
+  });
+}
