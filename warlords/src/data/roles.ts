@@ -97,6 +97,13 @@ export const ROLES: RoleDef[] = [
 
 export const ROLE_BY_ID: Record<RoleId, RoleDef> = Object.fromEntries(ROLES.map((r) => [r.id, r])) as Record<RoleId, RoleDef>;
 
+/**
+ * The crown's extra soldiers, by table size. At 5 and 7 seats the rebels are no more than the lord's
+ * own side (2 v 2, 3 v 3), so he brings no extra soldiers there (with them the lord's side won
+ * 65–80 % of bot matches); at 6 and 8 the rebels outnumber it.
+ */
+export const LORD_SQUAD_BONUS: Record<5 | 6 | 7 | 8, number> = { 5: 0, 6: 2, 7: 0, 8: 2 };
+
 /** Index 0 is always the lord seat. Standard = official 三国杀 身份局 counts. */
 export const ROLE_DISTRIBUTION: Record<GameMode, RoleDistribution> = {
   standard: {

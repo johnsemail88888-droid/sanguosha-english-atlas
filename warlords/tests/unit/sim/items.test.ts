@@ -175,9 +175,9 @@ describe('loot & pickups', () => {
     expect(w.kindList('loot').length + a.hero!.items.filter(Boolean).length).toBeGreaterThan(before);
   });
 
-  it('airdrops arrive every 100 s from 2:00 and fall for 12 s', () => {
+  it('airdrops arrive every 90 s from 1:40 and fall for 12 s', () => {
     const w = makeWorld(['lord', 'loyalist', 'rebel', 'rebel', 'traitor'], { airdrops: true });
-    while (w.time < 119.9) w.step();
+    while (w.time < 99.9) w.step();
     expect(w.kindList('airdrop').length).toBe(0);
     w.drainEvents();
     stepN(w, 3);
@@ -189,7 +189,7 @@ describe('loot & pickups', () => {
     expect(drops[0].onGround).toBe(false);
     stepN(w, 40);
     expect(drops[0].onGround).toBe(true);
-    while (w.time < 220.1) w.step();
+    while (w.time < 190.1) w.step();
     expect(w.kindList('airdrop').length).toBe(2);
   });
 

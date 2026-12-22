@@ -17,13 +17,13 @@ English section below → [English](#english).*
 
 ## 这是什么游戏
 
-- **身份局**：主公（公开）、忠臣、反贼、内奸，除主公外身份全部隐藏，死亡时才揭晓。可选「乱世身份」加入影武者、墙头草、赏金猎人。
+- **身份局**：主公（公开）、忠臣、反贼、内奸，除主公外身份全部隐藏，死亡时才揭晓。对局里可以指认、担保、喊冤，阵亡后还能留一句遗言；AI 也会指认，也会撒谎。可选「乱世身份」加入影武者、墙头草、赏金猎人。
 - **30 名武将**：魏蜀吴群各 7–8 人，每人 1 个被动 + Q / E 两个主动技能，五位主公候选另有主公技（G，只有真主公可用）。
 - **古兵器 × 现代枪械**：诸葛连弩是冲锋枪，麒麟弓是反器材狙击枪，方天画戟是三联装火箭筒……
-- **带兵**：每名武将带 4 名本势力士兵（主公再 +2），可下令跟随 / 驻守 / 进攻 / 冲锋、标记目标。
+- **带兵**：每名武将带 4 名本势力士兵（6、8 人局的主公再 +2），可下令跟随 / 驻守 / 进攻 / 冲锋、标记目标。
 - **锦囊与装备**：杀（弹药）、闪、桃、酒、无中生有、过河拆桥、万箭齐发、乐不思蜀……还有八卦阵、藤甲、赤兔、的卢。
-- **烽火圈 + 天降锦囊**：地图 320 × 320 米（洛阳宫城、虎牢关、赤壁、官渡大营、长坂坡），安全区逐步缩小，空投里有传说武器。
-- 一局 5–8 人（真人 + AI），约 8–12 分钟。武将、兵卒、武器、战马的 3D 模型，立绘、身份牌、锦囊与技能图标、加载画面和地形贴图为 AI 生成的美术（随网页版一起下载，约 30 MB）；音效由代码实时合成；背景音乐默认在线播放开源项目「无名杀」的曲目（可在 设置 → 声音 → 配乐 改为原创国风配乐，联系不上时自动改用），离线单文件版不含这些美术，自动改用程序化生成的模型与图案，玩法完全相同。
+- **烽火圈 + 天降锦囊**：地图 320 × 320 米（洛阳宫城、虎牢关、赤壁、官渡大营、长坂坡），安全区逐步缩小，空投里有传说武器，还有一道能查一人真身份的「密诏」。
+- 一局 5–8 人（真人 + AI），约 6–10 分钟。武将、兵卒、武器、战马的 3D 模型，立绘、身份牌、锦囊与技能图标、加载画面和地形贴图为 AI 生成的美术（随网页版一起下载，约 30 MB）；音效由代码实时合成；背景音乐默认在线播放开源项目「无名杀」的曲目（可在 设置 → 声音 → 配乐 改为原创国风配乐，联系不上时自动改用），离线单文件版不含这些美术，自动改用程序化生成的模型与图案，玩法完全相同。
 
 ## 怎么玩
 
@@ -280,7 +280,7 @@ warlords/
 the Lord is public, Loyalists, Rebels and the Traitor are hidden until they die. 30 heroes turn their card skills
 into action abilities (passive + Q + E, lord skill on G), ancient weapons become modern guns, every hero leads a
 squad of soldiers, and a shrinking beacon-fire zone plus airdrops keep 5–8 player matches (humans + bots) to about
-8–12 minutes. Hero, troop, weapon and mount models, portraits, identity cards, item and skill emblems,
+6–10 minutes. Hero, troop, weapon and mount models, portraits, identity cards, item and skill emblems,
 loading screens and terrain textures are AI-generated art (downloaded with the web version, ~30 MB); sound effects
 are synthesised in code; background music streams by default from the open-source project 无名杀 (Noname) —
 Settings → Audio → Soundtrack switches to the original score, which also plays when those tracks can't load. The offline single-file build ships without that art and falls back to procedural models

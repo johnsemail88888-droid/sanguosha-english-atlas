@@ -80,6 +80,27 @@ export const armorTick: Recipe = (v, o) => {
   tone(v, { type: 'triangle', freq: 420 * o.pitch, peak: 0.22, decay: 0.05 });
 };
 
+/** Your round into his shield: a thin glassy tick. */
+export const shieldTick: Recipe = (v, o) => {
+  bell(v, { freq: 2900 * o.pitch, ratios: [1, 1.51, 2.32], levels: [0.55, 0.35, 0.15], decays: [0.09, 0.06, 0.04], peak: 0.32, attack: 0.0008 });
+  burst(v, { type: 'highpass', freq: 6500, peak: 0.14, decay: 0.008 });
+};
+
+/** Your hit broke his shield: a crack, then falling shards. */
+export const shieldBreak: Recipe = (v, o) => {
+  const t = v.t;
+  burst(v, { type: 'highpass', freq: 3200, peak: 0.42, attack: 0.0008, decay: 0.05 });
+  tone(v, { type: 'triangle', freq: 1250 * o.pitch, to: 420, glide: 0.09, peak: 0.28, decay: 0.11 });
+  [4200, 3500, 2950, 2350].forEach((f, i) =>
+    bell(v, { freq: f * o.pitch, ratios: [1, 1.47], levels: [0.6, 0.3], decays: [0.16, 0.09], start: t + 0.025 + i * 0.04, peak: 0.15 }),
+  );
+};
+
+/** 助攻: one soft bell, well under a kill of your own. */
+export const assist: Recipe = (v, o) => {
+  bell(v, { freq: midiToFreq(76) * o.pitch, ratios: [1, 2], levels: [0.6, 0.2], decays: [0.45, 0.2], peak: 0.26, attack: 0.002 });
+};
+
 /** 方天画戟 rockets locked on you: two sharp beeps (repeated while they fly). */
 export const lockWarn: Recipe = (v, o) => {
   const t = v.t;

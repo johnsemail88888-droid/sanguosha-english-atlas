@@ -91,9 +91,9 @@ describe('roles & hero select', () => {
     expect([...takenHeroes(v, 5)].sort()).toEqual(['b', 'x']);
   });
 
-  it('wheel offers claims and quick chat (8 slots)', () => {
+  it('wheel offers claims, 指认 / 担保 and quick chat (9 slots: keys 1–9)', () => {
     const c = wheelChoices();
-    expect(c).toHaveLength(8);
+    expect(c).toHaveLength(9);
     expect(c.filter((x) => x.kind === 'claim')).toHaveLength(3);
   });
 });

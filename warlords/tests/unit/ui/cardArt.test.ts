@@ -194,10 +194,13 @@ describe('art paths', () => {
       for (const f of readdirSync(pub + dir)) if (f.endsWith('.webp')) shipped.add(`${dir}/${f}`);
     }
     const wanted = new Set(allArt());
-    expect([...wanted].filter((p) => !shipped.has(p))).toEqual([]);
+    // 密诏 may ship without its painted emblem: the 诏 glyph stands in
+    const optional = itemArtPath('mizhao');
+    const extra = shipped.has(optional) ? 1 : 0;
+    expect([...wanted].filter((p) => !shipped.has(p) && p !== optional)).toEqual([]);
     expect([...shipped].filter((p) => !wanted.has(p))).toEqual([]);
     // the wave-2 counts: 7 roles, 30 cards / armor / mounts, 97 ability icons, 27 weapon renders
-    expect(shipped.size).toBe(7 + 30 + 97 + 27);
+    expect(shipped.size).toBe(7 + 30 + 97 + 27 + extra);
   });
 
   it('shippedPath: only listed, not broken files; nothing while the listing is unknown', () => {

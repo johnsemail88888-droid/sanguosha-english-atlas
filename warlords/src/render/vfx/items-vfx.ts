@@ -153,6 +153,11 @@ const ITEMS: Record<string, ItemVfxFn> = {
     ctx.fx.beams.lightning(p.clone().setY(p.y + 18), p.clone().setY(p.y + 6), FX_COLORS.thunder, 0.2, 0.25);
     ctx.fx.lights.flash(p.clone().setY(p.y + 4), C(0.6, 0.75, 1), 10, 18, 0.2);
   },
+  // 密诏: a thread of gold from the reader to the hero he reads, a seal's glint on both (never what it says)
+  mizhao: (ctx) => {
+    if (ctx.userPos && ctx.targetPos) ctx.fx.beams.beam(ctx.userPos, ctx.targetPos, GOLD, 0.04, 0.7, 0.7);
+    for (const p of [ctx.userPos, ctx.targetPos]) if (p) ctx.fx.sparkle(p, GOLD, 12);
+  },
   // 征兵令: recruits rally — banner-coloured ring
   zhengbing: (ctx) => {
     const p = ctx.userPos;

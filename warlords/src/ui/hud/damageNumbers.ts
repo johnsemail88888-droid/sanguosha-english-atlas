@@ -2,7 +2,7 @@
 // hits on one target within MERGE_WINDOW s add up in one number that pulses
 // instead of a new number per bullet. Colours: body white, head gold (larger),
 // armor-reduced pale blue with a small shield (armor matters), a dodge / 八卦
-// grey 「闪」, a knock / kill red; your squad's hits smaller and green-grey.
+// grey 「闪」, a hit the shield swallowed cyan, a knock / kill red; your squad's hits smaller and green-grey.
 import type { EntityId, Vec3 } from '../../core/types';
 import { h } from '../dom';
 import { tx } from '../i18n';
@@ -20,10 +20,10 @@ const LIFE = 0.9;
 /** Numbers sit this many px (+ up to 10) right of their anchor — above and beside the target's head (the caller's anchor), clear of the hitmarker. */
 const NUMBER_DX = 22;
 
-export type DamageKind = 'normal' | 'head' | 'armor' | 'dodge' | 'kill' | 'squad' | 'blocked' | 'heal' | 'crit';
+export type DamageKind = 'normal' | 'head' | 'armor' | 'shield' | 'dodge' | 'kill' | 'squad' | 'blocked' | 'heal' | 'crit';
 
 /** Which colour a merged number takes when hits of two kinds add up (the strongest tell wins). */
-const RANK: Readonly<Record<DamageKind, number>> = { normal: 0, squad: 0, armor: 1, head: 2, crit: 2, kill: 3, dodge: 0, blocked: 0, heal: 0 };
+const RANK: Readonly<Record<DamageKind, number>> = { normal: 0, squad: 0, shield: 0, armor: 1, head: 2, crit: 2, kill: 3, dodge: 0, blocked: 0, heal: 0 };
 
 /** The kind of a merged number: a kill stays red, a headshot gold, an armor hit blue, else the newest. */
 export function mergeKind(prev: DamageKind, next: DamageKind): DamageKind {

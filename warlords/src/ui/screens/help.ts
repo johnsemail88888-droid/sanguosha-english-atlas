@@ -227,7 +227,7 @@ function rulesTab(): HTMLElement {
   return h('div', null,
     section(tx('体力与濒死', 'Health & dying'),
       h('ul', null,
-        h('li', null, tx('体力 = 三国杀体力 × 100（3 勾玉 → 300）。主公（及影武者）体力 +100。没有自然回复。', 'HP = 三国杀 HP × 100 (3 → 300). The Lord (and Double) get +100. No passive regeneration.')),
+        h('li', null, tx('体力 = 三国杀体力 × 100（3 勾玉 → 300）。主公（及影武者）体力 +100。10 秒不受伤会慢慢恢复，最多回到一半。', 'HP = 三国杀 HP × 100 (3 → 300). The Lord (and Double) get +100. Unhurt for 10 s, you slowly recover, up to half.')),
         h('li', null, tx('体力归零即倒地（濒死）：失血倒计时 30 秒（同一条命里第二次倒地 20 秒、之后 12 秒），只能以 25% 速度爬行，不能开火；中弹会加速失血——敌人可以补刀。', 'At 0 HP you are downed: a 30 s bleed-out (20 s on your second knock in one life, 12 s after that), crawling at 25% speed, unable to shoot; every hit drains the bleed-out — enemies can finish you.')),
         h('li', null, tx('每条命第一次倒地时，只要 20 米内没有敌对武将，你的部曲会跑来为你包扎（5 秒，失血暂停，回复 60 体力；这名士兵随之倒下）——中弹会打断。', 'On your first knock in a life, with no hostile hero within 20 m, one of your own soldiers runs over and bandages you (5 s, bleed-out paused, back up with 60 HP; that soldier is spent) — a hit breaks it.')),
         h('li', null, tx('任何人可按住 F 用「桃」救起倒地者（1.5 秒，回复 100 体力），救援期间失血暂停；倒地者可饮「酒」自救（50 体力）或吃自己的「桃」。', 'Anyone can hold F with a Peach to revive (1.5 s → 100 HP) — the bleed-out pauses meanwhile; the downed hero may drink Wine (50 HP) or eat his own Peach.')),
@@ -244,10 +244,11 @@ function rulesTab(): HTMLElement {
       ),
     ),
     section(tx('跳身份', 'Claims'),
-      para('按 T 可公开宣称身份（我是忠臣 / 反贼 / 内奸）或快捷喊话。宣称会显示在名牌与战况中——谎言是允许的，AI 也会撒谎。', 'Press T to publicly claim a role (Loyalist / Rebel / Traitor) or send quick chat. Claims show on nameplates and the scoreboard — lies are allowed, and bots lie too.'),
+      para('按 T 可公开宣称身份（我是忠臣 / 反贼 / 内奸）或快捷喊话。宣称会显示在名牌与战况中——谎言是允许的，AI 也会撒谎。同一个轮盘还能指认反贼、担保忠臣：准星对着谁就说谁，没对准就从名单里挑。', 'Press T to publicly claim a role (Loyalist / Rebel / Traitor) or send quick chat. Claims show on nameplates and the scoreboard — lies are allowed, and bots lie too. The same wheel accuses a Rebel or vouches for a Loyalist: the hero under your crosshair, or one you pick from the ring.'),
+      para('阵亡后 40 秒内可以留一句遗言，指认或担保一个还活着的人。', 'For 40 s after you die you may leave last words: accuse or vouch for one living hero.'),
     ),
     section(tx('锦囊与空投', 'Loot & airdrops'),
-      para('木锦囊（1–2 件）遍布各地，铜锦囊（2–3 件，含稀有武器）位于营地和重要建筑。2:00 起每 100 秒会有天降锦囊，12 秒后落地，内含传说级武器。', 'Wooden chests (1–2 items) are everywhere; bronze chests (2–3 items incl. rare weapons) sit in camps and key buildings. From 2:00 an airdrop falls every 100 s, landing after 12 s with a legendary weapon.'),
+      para('木锦囊（1–2 件）遍布各地，铜锦囊（2–3 件，含稀有武器）位于营地和重要建筑。1:40 起每 90 秒会有天降锦囊，12 秒后落地，内含传说级武器和一道「密诏」：对准一人使用，只有你会看到他的真实身份，所有人都会知道你查了谁。', 'Wooden chests (1–2 items) are everywhere; bronze chests (2–3 items incl. rare weapons) sit in camps and key buildings. From 1:40 an airdrop falls every 90 s, landing after 12 s with a legendary weapon and a Secret Edict: use it on a hero and only you learn their true role, while everyone sees whom you read.'),
     ),
   );
 }
@@ -289,7 +290,7 @@ function squadTab(): HTMLElement {
   ];
   return h('div', null,
     section(tx('带兵', 'Squad command'),
-      para('每位武将统领本国士兵（基础 4 人，主公 +2）。士兵不会复活，可用「征兵令」或技能补充。', 'Every hero leads soldiers of their kingdom (4 base, Lord +2). Troops do not respawn; recruit more with Conscription orders or abilities.'),
+      para('每位武将统领本国士兵（基础 4 人，6、8 人局的主公 +2）。士兵不会复活，可用「征兵令」或技能补充。', 'Every hero leads soldiers of their kingdom (4 base, Lord +2 at 6 or 8 players). Troops do not respawn; recruit more with Conscription orders or abilities.'),
       h('div', { class: 'sg-table-wrap' },
         h('table', { class: 'sg-table orders' },
           h('tbody', null, orders.map(([o, key, zh, en]) => h('tr', null, h('td', null, keyCap(ORDER_KEYS[o])), h('td', null, h('b', null, t(key))), h('td', null, tx(zh, en))))),

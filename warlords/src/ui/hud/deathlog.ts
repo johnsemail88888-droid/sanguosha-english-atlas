@@ -224,7 +224,7 @@ export function bledOut(recap: Pick<DeathRecap, 'downedBy' | 'lastHitAt'>, downe
 export function knownFriends(myRole: string | undefined, knownAllies: readonly EntityId[] | undefined, ents: readonly ViewEntity[]): Set<EntityId> {
   const s = new Set<EntityId>(knownAllies ?? []);
   if (myRole === 'loyalist' || myRole === 'double') {
-    for (const e of ents) if (e.kind === 'hero' && e.role === 'lord') s.add(e.id);
+    for (const e of ents) if (e.kind === 'hero' && (e.role === 'lord' || e.role === 'double')) s.add(e.id);
   }
   return s;
 }

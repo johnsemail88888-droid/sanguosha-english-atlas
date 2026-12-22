@@ -8,7 +8,7 @@
 ## 读图须知 · How to read this guide
 
 - **体力 HP** = 三国杀体力 × 100；主公（及影武者）额外 +100。<br>HP = the card game's health × 100; the Lord (and Body Double) get +100.
-- **带兵 Squad** = 基础 4 名 + 武将加成（主公再 +2）。<br>Squad = 4 base soldiers + the hero's bonus (+2 more as Lord).
+- **带兵 Squad** = 基础 4 名 + 武将加成（6、8 人局的主公再 +2）。<br>Squad = 4 base soldiers + the hero's bonus (+2 more as Lord at 6 or 8 players).
 - **Q / E** 为主动技能，**G** 为主公技——只有真正的主公才能使用；“被动主公技”无需按键，主公身份时自动生效。<br>Q / E are active abilities; **G** is the lord skill and only works for the real Lord. A “passive lord skill” needs no key: it simply applies while you are the Lord.
 - **伤害类型**：技能与锦囊伤害不算武器命中——八卦阵、仁王盾、藤甲的防弹效果只挡子弹，酒也只加倍武器命中；藤甲仍怕火，白银狮子仍限单次伤害（穿透伤害无视护甲）。<br>Ability and item damage is not a weapon hit: Bagua, Benevolent King Shield and Rattan Armor only stop bullets, and Wine only doubles weapon hits. Rattan still burns (fire ×2) and Silver Lion still caps single hits (piercing damage ignores armor).
 - **敌人 / enemy** = 你、你的士兵与召唤物以外的任何单位（身份是隐藏的！）。“武将”范围效果对所有武将生效，包括敌人。<br>“Enemy” means any unit that is not you, your soldiers or your summons — roles are hidden! Area effects on “heroes” hit every hero, enemies included.
@@ -892,6 +892,7 @@ DPS = one trigger pull × fire rate (no reloads); TTK counts from the first shot
 | 拆 | **过河拆桥** Dismantle (EMP Grenade) | 锦囊 Trick | 投掷电磁手雷（1.2 秒后于 4 米内生效）：敌人的护甲与坐骑被震落到 2.5 米外（本人 5 秒内无法拾回），护盾清空。<br>Throw an EMP grenade (4 m, 1.2 s fuse): enemies lose all shield, and their armor and mount are knocked 2.5 m away (they cannot pick them back up for 5 s). |
 | 顺 | **顺手牵羊** Steal (Grapple) | 锦囊 Trick | 用钩索从 8 米内的敌方武将处偷取 1 个随机锦囊或装备。<br>Grapple-steal 1 random item or piece of equipment from an enemy hero within 8 m. |
 | 斗 | **决斗** Duel | 锦囊 Trick | 与 20 米内敌方武将决斗 8 秒，双方士兵集火对方；结束（或相距超过 35 米）时，期间失血较多的一方再受 80 伤害。<br>Duel an enemy hero within 20 m for 8 s; each side's soldiers focus the other. When it ends (or you're 35 m+ apart), whoever lost more HP meanwhile takes 80 damage. |
+| 诏 | **密诏** Secret Edict | 锦囊 Trick | 对准 60 米内一名武将使用：只有你会看到他的真实身份（所有人都会知道你查了谁）。之后说真话还是撒谎，由你决定。<br>Use it on a hero within 60 m: only you learn their true role (everyone sees whom you read). Tell the truth about it, or lie. |
 | 借 | **借刀杀人** Borrowed Blade (Hack) | 锦囊 Trick | 入侵 40 米内敌方武将的士兵与炮台：6 秒内它们围攻离其主人最近的另一名武将（不会是你）；对方无兵或附近无人时无法使用。<br>Hack an enemy hero's soldiers and turrets (40 m): for 6 s they attack the hero nearest their commander (never you). Fails if they have none, or nobody is near. |
 | 懈 | **无懈可击** Impeccable | 锦囊 Trick | 20 秒内，下一个针对你的负面状态或技能效果被抵消。<br>For 20 s, the next hostile status or ability effect aimed at you is cancelled. |
 | 蛮 | **南蛮入侵** Barbarian Invasion | 锦囊 Trick | 召唤 5 名南蛮勇士冲向准星处（20 秒），它们攻击除你和你的士兵以外的所有人。<br>Summon 5 barbarian warriors (20 s) that rush the aim point and attack everyone but you and your soldiers. |

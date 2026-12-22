@@ -676,6 +676,22 @@ export const killConfirm: Recipe = (v, o) => {
   woodblock(v, { vel: 0.7, pitch: 0.8 });
   bell(v, { freq: midiToFreq(76) * o.pitch, ratios: [1, 2, 3.01], levels: [0.6, 0.25, 0.1], decays: [0.7, 0.4, 0.2], start: t + 0.02, peak: 0.25 });
   bell(v, { freq: midiToFreq(83) * o.pitch, ratios: [1, 2], levels: [0.6, 0.2], decays: [0.8, 0.4], start: t + 0.09, peak: 0.22 });
+  // `size` = the streak: 双杀 adds a drum, 三杀 a third bell on top, 四杀 a second drum, 无双 a cymbal
+  const n = o.size;
+  if (n >= 2) taiko(v, { start: t + 0.02, vel: 0.45, pitch: 1.2 });
+  if (n >= 3) bell(v, { freq: midiToFreq(88) * o.pitch, ratios: [1, 2], levels: [0.6, 0.2], decays: [0.9, 0.4], start: t + 0.17, peak: 0.2 });
+  if (n >= 4) taiko(v, { start: t + 0.17, vel: 0.6, pitch: 1.05 });
+  if (n >= 5) cymbal(v, { start: t + 0.25, vel: 0.4 });
+  // 首杀 / 复仇 / 终结: a rim shot answers the bells
+  if (o.flavor === 'accent') rim(v, { start: t + 0.25, vel: 0.6 });
+};
+
+/** You knocked a hero down (his own thud is `downed`): two falling notes — not the rising bells of a kill. */
+export const knockConfirm: Recipe = (v, o) => {
+  const t = v.t;
+  woodblock(v, { vel: 0.8, pitch: 0.7 });
+  bell(v, { freq: midiToFreq(74) * o.pitch, ratios: [1, 2, 3.01], levels: [0.6, 0.25, 0.1], decays: [0.3, 0.2, 0.1], start: t + 0.01, peak: 0.26 });
+  bell(v, { freq: midiToFreq(67) * o.pitch, ratios: [1, 2], levels: [0.6, 0.25], decays: [0.45, 0.25], start: t + 0.1, peak: 0.26 });
 };
 
 export const zoneHorn: Recipe = (v) => {
@@ -834,6 +850,12 @@ export const hurt: Recipe = (v, o) => {
   tone(v, { freq: 85, to: 48, glide: 0.08, peak: 0.9 * s, attack: 0.002, decay: 0.16, dest: sat });
   burst(v, { color: 'pink', type: 'lowpass', freq: 450, peak: 0.7 * s, decay: 0.12, dest: sat });
   burst(v, { color: 'white', type: 'bandpass', freq: 1300, q: 1.5, peak: 0.15, decay: 0.05 });
+};
+
+/** A headshot on you: a hard crack over the thud of `hurt`. */
+export const hurtHead: Recipe = (v, o) => {
+  burst(v, { color: 'white', type: 'bandpass', freq: 3400 * o.pitch, q: 1.4, peak: 0.6, attack: 0.0006, decay: 0.035 });
+  bell(v, { freq: 930 * o.pitch, ratios: [1, 1.43, 2.71], levels: [0.55, 0.35, 0.2], decays: [0.22, 0.14, 0.07], peak: 0.32, attack: 0.001 });
 };
 
 export const heartbeat: Recipe = (v, o) => {
