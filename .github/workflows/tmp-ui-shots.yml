@@ -1,0 +1,42 @@
+name: tmp ui shots
+# Temporary: real-browser pictures for the interface redesign (deleted before review).
+on:
+  push:
+    branches: [claude/warlords-ui-redesign]
+    paths: ['warlords/tests/e2e/tmp/**', '.github/workflows/tmp-ui-shots.yml']
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: now-live, ref: main }
+          - { name: now-next, ref: '' }
+    defaults: { run: { working-directory: warlords } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ matrix.ref }}' }
+      - uses: actions/checkout@v5
+        with: { path: spec }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: warlords/package-lock.json }
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - run: npx playwright install --with-deps chromium
+      - run: mkdir -p tests/e2e/tmp && cp ../spec/warlords/tests/e2e/tmp/* tests/e2e/tmp/ && npx playwright test tmp/shots
+        env: { VITE_OFFICIAL_RELAY: '', VITE_OFFICIAL_WEB: '' }
+      - if: always()
+        working-directory: .
+        env: { NAME: '${{ matrix.name }}', TOKEN: '${{ github.token }}' }
+        run: |
+          B=tmp-ui-shots-$NAME
+          mkdir out && cd out && git init -q -b "$B"
+          cp -r ../warlords/shots-out/. . || true
+          git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A && git commit -qm "screenshots (temporary)" --allow-empty
+          git push -qf "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" "$B"
