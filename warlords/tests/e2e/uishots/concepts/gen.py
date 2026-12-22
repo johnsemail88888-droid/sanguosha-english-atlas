@@ -114,7 +114,7 @@ hudB=f'''<img class="bg" src="/scene.jpg">
 <div class="fd" style="top:52px">张飞 击倒 张辽</div><div class="fd" style="top:78px">孙尚香 自称 忠臣</div>
 '''+XH+STICK+CTRL+SK+PIPS+lower('on')
 page('B-hud',B,hudB)
-def bsel(hero,name,field,meta,SKL,gun,CAND,size,top,dx=0): return f'''<style>{FACE}
+def bsel(hero,name,field,meta,SKL,gun,CAND,size,top,dx=0,gy=296,gw=196,gr=-4): return f'''<style>{FACE}
 .sk2{{display:grid;grid-template-columns:36px 1fr;gap:11px;margin-bottom:11px}}.sk2 .im{{width:36px;height:36px;margin-top:3px;border-radius:50%;overflow:hidden}}.sk2 .im img{{width:112%;margin:-6%}}.sk2 h4{{font:400 23px/25px "Ma Shan Zheng";display:flex;justify-content:space-between;align-items:baseline}}.sk2 em{{font:500 13px/20px "Noto Sans SC";color:#6b6053}}.sk2 p{{font-size:13px;line-height:18px;color:#3d352c}}
 .cd span{{background:var(--ink)}}.cd.on span{{box-shadow:0 0 0 3px var(--pp)}}.cd p{{margin-top:3px;background:rgba(23,19,15,.66)}}.cd.on p{{background:var(--pp);color:var(--ink);margin-left:-3px;margin-right:-3px;}}
 .cd.x::after{{content:"";position:absolute;left:-7px;right:-7px;top:24px;height:15px;rotate:-42deg;background:var(--red);-webkit-mask:url({X}br-strike.png) center/100% 100%}}
@@ -126,12 +126,12 @@ def bsel(hero,name,field,meta,SKL,gun,CAND,size,top,dx=0): return f'''<style>{FA
 <div class="edge paper" style="width:358px;-webkit-mask:linear-gradient(#000,#000) right/309px 100% no-repeat,url({X}edge-top.png) left/50px 100% no-repeat"></div>
 <div class="a" style="left:640px;top:20px;width:254px;color:var(--ink)">
 <div style="display:flex;justify-content:space-between;align-items:baseline;height:32px;margin-bottom:8px"><span style="font-size:13px">{meta}</span><span class="num" style="font:600 22px/32px 'Noto Sans SC'">18</span></div>'''+''.join(f'<div class="sk2"><div class="im"><img src="{P}icons/abilities/{i}.webp"></div><div><h4>{n}<em>{c}</em></h4><p>{t}</p></div></div>' for i,n,c,t in SKL)+f'''</div>
-<img class="a" src="{X}gun-{gun}.png" style="left:640px;top:296px;width:196px;rotate:-4deg">
+<img class="a" src="{X}gun-{gun}.png" style="left:640px;top:{gy}px;width:{gw}px;rotate:{gr}deg">
 <div class="a" style="right:58px;bottom:21px;width:176px;height:48px;background:var(--red);-webkit-mask:url({X}print-btn.png) center/104% 108%"></div><div class="a br" style="right:58px;bottom:21px;width:176px;height:48px;display:grid;place-items:center;font-size:30px">选定</div>
 <div class="a" style="left:286px;bottom:21px;display:flex;gap:9px">{cands(CAND)}</div>'''
 SSX=[('sunshangxiang_xiaoji','枭姬','被动','掉甲、掉马或残血时，加速 3 秒，弹药全满，得 1 张锦囊'),('sunshangxiang_jieyin','结姻','冷却 16 秒','你和准星处的男武将各回 100 体力'),('sunshangxiang_gongyao','弓腰姬','冷却 14 秒','扇形射出 5 支爆炸箭，每支 30 伤害')]
 page('B-sel',B,bsel('zhaoyun','赵云','#7f1a12','蜀，体力 400',SKL,'longdan',CAND,212,-6))
-page('B-sel2',B,bsel('sunshangxiang','孙尚香','#1f4a3a','吴，体力 300',SSX,'xiaoji',[('sunshangxiang','孙尚香'),('xuchu','许褚'),('liubei','刘备'),('lubu','吕布'),('zhenji','甄姬')],142,4))
+page('B-sel2',B,bsel('sunshangxiang','孙尚香','#1f4a3a','吴，体力 300',SSX,'xiaoji',[('sunshangxiang','孙尚香'),('xuchu','许褚'),('liubei','刘备'),('lubu','吕布'),('zhenji','甄姬')],142,4,gy=244,gw=112,gr=0))
 OV=[('liubei','刘备','主','主','zhu','zhu',1,0),('zhaoyun','赵云','','忠','','zhong',3,0),('zhangfei','张飞','','忠','','zhong',2,0),('sunshangxiang','孙尚香','忠','反','zhong','fan',2,1),('huangzhong','黄忠','','反','','fan',1,0),('zhouyu','周瑜','忠','内','zhong','nei',1,1),('zhugeliang','诸葛亮','','反','','fan',0,0),('zhangliao','张辽','反','反','fan','fan',0,0)]
 def slip(h,n,claim,true,cc,tc,k,lie):
     c=f'<div class="seal {cc}" style="width:28px;height:28px;font-size:21px">{claim}</div>' if claim else '<div style="font-size:13px;line-height:28px;color:#8b7f70">没说</div>'
