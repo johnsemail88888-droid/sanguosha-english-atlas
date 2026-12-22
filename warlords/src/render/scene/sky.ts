@@ -360,6 +360,9 @@ gl_Position.z = gl_Position.w;
     const lut = buildPaintedFogLut(art.preview, { horizonV: art.horizonV, vPerRad: 1 / SKY_RAD_PER_IMAGE, seam: 0, zenith: art.zenith });
     setSkyArtFogLut(makeSkyFogLutTexture(lut), art.sunU + u.uSunAz.value / (Math.PI * 2));
     paintedFog = true;
+    // the painting has its own ranges, and the terrain's peaks stand in front: rings behind them were
+    // cut to floating slabs by the peaks the fog had already swallowed (three draw calls less, too)
+    mountains.visible = false;
     skyMat.defines = { ...skyMat.defines, SKY_ART: '' };
     skyMat.needsUpdate = true;
     setAnisotropy(art.tex);

@@ -65,7 +65,7 @@ const CRAG_EXTRA = 45.0;
 
 /** Mineral pigments of the ranges (linear): ochre foot, malachite flanks, azurite heights, pale mist-lit crests, ink folds. */
 const PIGMENT = {
-  ochre: [0.33, 0.215, 0.1],
+  ochre: [0.27, 0.215, 0.135],
   malachite: [0.085, 0.275, 0.175],
   azurite: [0.045, 0.155, 0.27],
   crest: [0.5, 0.56, 0.4],
@@ -187,7 +187,7 @@ vec3 gCliff(vec3 p, vec3 n, vec3 dpx, vec3 dpy, float dist) {
   // azurite toward the crests — under brushed spurs: ink gathers in the folds, crests stay pale
   float rise = clamp((p.y - 6.0 + (nz.b - 0.5) * 46.0 + (nz.g - 0.5) * 7.0) / 84.0, 0.0, 1.0);
   float red = uRedRock.w * (1.0 - smoothstep(uRedRock.z * 0.6, uRedRock.z, length(p.xz - uRedRock.xy)));
-  vec3 pig = mix(${v3(PIGMENT.ochre)}, ${v3(PIGMENT.malachite)}, smoothstep(-0.02, 0.22, rise));
+  vec3 pig = mix(${v3(PIGMENT.ochre)}, ${v3(PIGMENT.malachite)}, smoothstep(-0.06, 0.15, rise));
   pig = mix(pig, ${v3(PIGMENT.azurite)}, smoothstep(0.34, 0.82, rise));
   // 赤壁: the landmark's cliffs are red sandstone
   pig = mix(pig, ${v3(PIGMENT.red)}, red * (0.85 - 0.35 * rise));

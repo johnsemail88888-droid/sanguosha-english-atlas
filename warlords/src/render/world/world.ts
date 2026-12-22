@@ -29,6 +29,7 @@ import {
 } from './structures';
 import { buildNature, natureStyle } from './nature';
 import { buildBanners } from './banners';
+import { rimBoundary } from '../scene/rimShape';
 import type { FireSource } from './fires';
 import { makePropCtx, type PropCtx } from './propkit';
 import { bakePropAo, solidBoxes, type SolidBox } from './aoScene';
@@ -270,7 +271,7 @@ export function buildWorld(map: MapData, opts: WorldBuildOptions = {}): WorldBui
   const chunkCount = chunks.size;
   chunks.clear();
   swaps.clear();
-  const nature = buildNature(map.props, { painted: art, waterLevel: map.waterLevel });
+  const nature = buildNature(map.props, { painted: art, waterLevel: map.waterLevel, rim: rimBoundary(map) });
   group.add(nature.group);
   const banners = buildBanners(map.props);
   if (banners.mesh) group.add(banners.mesh);

@@ -50,7 +50,7 @@ export const FX_COLORS = {
   fire: C(1.9, 0.6, 0.08),
   /** what a flame cools down to: vermilion, then soot red */
   fireEnd: C(0.65, 0.06, 0.015),
-  muzzle: C(3.2, 1.55, 0.36),
+  muzzle: C(4.6, 2.5, 0.8),
   spark: C(2.0, 1.05, 0.3),
   ink: C(0.42, 0.02, 0.02),
   inkDark: C(0.12, 0.01, 0.01),

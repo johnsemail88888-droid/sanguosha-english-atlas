@@ -388,7 +388,7 @@ export function buildShip(c: PropCtx): void {
   surf(c, SURF.plain);
   b.add(PRIM.cone(6), trs(-hx - 0.8, 0.6, 0, 0, 0, Math.PI / 2, 0.35, 1.8, 0.35), v === 1 ? '#6a6a6a' : ARCH.gold);
   // eyes on the bow
-  for (const sgn of [-1, 1]) b.add(PRIM.cyl(10), trs(-hx + 0.8, 0.2, sgn * (halfW(0.06) + 0.02), Math.PI / 2, 0, 0, 0.3, 0.04, 0.3), '#f0e8d0');
+  for (const sgn of [-1, 1]) b.add(PRIM.cyl(10), trs(-hx + 0.8, 0.2, sgn * (halfW(0.8 / sx) - 0.04), Math.PI / 2, 0, 0, 0.3, 0.04, 0.3), '#f0e8d0');
   // oars
   surf(c, SURF.woodV);
   for (let x = -hx * 0.6; x < hx * 0.7; x += 1.6) {

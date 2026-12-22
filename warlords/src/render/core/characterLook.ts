@@ -18,6 +18,8 @@ export const WHITE_ROLL = 1.8;
 const ALBEDO = /* glsl */ `
 {
   float lkL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  // dark armour is lifted off black so a far fighter keeps a body, not a hole
+  diffuseColor.rgb *= 1.0 + 0.5 * (1.0 - smoothstep(0.015, 0.09, lkL));
   diffuseColor.rgb = max(mix(vec3(lkL), diffuseColor.rgb, 1.16), vec3(0.0)) / (1.0 + max(lkL - ${WHITE_KNEE.toFixed(2)}, 0.0) * ${WHITE_ROLL.toFixed(2)});
 }`;
 

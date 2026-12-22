@@ -43,8 +43,8 @@ def ramp(stops):
     return np.stack([np.interp(t, xs, cs[:, c]) for c in range(3)], -1)
 
 
-away = ramp([(0, '1f4f86'), (0.35, '3f7fae'), (0.62, '7fb3c2'), (0.82, 'c3d3c6'), (0.94, 'ecd3b4'), (1, 'f0dcc0')])
-sunny = ramp([(0, '2c5a8c'), (0.35, '6f9fb6'), (0.6, 'cfc9a8'), (0.8, 'f6d490'), (0.93, 'fbd58c'), (1, 'f6e0ba')])
+away = ramp([(0, '1f4f86'), (0.35, '3f7fae'), (0.62, '86b8c6'), (0.82, 'b9d3cf'), (0.94, 'd6dccb'), (1, 'dfe0d0')])
+sunny = ramp([(0, '2c5a8c'), (0.35, '6f9fb6'), (0.6, 'd3c6a6'), (0.8, 'f7cd90'), (0.93, 'fbcb8a'), (1, 'f3dbb8')])
 want = away * (1 - near[..., None]) + sunny * near[..., None]
 
 low = blur(lin, W * 0.05)

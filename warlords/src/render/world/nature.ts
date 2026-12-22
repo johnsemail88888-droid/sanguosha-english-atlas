@@ -14,6 +14,7 @@ import { GeoBuilder, PRIM, col, mixCol, shade, trs } from '../core/geo';
 import { foliageMaterial, fullTwin, liteTwin, worldMaterial } from '../core/materials';
 import { hashString, makeRand, valueNoise2 } from '../core/noise';
 import { NATURE } from '../palette';
+import { beyondWalls } from '../scene/rimShape';
 import { paintedFoliageDepthMaterial, paintedFoliageMaterial } from '../core/foliageMaterial';
 import { bambooClump, broadleafTree, welcomePine, willowTree } from './foliage';
 import { InstanceBatch, PropCuller, type BatchModel, type InstanceArrays } from './propModels';
@@ -266,6 +267,8 @@ export interface NatureOptions {
   painted?: boolean;
   /** water surface height: trees on the banks become willows */
   waterLevel?: number;
+  /** the boundary walls' rim distance (scene/rimShape.ts): plants beyond them are drawn smaller */
+  rim?: number;
 }
 
 export interface NatureMeshes {
@@ -321,6 +324,8 @@ export function buildNature(props: readonly MapProp[], opts: NatureOptions = {})
       const sz = p.type === 'tree' || p.type === 'pine' || p.type === 'bamboo' ? p.sx : p.sz;
       scl.set(p.sx, p.sy, sz);
       if (plant) plantScale(key as Species, p, scl);
+      // on the unreachable rim a pine is a small brush mark that gives the peaks their size
+      if (plant && opts.rim !== undefined && beyondWalls(p.x, p.z, opts.rim) > 2) scl.multiplyScalar(0.5);
       m4.compose(pos, q, scl);
       m4.toArray(inst.mats, i * 16);
       const jitter = 0.88 + ((h >>> 8) % 100) / 400;

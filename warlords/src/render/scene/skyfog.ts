@@ -26,16 +26,16 @@ let installed = false;
  */
 export const AERIAL = {
   /** metres in front of the camera that stay perfectly clear */
-  clear: 40,
+  clear: 48,
   /** density per metre beyond that */
-  density: 0.0042,
+  density: 0.0033,
   /** strongest share of the veil */
-  max: 0.58,
+  max: 0.55,
   /** share left high above the valley floor, and the height (1/m) it thins out over */
   high: 0.4,
   thin: 0.03,
   /** tint of the veil (× the sky colour behind) */
-  tint: [0.9, 1.0, 1.12],
+  tint: [0.84, 0.98, 1.1],
   /** characters: share of the veil they receive (they must stay readable) */
   characters: 0.35,
 } as const;

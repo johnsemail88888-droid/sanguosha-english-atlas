@@ -84,12 +84,12 @@ void main() {
   float dist = length(toCam);
   vec3 V = toCam / dist;
   // two sets of long flat ripples lying across the current, sliding past each other
-  const vec2 S1 = vec2(0.13, 0.52);
+  const vec2 S1 = vec2(0.17, 0.44);
   const vec2 S2 = vec2(0.46, 1.9);
   const mat2 R2 = mat2(0.943, -0.333, 0.333, 0.943);
   vec3 n1 = wNoiseD(p * S1 + vec2(t * 0.10, t * 0.07));
   vec3 n2 = wNoiseD((R2 * p) * S2 + vec2(-t * 0.26, t * 0.13) + n1.x * 0.8);
-  vec2 slope = n1.yz * S1 * 0.24 + (n2.yz * S2) * R2 * 0.10 * (1.0 - smoothstep(12.0, 110.0, dist) * 0.8);
+  vec2 slope = n1.yz * S1 * 0.15 + (n2.yz * S2) * R2 * 0.075 * (1.0 - smoothstep(12.0, 110.0, dist) * 0.8);
   float shoal = smoothstep(0.0, 2.2, vShore);
   slope *= 0.35 + 0.65 * shoal;
   // seen at a glance only the gentle faces show: no mirror direction dips under the horizon
@@ -112,14 +112,17 @@ void main() {
   // jade shallows over silt, deep blue-green in the channel, brushed lighter and darker by the ripples
   float deep = 1.0 - exp(-max(vDepth, 0.0) * 2.8);
   vec3 body = mix(uShallow, uDeep, deep) * (0.80 + 0.40 * n1.x);
+  // the gold path's bearing
+  vec2 sh = normalize(uSunDir.xz);
+  float path = smoothstep(0.955, 0.999, dot(rh, sh));
+  // the mirror keeps the water's own jade: warm sky is a glaze on it, not brass
+  refl = mix(refl, refl * vec3(0.62, 0.92, 1.0), 0.75 * (1.0 - path));
   float facing = max(dot(n, V), 0.0);
-  float fres = 0.06 + 0.86 * pow(1.0 - facing, 3.4);
+  float fres = 0.05 + 0.72 * pow(1.0 - facing, 3.4);
   vec3 c = mix(body, refl, fres);
   // hulls, piers and bridge decks: their dark reflection
   c = mix(c, uDeep * 0.35, vShade * 0.62);
   // gold path under the sun: broken into brush dashes by the ripples
-  vec2 sh = normalize(uSunDir.xz);
-  float path = smoothstep(0.90, 0.998, dot(rh, sh));
   float el = (r.y - ${Math.sin(GLITTER_EL).toFixed(4)}) / 0.30;
   float dash = smoothstep(0.52, 0.74, n2.x * 0.72 + n1.x * 0.34);
   c += uSunColor * vec3(1.0, 0.72, 0.34) * path * exp(-el * el) * (0.10 + 1.7 * dash) * (1.0 - vShade) * shoal;
