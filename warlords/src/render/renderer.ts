@@ -34,6 +34,8 @@ import { buildWorld, type WorldBuild } from './world/world';
 import { surfaceAt } from './vfx/surfaces';
 import { FireSystem } from './world/fires';
 import { GrassField } from './scene/grass';
+import { ReactLayer, mapReacts, reactHazard, type ReactStats } from './react/reactLayer';
+import { idleWind } from './react/wind';
 import { PickWorld } from './camera/pick';
 import { CameraOccluders } from './camera/camOccluders';
 import { TpsCameraRig, tpsCameraPose, PITCH_LIMIT, adsPull } from './camera/tpsCamera';
@@ -142,6 +144,8 @@ export class GameRenderer {
   private readonly world: WorldBuild;
   private readonly fires: FireSystem;
   private readonly grass: GrassField;
+  /** fire, wind, water and the things of the map that react (null: a map without any) */
+  private readonly react: ReactLayer | null;
   private readonly post: PostChain;
   private readonly pickWorld: PickWorld;
   private readonly rig: TpsCameraRig;
@@ -282,6 +286,9 @@ export class GameRenderer {
     this.sky = createSkyLayer(map.size, SUN_DIR);
     this.scene.add(this.sky.group);
     this.lights = new SceneLights(this.scene);
+    // (before the ground and the water: they compile the fire's part of their shaders in)
+    this.fx = new Effects(this.scene, this.preset.vfxLights);
+    this.react = mapReacts(map) ? new ReactLayer(map, this.fx, this.preset.worldDetail === 'low') : null;
     // (short draw distances: finer terrain chunks, culled closer to the view)
     this.terrain = buildTerrain(map, { chunks: this.preset.drawDistance <= 240 ? 8 : 4 });
     this.scene.add(this.terrain.group);
@@ -291,14 +298,13 @@ export class GameRenderer {
     this.world = buildWorld(map, { art: this.preset.worldArt, detail: this.preset.worldDetail });
     this.scene.add(this.world.group);
     for (const g of [this.terrain.group, this.world.group]) for (const o of g.children) if ((o as THREE.Mesh).isMesh && !(o as THREE.InstancedMesh).isInstancedMesh) this.depthCull.add(o as THREE.Mesh);
-    this.fires = new FireSystem(this.scene, this.world.fires);
+    this.fires = new FireSystem(this.scene, this.world.fires, this.react !== null);
     this.pickWorld = new PickWorld(map);
     // roof shells / under dock decks: the camera boom stops short of them (no black inside faces)
     this.pickWorld.setCameraOccluders(new CameraOccluders(this.world.cameraOccluders, map.size));
     // ground visuals follow the displayed rim shape (scene/rimShape.ts); pick / camera keep the sim heights
     this.grass = new GrassField(displayMap(map), this.pickWorld);
     this.scene.add(this.grass.mesh);
-    this.fx = new Effects(this.scene, this.preset.vfxLights);
     this.fx.groundY = (x, z) => this.pickWorld.groundHeight(x, z);
     this.fx.cropY = cropHeights(map);
     this.fx.surfaceAt = (x, y, z) => surfaceAt(map, x, y, z, this.pickWorld.groundHeight(x, z));
@@ -311,6 +317,10 @@ export class GameRenderer {
     this.fx.shakeAt = (pos, intensity, radius) => this.shakeAt(pos, intensity, radius);
     this.scene.add(this.fx.group);
     this.scene.add(this.entities.group);
+    if (this.react) {
+      this.scene.add(this.react.group);
+      this.entities.skip = (e) => e.kind === 'hazard' && reactHazard(e.sub);
+    }
     this.scene.add(this.glints.group);
     this.zone = new ZoneVisual(displayMap(map));
     this.scene.add(this.zone.group);
@@ -320,6 +330,7 @@ export class GameRenderer {
       bloom: this.preset.bloom,
       vignette: this.preset.post,
       msaa: this.preset.msaa,
+      heat: this.preset.bloom && this.react !== null,
     });
     this.post.setOverlay(this.fp.viewmodel);
     this.applyQuality();
@@ -352,6 +363,7 @@ export class GameRenderer {
     if (this.holdRender) this.lastFrameAt = -1;
     else this.adaptResolution();
     sharedUniforms.uTime.value = this.time;
+    if (!this.react) idleWind(this.time);
     updateAuraShared(this.time);
 
     const view = this.view;
@@ -424,6 +436,7 @@ export class GameRenderer {
         time: this.time,
         camPos: this.camera.position,
       });
+      this.react?.handle(evs);
       this.trackLocalDamage(evs, localId);
       this.skillCastFlash(evs, localId, localEnt, local);
     }
@@ -436,6 +449,8 @@ export class GameRenderer {
     const focus = localEnt ? _v.set(localEnt.x, localEnt.y, localEnt.z) : _v.copy(this.camera.position);
     this.lights.follow(focus);
     this.fires.update(d, this.camera.position, this.time);
+    this.react?.update(d, this.time, view.entities(), this.camera.position, this.camera);
+    if (this.react) this.post.setHeat(this.react.heat);
     this.grass.update(this.camera.position, this.camera);
     this.zone.update(view.zone(), this.camera.position, d);
     this.fx.update(d);
@@ -466,6 +481,23 @@ export class GameRenderer {
     }
     const js = performance.now() - frameStart;
     this.jsMs += (js - this.jsMs) * (this.jsMs === 0 ? 1 : 0.1);
+  }
+
+  /** Dev harness: live through `seconds` without drawing (30 steps a second), to look at a moment later on. */
+  advance(seconds: number, step: (dt: number) => void): void {
+    const hold = this.holdRender;
+    this.holdRender = true;
+    for (let left = seconds; left > 1e-6; left -= 1 / 30) {
+      const dt = Math.min(left, 1 / 30);
+      step(dt);
+      this.frame(dt);
+    }
+    this.holdRender = hold;
+  }
+
+  /** What the reactions draw right now (null: a map without any). */
+  reactStats(): ReactStats | null {
+    return this.react?.stats ?? null;
   }
 
   /**
@@ -994,6 +1026,7 @@ export class GameRenderer {
     this.skillPreview.dispose();
     this.fires.dispose();
     this.grass.dispose();
+    this.react?.dispose();
     this.world.dispose();
     this.water.dispose();
     this.terrain.dispose();
@@ -1260,10 +1293,12 @@ export class GameRenderer {
     if (!this.lightSlots || shadowsChanged) this.lightSlots = { fires: p.brazierLights, vfx: p.vfxLights };
     this.fires.setLightCount(this.lightSlots.fires);
     this.fires.setAmbient(p.particles);
+    this.react?.setQuality(p);
+    this.react?.things.setShading(p.worldArt, p.shading === 'basic');
     this.grass.setDensity(p.grass);
     this.fx.setBudget(p.particles, this.lightSlots.vfx);
     // mid-match: bloom's programs compile over the next frames, not in one
-    this.post.configure({ bloom: p.bloom, vignette: p.post, msaa: p.msaa }, this.frameNo > 0);
+    this.post.configure({ bloom: p.bloom, vignette: p.post, msaa: p.msaa, heat: p.bloom && this.react !== null }, this.frameNo > 0);
     // character art tier (AI-art vs procedural bodies) follows the active preset, incl. opts.quality
     this.entities.setCharacterArt(p.glbCharacters);
     // textured buildings (the ground follows setWorldArtQuality)

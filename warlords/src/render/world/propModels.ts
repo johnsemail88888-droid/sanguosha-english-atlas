@@ -17,6 +17,7 @@
 // Absent files: nothing is fetched and the procedural props stay.
 import * as THREE from 'three';
 import type { MapProp, PropType } from '../../core/map';
+import { WIND_GLSL, bindWind, windSwayGlsl } from '../react/wind';
 import { sharedUniforms } from '../core/materials';
 import { hashString } from '../core/noise';
 import { texSizesFor, worldArtQuality } from '../core/worldArt';
@@ -465,13 +466,13 @@ function propMaterial(kind: GlbPropType, map: THREE.Texture | null): THREE.MeshS
   m.onBeforeCompile = (shader) => {
     applySkyArtFog(shader, m);
     shader.uniforms.uTime = sharedUniforms.uTime;
-    shader.uniforms.uWind = sharedUniforms.uWind;
+    bindWind(shader);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
 uniform float uTime;
-uniform vec2 uWind;
+${WIND_GLSL}
 varying vec3 vTint;
 #if ${f.mask} == 3
 varying vec3 vRock;
@@ -510,7 +511,8 @@ varying float vRockH;
   float h = max(position.y, 0.0) * 0.22;
   float ph = basePos.x * 0.21 + basePos.z * 0.17;
   float sway = sin(uTime * 1.7 + ph) * 0.6 + sin(uTime * 2.9 + ph * 1.7) * 0.4;
-  transformed.xz += uWind * sway * h * h * ${(f.wind * 10).toFixed(3)};
+  ${windSwayGlsl('basePos.xz', 'sway', `h * h * ${(f.wind * 10).toFixed(3)}`)}
+  transformed.xz += windOff;
 }
 #endif`,
       );

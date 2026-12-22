@@ -11,6 +11,7 @@ import { ATLAS_COLS, ATLAS_ROWS, brushTexture } from '../core/inkAtlas';
 import { sharedUniforms } from '../core/materials';
 import { makeRand } from '../core/noise';
 import { PT, particleAtlas } from '../core/textures';
+import { WIND_GLSL, windUniforms } from '../react/wind';
 
 /** Instance kinds (aSeed.y). */
 const FLAME = 0;
@@ -31,7 +32,8 @@ const VERT = /* glsl */ `
 attribute vec4 aFire; // flame, ember, smoke: xyz = basin, w = size; mote, petal: a point in the air box, w = size
 attribute vec4 aSeed; // phase, kind, two random numbers
 uniform float uTime;
-uniform vec2 uWind;
+uniform vec2 uWindRun;
+${WIND_GLSL}
 varying vec2 vUv;
 varying vec2 vCell;
 varying vec4 vTint;   // rgb, alpha
@@ -52,7 +54,10 @@ void main() {
   if (vKind < 0.5) {
     float flick = 0.92 + 0.08 * sin(uTime * 9.0 + aSeed.x * 7.0) + 0.05 * sin(uTime * 17.0 + aSeed.x);
     float s = aFire.w;
-    p = aFire.xyz + camRight * position.x * s * 1.05 + vec3(0.0, 1.0, 0.0) * (position.y + 0.42) * s * 1.7 * flick;
+    vec4 w = windAt(aFire.xz);
+    float up = max(position.y + 0.42, 0.0);
+    p = aFire.xyz + camRight * position.x * s * 1.05 + vec3(0.0, 1.0, 0.0) * (position.y + 0.42) * s * 1.7 * flick * (1.0 - 0.16 * min(w.z, 1.5) * uWindB.w);
+    p.xz += w.xy * w.z * (0.35 + 0.75 * w.w) * up * up * s * 1.1 * uWindB.w;
   } else if (vKind < 2.5) {
     // embers and smoke: a looping climb out of the basin, nothing beyond 45 m
     float ember = step(vKind, 1.5);
@@ -62,7 +67,8 @@ void main() {
     float a = aSeed.w * 6.283;
     vec3 c = aFire.xyz + vec3(cos(a), 0.0, sin(a)) * aFire.w * 0.16;
     c.y += aFire.w * (0.25 + f * mix(2.1, 2.5, ember));
-    c.xz += uWind * f * f * mix(0.75, 0.6, ember) * aFire.w;
+    vec4 w = windAt(aFire.xz);
+    c.xz += w.xy * w.z * 0.87 * f * f * mix(0.75, 0.6, ember) * aFire.w * (1.0 + 1.6 * uWindB.w);
     c.x += sin(f * 9.0 + a * 3.0) * 0.12 * ember * f;
     c.z += cos(f * 7.0 + a * 5.0) * 0.12 * ember * f;
     float near = 1.0 - smoothstep(30.0, 45.0, distance(c, cameraPosition));
@@ -75,9 +81,9 @@ void main() {
   } else {
     // the air: a box of drifting things wrapped around the camera
     float petal = step(3.5, vKind);
-    vec3 drift = vec3(uWind.x, -0.34, uWind.y) * mix(vec3(0.22, 0.12, 0.22), vec3(0.62, 1.0, 0.62), petal);
     float t = uTime * (0.8 + 0.5 * aSeed.z);
-    vec3 c = aFire.xyz + drift * t;
+    vec2 run = uWindRun * mix(0.22, 0.62, petal) * (0.8 + 0.5 * aSeed.z);
+    vec3 c = aFire.xyz + vec3(run.x, -0.34 * mix(0.12, 1.0, petal) * t, run.y);
     c += vec3(sin(t * 1.1 + aSeed.x), 0.35 * sin(t * 0.9 + aSeed.x * 3.0), cos(t * 0.8 + aSeed.x * 2.0)) * mix(0.35, 0.5, petal);
     c = mod(c - cameraPosition + BOX * 0.5, BOX) - BOX * 0.5;
     float d = length(c);
@@ -161,10 +167,11 @@ export class FireSystem {
   private readonly risers: number = 0;
   private readonly air: number = 0;
 
-  constructor(scene: THREE.Scene, sources: FireSource[]) {
+  /** `air`: draw what drifts in the air even without a brazier on the map. */
+  constructor(scene: THREE.Scene, sources: FireSource[], air = false) {
     this.scene = scene;
     this.sources = sources;
-    if (!sources.length) {
+    if (!sources.length && !air) {
       this.mesh = null;
       this.geo = null;
       this.mat = null;
@@ -209,7 +216,7 @@ export class FireSystem {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
-      uniforms: { uTime: sharedUniforms.uTime, uWind: sharedUniforms.uWind, uBrush: { value: brushTexture() }, uAtlas: { value: particleAtlas() } },
+      uniforms: { uTime: sharedUniforms.uTime, uWindRun: windUniforms.uWindRun, uWindA: windUniforms.uWindA, uWindB: windUniforms.uWindB, uBrush: { value: brushTexture() }, uAtlas: { value: particleAtlas() } },
       transparent: true,
       depthWrite: false,
       blending: THREE.NormalBlending,

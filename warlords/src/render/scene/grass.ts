@@ -14,8 +14,7 @@
 // crouching one 1.1 m), and grass never grows on roads, in the city's lanes or
 // through colliders.
 import * as THREE from 'three';
-import type { MapData } from '../../core/map';
-import { terrainHeight } from '../../core/map';
+import { GROUND, GROUND_CELL, terrainHeight, type GroundGrid, type MapData } from '../../core/map';
 import { sharedUniforms } from '../core/materials';
 import { hash2, makeRand } from '../core/noise';
 import { applySkyArtFog, skyArtFogKey } from '../core/skyArtFog';
@@ -23,6 +22,8 @@ import type { PickWorld } from '../camera/pick';
 import { SUN_DIR } from './lights';
 import { CONTACT_TINT, GRASS_DRY as DRY, GRASS_LUSH as LUSH, GRASS_SAT, currentGroundArt, currentGroundBake, onGroundArt, terrainColor } from './terrain';
 import { groundMapAt, ROAD_LATERAL_M, splatAt } from './terrainSplat';
+import { WIND_GLSL, bindWind } from '../react/wind';
+import { GROUND_FX_GLSL, bindGroundFx, groundFxKey } from '../react/groundState';
 
 /** Tallest stalk (m), seed heads included. */
 export const MAX_HEIGHT = 0.44;
@@ -120,7 +121,8 @@ attribute vec4 iMisc;
 uniform float uTime;
 uniform float uGrassR;
 varying vec3 vGrass;
-const vec2 G_WIND = vec2(0.916, 0.401);
+${WIND_GLSL}
+${GROUND_FX_GLSL}
 const vec3 G_SUN = vec3(${SUN_DIR.x.toFixed(4)}, ${SUN_DIR.y.toFixed(4)}, ${SUN_DIR.z.toFixed(4)});
 vec3 gPos;`;
 
@@ -133,7 +135,10 @@ vec3 gN;
   // each clump leaves at its own distance; none crosses the camera
   float q = iMisc.w;
   float live = (1.0 - smoothstep(uGrassR * (0.32 + 0.52 * q), uGrassR * (0.46 + 0.54 * q), dist)) * smoothstep(0.35, 1.1, dist);
-  float H = iMisc.x * ${MAX_HEIGHT.toFixed(3)} * live;
+  // what the fire has done here: curling, then gone to stubble
+  vec4 fx = groundFx(iPos.xz);
+  float burnt = smoothstep(0.25, 0.75, fx.b + fx.g * 0.4);
+  float H = iMisc.x * ${MAX_HEIGHT.toFixed(3)} * live * (1.0 - 0.35 * fx.r) * (1.0 - 0.86 * burnt);
   float y = position.y;
   float cs = cos(iPos.w), sn = sin(iPos.w);
   mat2 rot = mat2(cs, sn, -sn, cs);
@@ -151,13 +156,12 @@ vec3 gN;
     }
   }
   // wind: long fronts rolling over the meadow, a quick shiver on top
-  float along = dot(iPos.xz, G_WIND);
-  float across = dot(iPos.xz, vec2(-G_WIND.y, G_WIND.x));
-  float front = 0.5 + 0.5 * sin(along * 0.34 - uTime * 1.9 + 1.6 * sin(across * 0.13 + uTime * 0.21) + 0.8 * sin(across * 0.41));
-  front *= front;
-  float sway = (0.10 + 0.55 * front + 0.07 * sin(uTime * 6.3 + iPos.w * 5.0 + along)) * y * y;
+  vec4 wind = windAt(iPos.xz);
+  float along = dot(iPos.xz, wind.xy);
+  float front = wind.w * min(wind.z, 1.4);
+  float sway = min((0.10 + 0.55 * wind.w) * wind.z + 0.07 * sin(uTime * 6.3 + iPos.w * 5.0 + along), 1.25) * y * y;
   gPos = iPos.xyz + vec3(off.x, 0.0, off.y) * (0.45 + 0.55 * live);
-  gPos.xz += side + G_WIND * sway * H * 0.85;
+  gPos.xz += side + wind.xy * sway * H * 0.85;
   gPos.y += y * H * (1.0 - 0.30 * sway) + headH;
   vec3 up = vec3(iMisc.y * 2.0 - 1.0, 0.0, iMisc.z * 2.0 - 1.0);
   up.y = sqrt(max(0.05, 1.0 - dot(up.xz, up.xz)));
@@ -182,6 +186,9 @@ vec3 gN;
     if (kind > 1.5) c = mix(c, kind > 2.5 && kind < 4.5 ? c * 0.6 : vec3(0.75, 0.42, 0.04), aKind.y);
     c *= 0.9 + 0.6 * back;
   }
+  c = mix(c, c * vec3(0.34, 0.24, 0.16), max(fx.r, fx.g) * 0.8);
+  c = mix(c, vec3(0.012, 0.011, 0.012), burnt);
+  c += vec3(1.5, 0.42, 0.05) * (fx.r * 0.5 + fx.g) * (1.0 - y) * step(aKind.x, 0.5) * live;
   vGrass = c;
 }
 vec3 objectNormal = gN;`;
@@ -225,6 +232,8 @@ export class GrassField {
     m.onBeforeCompile = (shader) => {
       applySkyArtFog(shader, m);
       shader.uniforms.uTime = sharedUniforms.uTime;
+      bindWind(shader);
+      bindGroundFx(shader);
       shader.uniforms.uGrassR = this.uR;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', VERT_PARS)
@@ -236,7 +245,7 @@ export class GrassField {
         // both faces are lit like the ground they stand on
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');
     };
-    m.customProgramCacheKey = () => `meadow_v1${skyArtFogKey()}`;
+    m.customProgramCacheKey = () => `meadow_v2${groundFxKey()}${skyArtFogKey()}`;
     this.mat = m;
     this.mesh = new THREE.Mesh(this.geo, m);
     this.mesh.name = 'grass';
@@ -386,6 +395,13 @@ export class GrassField {
           // skip dirt / rock coloured ground (greenness test)
           if (c.g < c.r * 0.92) continue;
         }
+        const use = map.ground ? GROUND[map.ground.mat[cellIndex(map, x + (h0 - 0.5) * 2, z + (hash2(i + 7, j) - 0.5) * 2)]] : null;
+        if (use === 'dryGrass' || use === 'straw' || use === 'crop') {
+          // (the terrain shader's own straw: react/groundState.ts)
+          const l = (c.r * 0.3 + c.g * 0.59 + c.b * 0.11) * 1.9 + 0.3;
+          c.setRGB(0.70 * l, 0.50 * l, 0.205 * l);
+          dry = 1;
+        }
         const k = (0.84 + 0.32 * broad) * (0.9 + 0.2 * hash2(i, j + 9));
         c.r *= k * (1 - shade * (1 - CONTACT_TINT[0]));
         c.g *= k * (1 - shade * (1 - CONTACT_TINT[1]));
@@ -483,6 +499,13 @@ export class GrassField {
     this.geo.dispose();
     this.mat.dispose();
   }
+}
+
+/** Index of the ground cell at (x, z), clamped to the grid. */
+function cellIndex(map: MapData, x: number, z: number): number {
+  const g = map.ground as GroundGrid;
+  const c = Math.min(g.cols - 1, Math.max(0, Math.floor((x + map.size / 2) / GROUND_CELL)));
+  return Math.min(g.rows - 1, Math.max(0, Math.floor((z + map.size / 2) / GROUND_CELL))) * g.cols + c;
 }
 
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;

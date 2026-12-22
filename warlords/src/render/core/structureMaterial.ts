@@ -275,7 +275,8 @@ const SHEEN_FRAGMENT = /* glsl */ `
 let mat: THREE.MeshStandardMaterial | null = null;
 let matDouble: THREE.MeshStandardMaterial | null = null;
 
-function makeStructureMaterial(double: boolean): THREE.MeshStandardMaterial {
+/** A material of its own that looks like structureMaterial() (react/thingMaterial.ts builds on it). */
+export function makeStructureMaterial(double: boolean): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.86, metalness: 0 });
   m.name = double ? 'structureDouble' : 'structure';
   if (double) m.side = THREE.DoubleSide;

@@ -31,6 +31,8 @@ export class EntityManager {
   private readonly seen = new Set<EntityId>();
   /** which characters use their AI-art body (the renderer's quality preset; setCharacterArt) */
   private art: CharacterArt = qualityPreset(settings.get().quality).glbCharacters;
+  /** entities somebody else draws (the renderer's reaction layer) */
+  skip: ((e: ViewEntity) => boolean) | null = null;
 
   constructor() {
     this.group.name = 'entities';
@@ -93,6 +95,7 @@ export class EntityManager {
     seen.clear();
     this.badges.begin();
     for (const e of entities) {
+      if (e.kind === 'thing' || this.skip?.(e)) continue;
       seen.add(e.id);
       let v = this.views.get(e.id);
       if (v && (this.kinds.get(e.id) !== e.kind || this.subs.get(e.id) !== e.sub)) {

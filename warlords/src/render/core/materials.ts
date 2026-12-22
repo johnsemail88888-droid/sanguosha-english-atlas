@@ -7,11 +7,11 @@ import { disposeStructureMaterial } from './structureMaterial';
 import { disposeFoliageMaterials } from './foliageMaterial';
 import { applyCharacterLook, applyInkEdge, applyWear, type Wear } from './characterLook';
 import { applySkyArtFog, skyArtFogKey } from './skyArtFog';
+import { WIND_GLSL, bindWind, windSwayGlsl } from '../react/wind';
 
 /** Uniforms shared by every animated shader (updated once per frame by the renderer). */
 export const sharedUniforms = {
   uTime: { value: 0 },
-  uWind: { value: new THREE.Vector2(0.8, 0.35) },
 };
 
 let worldMat: THREE.MeshStandardMaterial | null = null;
@@ -103,6 +103,16 @@ function withSkyArtFog(mat: THREE.Material, key: string): void {
   mat.customProgramCacheKey = () => `${key}${skyArtFogKey()}`;
 }
 
+/** A material of its own that looks like worldMaterial() / its lite twin (react/thingMaterial.ts builds on it). */
+export function makeWorldMaterial(double: boolean, lite: boolean): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+  const side = double ? THREE.DoubleSide : THREE.FrontSide;
+  const m = lite
+    ? new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side })
+    : new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.86, metalness: 0, side });
+  withSkyArtFog(m, `world${lite ? 'Lite' : ''}${double ? '2' : ''}`);
+  return m;
+}
+
 /** Unlit vertex-coloured material for emissive details (lanterns, embers, gold glints). */
 export function glowMaterial(): THREE.MeshBasicMaterial {
   if (!glowMat) {
@@ -120,13 +130,13 @@ export function addWindSway(mat: THREE.Material, strength = 0.06, heightScale = 
   mat.onBeforeCompile = (shader) => {
     applySkyArtFog(shader, mat);
     shader.uniforms.uTime = sharedUniforms.uTime;
-    shader.uniforms.uWind = sharedUniforms.uWind;
+    bindWind(shader);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
 uniform float uTime;
-uniform vec2 uWind;`,
+${WIND_GLSL}`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -139,7 +149,8 @@ uniform vec2 uWind;`,
   float h = max(position.y, 0.0) * ${heightScale.toFixed(3)};
   float ph = basePos.x * 0.21 + basePos.z * 0.17;
   float sway = sin(uTime * 1.7 + ph) * 0.6 + sin(uTime * 2.9 + ph * 1.7) * 0.4;
-  transformed.xz += uWind * sway * h * h * ${strength.toFixed(3)} * 10.0;
+  ${windSwayGlsl('basePos.xz', 'sway', `h * h * ${(strength * 10).toFixed(3)}`)}
+  transformed.xz += windOff;
 }`,
       );
   };
