@@ -7,6 +7,7 @@
 // Also the automatic graphics tier: what a GPU benchmark (render/bench.ts) says
 // this machine can run (pickAutoTune).
 import type { Quality } from '../game/settings';
+import { SMALL_VIEW_CSS } from './quality';
 
 export interface AdaptiveResolutionOptions {
   /** smoothed frame time (ms) above which the ratio is lowered */
@@ -283,6 +284,7 @@ export function pickAutoTune(i: AutoTuneInput): AutoTunePick {
     return Math.max(1, r);
   };
   const m = mediumAt(1);
+  const phone = css <= SMALL_VIEW_CSS;
   let quality: Quality;
   let r = 1;
   if (m <= AUTO_STRONG_MS) {
@@ -290,7 +292,11 @@ export function pickAutoTune(i: AutoTuneInput): AutoTunePick {
     r = scale(2, AUTO_STRONG_MS);
   } else if (m <= AUTO_MID_MS) {
     quality = 'medium';
-    r = scale(1.5, AUTO_MID_MS);
-  } else quality = m <= AUTO_WEAK_MS ? 'low' : 'potato';
+    r = scale(phone ? 1.75 : 1.5, AUTO_MID_MS);
+  } else {
+    quality = m <= AUTO_WEAK_MS ? 'low' : 'potato';
+    // a phone's few CSS pixels: sharper than 1× where the frame still fits the class
+    if (phone && quality === 'low') r = scale(1.5, AUTO_WEAK_MS);
+  }
   return { quality, maxPixelRatio: r, fps: fpsAt(quality, r) };
 }

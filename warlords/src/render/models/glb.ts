@@ -37,7 +37,7 @@ import { assetList, assetListSync } from '../../game/assets';
 import { withCdnFallback } from '../../game/assetCdn';
 import { CHARACTER_FOG_MAX, useCharacterLook } from '../core/materials';
 import { DEFAULT_WEAR, WEAR } from '../core/characterLook';
-import { refineBody } from './refine';
+import { curlFingers, refineBody } from './refine';
 import { capTexture } from '../core/gltfLoader';
 import { worldArtQuality } from '../core/worldArt';
 import { qualityPreset } from '../quality';
@@ -646,6 +646,7 @@ function prepare(url: string, gltf: GLTF, clone: (o: THREE.Object3D) => THREE.Ob
   // smooth normals, round close-up mesh, baked occlusion (heroes everywhere, troops from 均衡 up)
   const tier = qualityPreset(worldArtQuality());
   const troop = url.includes('/troops/');
+  curlFingers(m);
   const refined = refineBody(m.geometry, !troop || tier.post);
   if (refined) {
     m.geometry.dispose();

@@ -23,6 +23,16 @@ const ALBEDO = /* glsl */ `
   diffuseColor.rgb = max(mix(vec3(lkL), diffuseColor.rgb, 1.16), vec3(0.0)) / (1.0 + max(lkL - ${WHITE_KNEE.toFixed(2)}, 0.0) * ${WHITE_ROLL.toFixed(2)});
 }`;
 
+/** Held weapons: dark blued steel under the evening sun (it turned plain grey to brass); gilt and lacquer keep their colour. */
+const GUN_ALBEDO = /* glsl */ `
+{
+  float gaMx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+  float gaSat = (gaMx - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) / max(gaMx, 1e-3);
+  float gaSteel = 1.0 - smoothstep(0.45, 0.8, gaSat);
+  float gaL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.88, 1.1) * mix(gaL, min(gaL, 0.3), 0.6) * 0.62, gaSteel);
+}`;
+
 const LIGHT = /* glsl */ `
 #if NUM_DIR_LIGHTS > 0 && NUM_HEMI_LIGHTS > 0
 {
@@ -157,6 +167,9 @@ const SHEEN = /* glsl */ `
   float shG = clamp(1.0 - roughnessFactor, 0.0, 1.0);
   outgoingLight += shEnv * shO * (diffuseColor.rgb * lkMetal * 1.05 + vec3(0.05 * lkMetal + (0.03 + 0.3 * shF) * shG * shG));
   float shS = dot(normal, directionalLights[0].direction);
+  // polished plate keeps its engraving: highlights roll off instead of burning out
+  float shL = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+  outgoingLight /= 1.0 + max(shL - 0.42, 0.0) * 1.1 * lkMetal;
   outgoingLight += diffuseColor.rgb * vec3(0.2, 0.06, 0.04) * lkSkin * exp(-(shS - 0.02) * (shS - 0.02) * 9.0);
 }
 #endif
@@ -182,9 +195,9 @@ export function applyWear(shader: Shader, wear: Wear, relief: boolean): void {
 }
 
 /** Add the look to a standard material's fragment shader (from onBeforeCompile). `rim`: strength of the gold rim. */
-export function applyCharacterLook(shader: Shader, rim = 1.15): void {
+export function applyCharacterLook(shader: Shader, rim = 1.15, gun = false): void {
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <color_fragment>', `#include <color_fragment>${ALBEDO}`)
+    .replace('#include <color_fragment>', `#include <color_fragment>${gun ? GUN_ALBEDO : ALBEDO}`)
     .replace('#include <opaque_fragment>', `${LIGHT.replace('RIM_WARM', rim.toFixed(2))}#include <opaque_fragment>`);
 }
 
