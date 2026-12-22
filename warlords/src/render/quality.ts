@@ -236,7 +236,7 @@ export const qualityPreset = (q: Quality): QualityPreset => QUALITY_PRESETS[q] ?
  * ratio instead, up to this many pixels — still fewer than a desktop's; the
  * adaptive resolution steps down on a phone that cannot hold it.
  */
-export const SMALL_VIEW_PIXELS: Readonly<Partial<Record<'lite' | 'full', number>>> = { lite: 620_000, full: 900_000 };
+export const SMALL_VIEW_PIXELS: Readonly<Partial<Record<'lite' | 'full', number>>> = { lite: 480_000, full: 900_000 };
 
 /** A view of at most this many CSS px² is a phone's. */
 export const SMALL_VIEW_CSS = 480_000;
