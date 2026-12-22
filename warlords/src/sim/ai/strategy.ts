@@ -120,6 +120,8 @@ const EDICT_REACH = 150;
 const EDICT_RING = 24;
 /** before the push a rebel this close (m) to the lord breaks off (his guard's reach) */
 const LORD_GUNS = 42;
+/** the 内奸 stays this far (m) from a drop that others are after */
+const DROP_CLEAR = 55;
 /** share of the bots of a role that go for any one drop */
 export const EDICT_SHARE = { rebel: 0.7, loyalist: 0.38, traitor: 0.25, other: 0.75 };
 /** the rebels' shared push time: lootPhase + PUSH_AFTER_LOOT + up to PUSH_SPREAD (seeded by the table)… */
@@ -1090,6 +1092,8 @@ export class RoleStrategy {
         this.edictPlan.set(e.id, go);
       }
       if (!go) continue;
+      // the 内奸 only takes what nobody is fighting over
+      if (this.lurks(v) && this.dropContested(v, e)) continue;
       const d = hyp(e.pos, self.pos);
       if (d < bd) {
         bd = d;
@@ -1098,6 +1102,38 @@ export class RoleStrategy {
     }
     this.edictId = best?.id;
     return best;
+  }
+
+  /**
+   * 坐山观虎斗: until his endgame the 内奸 keeps out of the scrum around a drop — rebels shot him there in
+   * the first four minutes of every other 7-seat match. (At 5 seats there is no crowd to hide behind, and
+   * the last man standing is him often enough already.)
+   */
+  private lurks(v: BotView): boolean {
+    return v.role === 'traitor' && v.sim.heroes().length > 5 && !this.traitorEndgame(v);
+  }
+
+  /** Somebody else was seen near this drop a moment ago. */
+  private dropContested(v: BotView, drop: Entity): boolean {
+    for (const x of v.sim.heroes()) {
+      if (x === v.self || !x.hero || x.hero.dead || wearsCrown(v.sim, x)) continue;
+      const p = v.posOf(x, 8);
+      if (p && hyp(p, drop.pos) < DROP_CLEAR) return true;
+    }
+    return false;
+  }
+
+  /** Where the lurking 内奸 stands instead: outside the ring of an unopened drop he is not going for. */
+  private clearOfDrop(v: BotView): Vec3 | undefined {
+    const { sim, self } = v;
+    for (const e of sim.queryRadius(self.pos, DROP_CLEAR, { kinds: ['airdrop'] })) {
+      if (!e.crate || e.crate.opened) continue;
+      const ax = self.pos.x - e.pos.x;
+      const az = self.pos.z - e.pos.z;
+      const l = Math.hypot(ax, az) || 1;
+      return { x: e.pos.x + (ax / l) * (DROP_CLEAR + 12), y: self.pos.y, z: e.pos.z + (az / l) * (DROP_CLEAR + 12) };
+    }
+    return undefined;
   }
 
   /** Is this bot fighting for a 密诏 drop with `x` right there (seen, within EDICT_RING of the crate)? */
@@ -1110,6 +1146,8 @@ export class RoleStrategy {
   /** How far this bot travels for an announced airdrop. */
   airdropRadius(v: BotView, lootRadius: number): number {
     if (this.edictDrop(v)) return EDICT_REACH;
+    // the 内奸 lets the others bleed over a drop
+    if (this.lurks(v)) return 0;
     if (v.role === 'loyalist' || v.role === 'lord' || v.role === 'double') return Math.min(lootRadius + 15, 40);
     if (v.role === 'rebel' && (this.pushing(v) || this.staging(v))) return 0;
     return 90;
@@ -1299,6 +1337,8 @@ export class RoleStrategy {
           const prey = this.traitorPrey(v, lord);
           if (prey) return { mode: 'hunt', goal: { ...prey }, arrive: 8, sprint: false };
         }
+        const clear = this.lurks(v) ? this.clearOfDrop(v) : undefined;
+        if (clear) return { mode: 'shadow', goal: clampZone(clear), arrive: 6, sprint: true };
         if (lord && lp && now >= this.prof.lootPhase) {
           // shadow the lord at a distance: close enough to intervene, far enough to stay out of it
           const d = hyp(lp, self.pos);
