@@ -60,7 +60,7 @@ export const TOUCH_CSS = /* css */ `
   .sg-hud.touch:is([data-guide="on"], [data-guide="fit-tight"]) .hud-interact { left: 50%; transform: translateX(-50%); }
   .sg-hud.touch:is([data-guide="on"], [data-guide="fit-tight"]) .hud-zonewarn { left: 50%; transform: translateX(-50%); top: calc(50% + 34px); }
 }
-.sg-hud.touch .hud-guide.fit-wide { max-height: calc(100% - ${u(16)} - 46px - ${b(2.3)} - var(--sb)); }
+.sg-hud.touch .hud-guide.fit-wide { max-height: calc(100% - ${u(16)} - 50px - ${b(2.38)} - var(--sb)); }
 
 /* ── overlay ───────────────────────────────────────────── */
 .sg-touch { position: absolute; inset: 0; z-index: 5; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

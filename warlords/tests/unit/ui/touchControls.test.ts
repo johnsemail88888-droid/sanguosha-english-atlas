@@ -127,7 +127,7 @@ describe('pickup list', () => {
 describe('words on touch', () => {
   it('a held skill talks to the thumb, not the keyboard', () => {
     const a = aimHintText(ABILITY_BY_ID.guanyu_qinglong, 'Q', true, 'zh', {}, true);
-    expect(a.how).toBe('松手施放 · 拖到「取消」再松手不放技能');
+    expect(a.how).toBe('松手施放 · 拖到「取消」放弃');
     expect(aimHintText(ABILITY_BY_ID.guanyu_qinglong, 'Q', true, 'zh').how).toBe('松开 Q 施放 · 右键取消');
   });
   it('the help sheet covers the run lock, free look, both fire buttons, the layout editor', () => {

@@ -105,7 +105,7 @@ export function aimHintText(def: AbilityDef, key: string, st: PreviewStatus | bo
   const m = (v: number): string => tr(lang, `${Math.round(v)} 米`, `${Math.round(v)} m`);
   // (touch: the button's own name is under the thumb — 「松手施放 · 拖到取消」)
   if (touch) key = '';
-  const cancel = touch ? tr(lang, '拖到「取消」再松手不放技能', 'drag to Cancel to drop it') : tr(lang, '右键取消', 'right click cancels');
+  const cancel = touch ? tr(lang, '拖到「取消」放弃', 'drag to Cancel to drop it') : tr(lang, '右键取消', 'right click cancels');
   const release = touch ? tr(lang, '松手', 'let go') : tr(lang, `松开 ${key}`, `release ${key}`);
   if (!s.valid) {
     const bad = (how: string): AimHint => ({ name, how, bad: true, warn: false });
