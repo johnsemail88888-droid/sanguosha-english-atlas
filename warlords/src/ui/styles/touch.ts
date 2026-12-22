@@ -69,7 +69,7 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud.touch[data-guide] .sg-touch :is(.eye, .viewb) { visibility: hidden; }
 /* a phone: a strip in two columns above the crosshair, between the menu buttons and the minimap; clipped even in tight type → the column below */
 @media (min-width: 761px) and (max-height: 500px) {
-  .sg-hud.touch[data-lord-btn] .hud-guide:not(.fit-wide), .sg-hud.touch .hud-guide:not(.fit-wide) { left: calc(${u(16)} + 238px + var(--sx)); right: calc(var(--mm) + ${u(16)} + 8px + var(--sx)); top: calc(var(--t0) + 45px); max-height: calc(50% - var(--t0) - 45px - 22px); }
+  .sg-hud.touch[data-lord-btn] .hud-guide:not(.fit-wide), .sg-hud.touch .hud-guide:not(.fit-wide) { left: calc(${u(16)} + 238px + var(--sx)); right: max(calc(var(--mm) + ${u(16)} + 8px + var(--sx)), calc(${b(4.2)} + var(--sx))); top: calc(var(--t0) + 45px); max-height: calc(50% - var(--t0) - 45px - 20px); }
   .sg-hud.touch .hud-guide:not(.fit-wide) .gd-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
   .sg-hud.touch .hud-guide:not(.fit-wide) .gd-claim { margin: 0.2em 0 0; }
   .sg-hud.touch:is([data-guide="on"], [data-guide="fit-tight"]) .hud-interact { left: 50%; transform: translateX(-50%); }
