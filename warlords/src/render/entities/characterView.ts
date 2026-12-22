@@ -12,6 +12,7 @@ import {
   VF_BOOSTED,
   VF_BURNING,
   VF_CHARMED,
+  VF_AIRBORNE,
   VF_DEAD,
   VF_DOWNED,
   VF_EXPOSED,
@@ -282,7 +283,7 @@ export class CharacterView {
     // tiers without shadow maps (流畅 / 极速): a soft contact shadow keeps the feet on the ground
     if (!ctx.shadows && dist < CONTACT_SHADOW_DIST && !(e.flags & VF_STEALTH)) {
       const k = Math.min(1, (CONTACT_SHADOW_DIST - dist) / 15);
-      ctx.fx.contactShadow(pos.x, pos.y, pos.z, (this.rig.mount ? 3 : 1.7) * this.rig.root.scale.x, 0.72 * k);
+      ctx.fx.contactShadow(pos.x, pos.y, pos.z, (this.rig.mount ? 3 : 1.7) * this.rig.root.scale.x, 0.72 * k, (e.flags & VF_AIRBORNE) !== 0);
     }
     // far LOD (the local hero never; hysteresis so it does not flicker at the threshold)
     this.farLod = !isLocal && farBody(isHero, dist, lodScale, this.farLod);

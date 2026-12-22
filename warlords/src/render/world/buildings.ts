@@ -760,7 +760,8 @@ export function buildHouse(c: PropCtx): void {
   }
   // eave lanterns on city houses
   if ((v === 0 || v === 2) && c.rand() < 0.5) {
-    const ly = Math.min(wallH, storey) - 0.45;
+    // under the main eaves: over the heads of people at the door, whom they must not hide
+    const ly = wallH - 0.45;
     lantern(c, -dw / 2 - 0.5, ly, -hz - 0.45, 0.2);
     lantern(c, dw / 2 + 0.5, ly, -hz - 0.45, 0.2);
   }

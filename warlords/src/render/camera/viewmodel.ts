@@ -348,7 +348,7 @@ export class ViewModel {
   private held: Held | null = null;
   private hands: THREE.Mesh | null = null;
   private handsLeft: THREE.Mesh | null = null;
-  private handGeo: THREE.BufferGeometry | null = null;
+  private readonly handCache = new Map<string, THREE.BufferGeometry>();
   private warmArt: THREE.Material | null = null;
   private handKey = '';
   private readonly cur = pose(0, 0, 0);
@@ -610,8 +610,15 @@ export class ViewModel {
     if (key === this.handKey) return;
     this.handKey = key;
     this.dropHands();
-    const geo = buildHands(h.hold, h.info.fore, handColorsOf(heroId));
-    this.handGeo = geo;
+    // the last few pairs are kept: swapping back and forth between two weapons builds nothing
+    const geo = this.handCache.get(key) ?? buildHands(h.hold, h.info.fore, handColorsOf(heroId));
+    this.handCache.delete(key);
+    this.handCache.set(key, geo);
+    for (const [k, g] of this.handCache) {
+      if (this.handCache.size <= 4) break;
+      g.dispose();
+      this.handCache.delete(k);
+    }
     this.hands = new THREE.Mesh(geo, handMaterial());
     this.hands.name = 'viewmodelHands';
     this.hands.frustumCulled = false;
@@ -626,9 +633,7 @@ export class ViewModel {
   private dropHands(): void {
     this.hands?.removeFromParent();
     this.handsLeft?.removeFromParent();
-    this.handGeo?.dispose();
     this.hands = this.handsLeft = null;
-    this.handGeo = null;
   }
 
   private dropWeapon(): void {
@@ -669,6 +674,8 @@ export class ViewModel {
   dispose(): void {
     this.dropWeapon();
     this.dropHands();
+    for (const g of this.handCache.values()) g.dispose();
+    this.handCache.clear();
     this.handKey = '';
     this.warmArt?.dispose();
     this.warmArt = null;

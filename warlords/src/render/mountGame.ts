@@ -13,6 +13,7 @@ import type { EntityId, GameEvent } from '../core/types';
 import { InputController } from '../game/input';
 import { GameRenderer } from './renderer';
 import { FrameLimiter } from './frameCap';
+import { ATLAS_STEPS } from './core/textures';
 import type { ViewSource } from './view';
 
 export type LoadStage = 'scene' | 'models' | 'shaders' | 'warmup' | 'ready' | 'failed';
@@ -177,8 +178,20 @@ export function mountGameView(container: HTMLElement, viewSource: ViewSource, op
     if (build()) primeFrames();
     start();
   } else {
-    afterPaint(() => {
-      if (disposed) return;
+    // the painted atlases first, one per turn: the loading bar and the network keep breathing
+    const paintThen = (i: number, then: () => void): void =>
+      afterPaint(() => {
+        if (disposed) return;
+        const step = ATLAS_STEPS[i];
+        if (!step) return then();
+        try {
+          step();
+        } catch (err) {
+          console.error('[render] atlas failed', err);
+        }
+        paintThen(i + 1, then);
+      });
+    paintThen(0, () => {
       if (!build()) return;
       setProgress({ progress: 0.62, stage: 'models' });
       afterPaint(() => {

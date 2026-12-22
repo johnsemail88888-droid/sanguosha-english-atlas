@@ -1,5 +1,6 @@
 // Shared materials. Static world geometry uses ONE vertex-coloured standard
 // material (so merged chunks batch well); vegetation adds a cheap wind sway.
+import { releaseParticleTextures } from './textures';
 import * as THREE from 'three';
 import { disposeWorldArt } from './worldArt';
 import { disposeStructureMaterial } from './structureMaterial';
@@ -222,4 +223,5 @@ export function disposeSharedMaterials(): void {
   disposeStructureMaterial();
   disposeFoliageMaterials();
   disposeWorldArt();
+  releaseParticleTextures();
 }
