@@ -1020,6 +1020,7 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       // nothing to do: no button (things on the ground are rows of the pickup list)
       const shown = kind !== null && kind !== 'pickup' && kind !== 'full';
       setClass(interact, 'idle', !shown);
+      setClass(container, 'can-use', shown);
       if (!shown) return;
       labelFor(interact, 'interact');
       setClass(interact, 'ready', kind !== 'selfRevive');
@@ -1066,7 +1067,7 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       if (holdAimTimer !== null) clearTimeout(holdAimTimer);
       sink.setHeld('ads', false);
       for (const c of cleanup) c();
-      container.classList.remove('free-look', 'loot-open', 'fighting');
+      container.classList.remove('free-look', 'loot-open', 'can-use', 'fighting');
       sink.setTouchMode(false);
       el.remove();
     },
