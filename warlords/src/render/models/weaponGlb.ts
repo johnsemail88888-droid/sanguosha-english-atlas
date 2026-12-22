@@ -20,8 +20,7 @@ import type { WeaponModel, WeaponModelInfo } from './weapons';
 import { buildProceduralWeapon, cloneKeepingDefines, hasWeaponArt, registerWeaponArt } from './weapons';
 import { buildLod, loadGltf, modelUrl, modelUrlSync } from './glb';
 import { assetList, assetListSync } from '../../game/assets';
-import { CHARACTER_FOG_MAX } from '../core/materials';
-import { useSkyArtFog } from '../core/skyArtFog';
+import { CHARACTER_FOG_MAX, useCharacterLook } from '../core/materials';
 import { capTexture } from '../core/gltfLoader';
 import { worldArtQuality } from '../core/worldArt';
 import { qualityPreset } from '../quality';
@@ -333,7 +332,11 @@ export function prepareWeaponArt(id: string, cal: WeaponGlbCal, scene: THREE.Obj
   const held = cloneKeepingDefines(material);
   held.name = 'weaponArtHeld';
   held.defines = { ...held.defines, FOG_MAX: CHARACTER_FOG_MAX.toFixed(2) };
-  useSkyArtFog(held, 'weaponArtHeld');
+  // steel, gilding and lacquer read from the paint, like the hands that hold it
+  held.userData.wear = [0.75, 0.9, 0.6];
+  held.userData.gun = true;
+  held.userData.relief = qualityPreset(worldArtQuality()).post;
+  useCharacterLook(held, 'weaponArtHeld');
   // the loader's own materials are dropped (the texture lives on in ours)
   scene.traverse((o) => {
     const mesh = o as THREE.Mesh;

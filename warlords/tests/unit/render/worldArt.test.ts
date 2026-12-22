@@ -430,7 +430,9 @@ describe('world art: prop models', () => {
   const prop = (type: MapProp['type'], variant = 0, extra: Partial<MapProp> = {}): MapProp => ({ type, x: 12, y: 3, z: -7, rot: 0.6, sx: 4, sy: 6, sz: 3, variant, ...extra });
 
   it('maps prop types / variants to shipped models', () => {
-    expect(glbPropKind(prop('tree'))).toBe('tree');
+    expect(glbPropKind(prop('rock'))).toBe('rock');
+    // plants are painted leaf cards (world/foliage.ts): their models are not used any more
+    for (const t of ['tree', 'pine', 'bamboo'] as const) expect(glbPropKind(prop(t))).toBeNull();
     expect(glbPropKind(prop('tent', 2))).toBe('nanmanTent'); // the Nanman camp's hut
     expect(glbPropKind(prop('tent', 0))).toBe('tent');
     expect(glbPropKind(prop('barricade', 1))).toBe('barricade');
@@ -905,14 +907,18 @@ describe('world art: art paths (models and textures listed)', () => {
     });
     expect(models).toBeInstanceOf(PropCuller);
     expect(kinds.has('tent')).toBe(true);
-    expect(kinds.has('tree')).toBe(true);
+    expect(kinds.has('rock')).toBe(true);
     expect(kinds.has('barricade')).toBe(false);
+    // the painted plants stay in the nature meshes: no tree model is loaded over them
+    expect(kinds.has('tree')).toBe(false);
+    for (const n of ['nature_broad', 'nature_willow', 'nature_pine', 'nature_bamboo']) expect(after).toContain(n);
     // one mesh per kind (+ one far LOD for the dense kinds), not one per map cell
     const perKind = new Map<string, number>();
     models!.children.forEach((c) => perKind.set(c.name, (perKind.get(c.name) ?? 0) + 1));
     for (const n of perKind.values()) expect(n).toBe(1);
     expect(farMeshes).toBeGreaterThan(0);
-    // trees / rocks left the procedural nature meshes
+    // rocks left the procedural nature meshes
+    expect(after.some((n) => n.startsWith('nature_rock'))).toBe(false);
     expect(w.stats.instanced).not.toBe(instancedBefore);
     expect(w.stats.failed).toBe(0);
     w.dispose();

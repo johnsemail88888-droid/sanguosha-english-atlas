@@ -35,8 +35,9 @@ import * as THREE from 'three';
 import type { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetList, assetListSync } from '../../game/assets';
 import { withCdnFallback } from '../../game/assetCdn';
-import { CHARACTER_FOG_MAX } from '../core/materials';
-import { useSkyArtFog } from '../core/skyArtFog';
+import { CHARACTER_FOG_MAX, useCharacterLook } from '../core/materials';
+import { DEFAULT_WEAR, WEAR } from '../core/characterLook';
+import { curlFingers, refineBody } from './refine';
 import { capTexture } from '../core/gltfLoader';
 import { worldArtQuality } from '../core/worldArt';
 import { qualityPreset } from '../quality';
@@ -124,6 +125,8 @@ export interface CharTemplate {
    * far from the camera. Null when simplification is unavailable.
    */
   lod: THREE.BufferGeometry | null;
+  /** middle distance: the file's own triangles (mesh.geometry is the finer close-up mesh); null = same as close up */
+  mid?: THREE.BufferGeometry | null;
 }
 
 /** Triangle target of the far LOD (fraction of the full mesh; seams usually stop it earlier). */
@@ -640,22 +643,34 @@ function prepare(url: string, gltf: GLTF, clone: (o: THREE.Object3D) => THREE.Ob
   for (const b of m.skeleton.bones) rest.set(b.name, { p: b.position.clone(), q: b.quaternion.clone() });
   // plain lit material: the loader's is emissive = base colour (a flat, unlit look) and fully metallic
   const src = m.material as THREE.MeshStandardMaterial;
+  // smooth normals, round close-up mesh, baked occlusion (heroes everywhere, troops from 均衡 up)
+  const tier = qualityPreset(worldArtQuality());
+  const troop = url.includes('/troops/');
+  curlFingers(m);
+  const refined = refineBody(m.geometry, !troop || tier.post);
+  if (refined) {
+    m.geometry.dispose();
+    m.geometry = refined.near;
+  }
   // sized for the quality tier in use (phones: 512², ¼ of a hero's GPU memory)
   const map = src.map ? capTexture(src.map, qualityPreset(worldArtQuality()).charTexture) : null;
   if (map) map.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.MeshStandardMaterial({ map, roughness: 0.78, metalness: 0.04 });
   material.name = 'glbCharacter';
   // fog never hides a character completely (same as the procedural characters)
-  material.defines = { FOG_MAX: CHARACTER_FOG_MAX.toFixed(2) };
+  material.defines = { FOG_MAX: CHARACTER_FOG_MAX.toFixed(2), ...(refined ? { LK_AO: '' } : {}) };
+  const name = /([^/]+)\.glb/.exec(url)?.[1] ?? '';
+  material.userData.wear = WEAR[name] ?? DEFAULT_WEAR;
+  material.userData.relief = tier.post;
   // painted-sky fog colour like the world around it (instances clone the hook)
-  useSkyArtFog(material, 'glbCharacter');
+  useCharacterLook(material, 'glbCharacter');
   src.dispose();
   m.material = material;
   m.castShadow = true;
   m.receiveShadow = false;
   // the clip baked into every file ('Armature|clip0|baselayer', 0.3 s) is unused
   gltf.animations.length = 0;
-  return { url, scene, mesh: m, material, rest, unit, landmarks, cloneScene: clone, lod: null };
+  return { url, scene, mesh: m, material, rest, unit, landmarks, cloneScene: clone, lod: null, mid: refined && refined.mid !== refined.near ? refined.mid : null };
 }
 
 type Simplifier = (typeof import('three/addons/libs/meshopt_simplifier.module.js'))['MeshoptSimplifier'];
@@ -762,7 +777,7 @@ export function loadCharTemplate(path: string): Promise<CharTemplate | null> {
       try {
         const [{ clone }, gltf] = await Promise.all([sharedGltf(), loadGltf(url)]);
         const t = prepare(url, gltf, clone);
-        if (t) t.lod = await buildLod(t.mesh.geometry).catch(() => null);
+        if (t) t.lod = await buildLod(t.mid ?? t.mesh.geometry).catch(() => null);
         else if (!hasSkin(gltf.scene)) {
           // no auto-rig at all: a rigid body (a rig that is merely incomplete stays procedural)
           const r = prepareRigid(url, gltf.scene);
@@ -818,6 +833,7 @@ export function evictUnusedTemplates(): number {
   for (const [path, t] of ready) {
     if (!t || refs.has(t)) continue;
     t.lod?.dispose();
+    t.mid?.dispose();
     t.mesh.geometry.dispose();
     t.material.map?.dispose();
     t.material.dispose();

@@ -12,6 +12,7 @@ import {
   VF_BOOSTED,
   VF_BURNING,
   VF_CHARMED,
+  VF_AIRBORNE,
   VF_DEAD,
   VF_DOWNED,
   VF_EXPOSED,
@@ -35,7 +36,7 @@ import type { EntityCtx } from './context';
 import { CAM_FADE_HIDDEN, cameraFadeTarget, type CamFadeOptions } from './camFade';
 import { LOS_MAX_AGE_HERO, LosCache, needsLos, overheadTarget, stepOcclusion, type OverheadVisibility } from './occlusion';
 import { displayName } from '../../game/names';
-import { animDue, animStride, farBody, inViewSides } from './lod';
+import { animDue, animStride, closeBody, farBody, inViewSides } from './lod';
 
 const _v = new THREE.Vector3();
 const _losTop = new THREE.Vector3();
@@ -47,7 +48,7 @@ const EMISSIVE = {
   boost: new THREE.Color(0.45, 0.08, 0.02),
   charm: new THREE.Color(0.45, 0.1, 0.3),
   stealth: new THREE.Color(0.1, 0.3, 0.5),
-  hit: new THREE.Color(0.8, 0.15, 0.1),
+  hit: new THREE.Color(0.5, 0.06, 0.035),
   none: new THREE.Color(0, 0, 0),
 };
 const WHITE = new THREE.Color(1, 1, 1);
@@ -57,6 +58,8 @@ const ICE = new THREE.Color(0.72, 0.88, 1.25);
 export const HERO_SHADOW_DIST = 60;
 /** Troops / NPCs cast shadows within this distance (m) of the camera. */
 export const TROOP_SHADOW_DIST = 25;
+/** Without shadow maps characters get a soft contact shadow up to this distance (m). */
+export const CONTACT_SHADOW_DIST = 70;
 /** Held weapons (a separate shadow draw on AI-art bodies) cast shadows within these distances (m). */
 export const HERO_WEAPON_SHADOW_DIST = 20;
 export const TROOP_WEAPON_SHADOW_DIST = 8;
@@ -111,6 +114,7 @@ export class CharacterView {
   /** dt accumulated while a far hero skips animation frames */
   private animDt = 0;
   private farLod = false;
+  private closeLod = true;
   // per-frame scratch (no allocations in update)
   private readonly rigIn: RigUpdate = { speed: 0, moveX: 0, moveZ: 0, pitch: 0, flags: 0 };
   private readonly plateData: PlateData = {
@@ -277,9 +281,15 @@ export class CharacterView {
     this.rig.setXray((e.flags & VF_EXPOSED) !== 0 && !isLocal && (e.flags & VF_DEAD) === 0);
     const shadow = ctx.shadows && dist < (isHero ? HERO_SHADOW_DIST : TROOP_SHADOW_DIST);
     this.rig.setShadows(shadow, shadow && dist < (isHero ? HERO_WEAPON_SHADOW_DIST : TROOP_WEAPON_SHADOW_DIST));
+    // tiers without shadow maps (流畅 / 极速): a soft contact shadow keeps the feet on the ground
+    if (!ctx.shadows && dist < CONTACT_SHADOW_DIST && !(e.flags & VF_STEALTH)) {
+      const k = Math.min(1, (CONTACT_SHADOW_DIST - dist) / 15);
+      ctx.fx.contactShadow(pos.x, pos.y, pos.z, (this.rig.mount ? 3 : 1.7) * this.rig.root.scale.x, 0.72 * k, (e.flags & VF_AIRBORNE) !== 0);
+    }
     // far LOD (the local hero never; hysteresis so it does not flicker at the threshold)
     this.farLod = !isLocal && farBody(isHero, dist, lodScale, this.farLod);
-    this.rig.setLod(this.farLod);
+    this.closeLod = isLocal || closeBody(isHero, dist, lodScale, this.closeLod);
+    this.rig.setLod(this.farLod, this.closeLod);
     this.applyTint(e.flags, dt, ctx.time, isLocal);
     const inSquad = ctx.squad.has(e.id);
     // characters hugging the camera, your own soldiers filling the view, and anyone

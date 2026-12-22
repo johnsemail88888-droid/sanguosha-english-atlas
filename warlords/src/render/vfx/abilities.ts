@@ -59,7 +59,8 @@ const sweep = (color: THREE.Color, arcDeg: number, range: number): AbilityVfxFn 
   const yaw = Math.atan2(-ctx.dir.x, -ctx.dir.z);
   ctx.fx.slash(p.clone().setY(p.y - 0.3), yaw, range, arcDeg, color);
   ctx.fx.slash(p.clone().setY(p.y + 0.1), yaw, range * 0.8, arcDeg * 0.9, C(2, 2, 2));
-  ctx.fx.burst(p, { count: 18, tex: PT.glow, color, dir: ctx.dir, spread: 0.9, speed: [3, 8], life: [0.3, 0.6], size: [0.14, 0.04], drag: 3 });
+  ctx.fx.burst(p, { count: 13, tex: PT.glow, color, dir: ctx.dir, spread: 0.9, speed: [3, 8], life: [0.3, 0.6], size: [0.14, 0.04], drag: 3 });
+  ctx.fx.strokes(p, { count: 5, color: FX_COLORS.sumi, size: 0.5, speed: [7, 13], dir: ctx.dir, spread: 0.8 });
 };
 
 const shout = (color: THREE.Color, range: number): AbilityVfxFn => (ctx) => {
@@ -130,7 +131,7 @@ const slamFlavour: AbilityVfxFn = (ctx) => {
 const baguaFlavour: AbilityVfxFn = (ctx) => {
   const p = ctx.point ?? ctx.srcPos;
   if (!p) return;
-  ctx.fx.burst(p.clone().setY(ctx.fx.groundY(p.x, p.z) + 0.15), { count: 1, tex: PT.bagua, color: C(1.6, 1.3, 0.6), speed: [0, 0], life: [1.2, 1.4], size: [7, 7.5], alpha: 0.9, spin: 0.6 });
+  ctx.fx.decal(p.clone().setY(ctx.fx.groundY(p.x, p.z) + 0.1), PT.bagua, C(1.6, 1.3, 0.6), 7, 1.4, 0.9, true);
   ctx.fx.genericAbility(p, C(1.6, 1.3, 0.6), 7);
 };
 

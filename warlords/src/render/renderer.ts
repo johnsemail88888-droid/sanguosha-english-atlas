@@ -30,6 +30,7 @@ import { PostChain } from './scene/post';
 import { installSkyFog } from './scene/skyfog';
 import { DepthCuller } from './scene/depthCull';
 import { buildWorld, type WorldBuild } from './world/world';
+import { surfaceAt } from './vfx/surfaces';
 import { FireSystem } from './world/fires';
 import { GrassField } from './scene/grass';
 import { PickWorld } from './camera/pick';
@@ -296,6 +297,7 @@ export class GameRenderer {
     this.scene.add(this.grass.mesh);
     this.fx = new Effects(this.scene, this.preset.vfxLights);
     this.fx.groundY = (x, z) => this.pickWorld.groundHeight(x, z);
+    this.fx.surfaceAt = (x, y, z) => surfaceAt(map, x, y, z, this.pickWorld.groundHeight(x, z));
     this.fx.entityPos = (id, out) => {
       const c = this.entities.character(id);
       if (!c) return false;
@@ -426,7 +428,7 @@ export class GameRenderer {
     const focus = localEnt ? _v.set(localEnt.x, localEnt.y, localEnt.z) : _v.copy(this.camera.position);
     this.lights.follow(focus);
     this.fires.update(d, this.camera.position, this.time);
-    this.grass.update(this.camera.position);
+    this.grass.update(this.camera.position, this.camera);
     this.zone.update(view.zone(), this.camera.position, d);
     this.fx.update(d);
     this.damagePulse = Math.max(0, this.damagePulse - d * 1.6);
@@ -1238,6 +1240,7 @@ export class GameRenderer {
     // then apply from that switch or the next match on.
     if (!this.lightSlots || shadowsChanged) this.lightSlots = { fires: p.brazierLights, vfx: p.vfxLights };
     this.fires.setLightCount(this.lightSlots.fires);
+    this.fires.setAmbient(p.particles);
     this.grass.setDensity(p.grass);
     this.fx.setBudget(p.particles, this.lightSlots.vfx);
     // mid-match: bloom's programs compile over the next frames, not in one

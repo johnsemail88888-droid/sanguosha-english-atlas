@@ -8,7 +8,7 @@
 // (see CROSS-AREA note in the report): roads are reconstructed from gates,
 // bridges and quays; an optional `map.roads` list is honoured when present.
 import type { MapData, MapProp } from '../../core/map';
-import { fbm2, valueNoise2 } from '../core/noise';
+import { fbm2, hash2, valueNoise2 } from '../core/noise';
 
 /** Floats per vertex in the splat array: dirt, paving, mud, dryness. */
 export const SPLAT_STRIDE = 4;
@@ -352,4 +352,226 @@ export function splatAt(g: GroundSplat, x: number, z: number, out: Float32Array 
     const v = g.splat;
     out[i] = (v[a + i] * (1 - tx) + v[b + i] * tx) * (1 - tz) + (v[c + i] * (1 - tx) + v[d + i] * tx) * tz;
   }
+}
+
+// ── ground map: contact shade, noise and road profile baked into one small texture ──────────
+
+/** Texels per side of the baked ground map (0.5 m on the 320 m map: bilinear filtering does the rest). */
+export const GROUND_MAP_N = 640;
+/** Metres of lateral road distance that the ground map's alpha spans (1 = this far or no road). */
+export const ROAD_LATERAL_M = 8;
+/** Horizontal direction towards the low sun (lights.ts SUN_DIR): contact shade leans away from it. */
+const SUN_X = -0.864;
+const SUN_Z = 0.504;
+
+/** Something standing on the ground: a rotated rectangle or a disc that darkens the earth around its foot. */
+export interface ContactShape {
+  x: number;
+  z: number;
+  /** half extents (a disc: hx = radius, hz = 0, disc = true) */
+  hx: number;
+  hz: number;
+  rot: number;
+  disc: boolean;
+  /** metres over which the shade fades outside the foot */
+  reach: number;
+  /** darkness at the foot (0..1) */
+  strength: number;
+}
+
+/** The footprints that darken the ground (pure; from the map's props only, so every peer and tier agrees). */
+export function contactShapes(map: MapData): ContactShape[] {
+  const out: ContactShape[] = [];
+  const box = (p: MapProp, hx: number, hz: number, reach: number, strength: number): void => {
+    out.push({ x: p.x, z: p.z, hx, hz, rot: p.rot, disc: false, reach, strength });
+  };
+  const disc = (p: MapProp, r: number, reach: number, strength: number): void => {
+    out.push({ x: p.x, z: p.z, hx: r, hz: 0, rot: 0, disc: true, reach, strength });
+  };
+  for (const p of map.props) {
+    const hx = p.sx / 2;
+    const hz = p.sz / 2;
+    switch (p.type) {
+      case 'wall':
+      case 'gateTower':
+        box(p, hx, hz, 3.4, 0.78);
+        break;
+      case 'palace':
+        box(p, hx + 0.6, hz + 0.6, 4, 0.8);
+        break;
+      case 'house':
+      case 'watchtower':
+      case 'pavilion':
+        box(p, hx, hz, 2.8, 0.78);
+        break;
+      case 'stairs':
+        box(p, hx, hz, 1.6, 0.6);
+        break;
+      case 'tent':
+        box(p, hx * 0.9, hz * 0.9, 2, 0.75);
+        break;
+      case 'ruin':
+        box(p, hx, hz, 1.6, 0.6);
+        break;
+      case 'crateStack':
+      case 'barricade':
+        box(p, hx * 0.9, hz * 0.9, 1.2, 0.72);
+        break;
+      case 'statue':
+        disc(p, Math.max(hx, hz), 1.3, 0.72);
+        break;
+      case 'rock':
+        disc(p, Math.max(hx, hz) * 0.82, Math.min(3, 0.7 + Math.max(p.sx, p.sz) * 0.32), 0.74);
+        break;
+      case 'tree':
+        // the trunk's foot, and the canopy's soft pool of shade
+        disc(p, 0.3, 1.5, 0.6);
+        disc(p, 0, hx * 1.25, 0.34);
+        break;
+      case 'pine':
+        disc(p, 0.25, 1.2, 0.58);
+        disc(p, 0, hx * 1.2, 0.34);
+        break;
+      case 'bamboo':
+        disc(p, hx * 0.55, 1.6, 0.58);
+        break;
+      case 'brazier':
+        disc(p, 0.4, 0.9, 0.6);
+        break;
+      case 'banner':
+        disc(p, 0.15, 0.6, 0.5);
+        break;
+      default:
+        break;
+    }
+  }
+  return out;
+}
+
+/** Contact shade (0 none … 1) of one shape at (x, z). */
+export function contactAt(s: ContactShape, x: number, z: number): number {
+  // evaluated a little towards the sun: the shade gathers on the far side of the foot
+  const k = 0.22 * s.reach;
+  const ox = x + SUN_X * k - s.x;
+  const oz = z + SUN_Z * k - s.z;
+  let d: number;
+  if (s.disc) d = Math.sqrt(ox * ox + oz * oz) - s.hx;
+  else {
+    const c = Math.cos(s.rot);
+    const sn = Math.sin(s.rot);
+    const ax = Math.abs(ox * c - oz * sn) - s.hx;
+    const az = Math.abs(ox * sn + oz * c) - s.hz;
+    d = ax > 0 && az > 0 ? Math.sqrt(ax * ax + az * az) : Math.max(ax, az);
+  }
+  if (d >= s.reach) return 0;
+  const t = 1 - Math.max(0, d) / s.reach;
+  return s.strength * t * t;
+}
+
+export interface GroundMap {
+  /** n × n RGBA8: contact shade, edge noise, broad noise, lateral road distance / ROAD_LATERAL_M */
+  data: Uint8Array;
+  n: number;
+  size: number;
+}
+
+/**
+ * Bake the ground map. One bilinear read of it per pixel replaces the four value
+ * noises the ground shader used to evaluate, and brings the contact shade and the
+ * distance to the road's centre line (wheel ruts) for nothing.
+ */
+export function bakeGroundMap(map: MapData, stamps: GroundStamp[] = groundStamps(map), shapes: ContactShape[] = contactShapes(map), n = GROUND_MAP_N): GroundMap {
+  const data = new Uint8Array(n * n * 4);
+  const px = map.size / n;
+  const half = map.size / 2;
+  const at = (i: number): number => -half + (i + 0.5) * px;
+  const e1 = noiseGrid(n, px * 0.23, 0, 0);
+  const e2 = noiseGrid(n, px * 0.9, 11, 5);
+  const m1 = noiseGrid(n, px * 0.013, 5, 9);
+  const m2 = noiseGrid(n, px * 0.041, 2, 31);
+  for (let k = 0; k < n * n; k++) {
+    data[k * 4 + 1] = Math.round(255 * (e1[k] * 0.65 + e2[k] * 0.35));
+    data[k * 4 + 2] = Math.round(255 * (m1[k] * 0.6 + m2[k] * 0.4));
+    data[k * 4 + 3] = 255;
+  }
+  const idx = (v: number): number => Math.min(n, Math.max(0, Math.floor((v + half) / px)));
+  for (const s of shapes) {
+    const r = (s.disc ? s.hx : Math.hypot(s.hx, s.hz)) + s.reach * 1.25;
+    for (let j = idx(s.z - r), j1 = idx(s.z + r + px); j < j1; j++)
+      for (let i = idx(s.x - r), i1 = idx(s.x + r + px); i < i1; i++) {
+        const c = contactAt(s, at(i), at(j));
+        if (c <= 0) continue;
+        const o = (j * n + i) * 4;
+        // shades overlap like washes: they darken each other, never past full
+        data[o] = Math.round(255 * (1 - (1 - data[o] / 255) * (1 - c)));
+      }
+  }
+  for (const s of stamps) {
+    if (!s.road || s.kind !== 'capsule') continue;
+    const dx = s.bx - s.ax;
+    const dz = s.bz - s.az;
+    const len = Math.hypot(dx, dz) || 1;
+    const R = s.r + 1;
+    for (let j = idx(s.minZ - 1), j1 = idx(s.maxZ + 1 + px); j < j1; j++)
+      for (let i = idx(s.minX - 1), i1 = idx(s.maxX + 1 + px); i < i1; i++) {
+        const x = at(i) - s.ax;
+        const z = at(j) - s.az;
+        const u = (x * dx + z * dz) / len;
+        if (u < -1 || u > len + 1) continue;
+        const lat = Math.abs(x * dz - z * dx) / len;
+        if (lat > R) continue;
+        const o = (j * n + i) * 4 + 3;
+        data[o] = Math.min(data[o], Math.round((255 * Math.min(ROAD_LATERAL_M, lat)) / ROAD_LATERAL_M));
+      }
+  }
+  return { data, n, size: map.size };
+}
+
+/** Value noise over a texel grid (row-wise lattice reuse: far cheaper than n² valueNoise2 calls). */
+function noiseGrid(n: number, step: number, ox: number, oz: number): Float32Array {
+  const out = new Float32Array(n * n);
+  const cells = Math.ceil(n * step) + 2;
+  const row = (iz: number): Float32Array => {
+    const r = new Float32Array(cells + 1);
+    for (let i = 0; i <= cells; i++) r[i] = hash2(i + ox * 57, iz + oz * 131);
+    return r;
+  };
+  let iz = -1;
+  let a = row(0);
+  let b = a;
+  for (let j = 0; j < n; j++) {
+    const z = j * step;
+    const z0 = Math.floor(z);
+    if (z0 !== iz) {
+      a = iz >= 0 && z0 === iz + 1 ? b : row(z0);
+      b = row(z0 + 1);
+      iz = z0;
+    }
+    const f = z - z0;
+    const fz = f * f * (3 - 2 * f);
+    for (let i = 0; i < n; i++) {
+      const x = i * step;
+      const x0 = Math.floor(x);
+      const g = x - x0;
+      const fx = g * g * (3 - 2 * g);
+      const p = a[x0] + (a[x0 + 1] - a[x0]) * fx;
+      const q = b[x0] + (b[x0 + 1] - b[x0]) * fx;
+      out[j * n + i] = p + (q - p) * fz;
+    }
+  }
+  return out;
+}
+
+/** Bilinear read of one ground-map channel (0..1) at a world point; clamps at the map's edge. */
+export function groundMapAt(g: GroundMap, x: number, z: number, ch: number): number {
+  const n = g.n;
+  const fx = Math.min(n - 1.001, Math.max(0, ((x + g.size / 2) / g.size) * n - 0.5));
+  const fz = Math.min(n - 1.001, Math.max(0, ((z + g.size / 2) / g.size) * n - 0.5));
+  const ix = Math.floor(fx);
+  const iz = Math.floor(fz);
+  const tx = fx - ix;
+  const tz = fz - iz;
+  const o = (iz * n + ix) * 4 + ch;
+  const d = g.data;
+  return ((d[o] * (1 - tx) + d[o + 4] * tx) * (1 - tz) + (d[o + n * 4] * (1 - tx) + d[o + n * 4 + 4] * tx) * tz) / 255;
 }
