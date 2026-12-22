@@ -1004,7 +1004,8 @@ export class Hud {
       name: ev.name ?? entityLabel(this.view, ev.target, lang)?.name ?? `#${ev.target}`,
       heroId: ev.heroId ?? entityLabel(this.view, ev.target, lang)?.heroId,
       kingdom: this.view.players().find((p) => p.entityId === ev.target)?.kingdom,
-      role: ev.role,
+      // (two open armies: the flags say enough)
+      role: this.isOpen() ? undefined : ev.role,
     };
     const killer = this.party(ev.killer, lang);
     const mine = ev.killer !== undefined && ev.killer === myId;
@@ -1521,7 +1522,7 @@ export class Hud {
       delete this.el.dataset.guide;
       if (this.guideTimer !== null) clearTimeout(this.guideTimer);
       this.guideTimer = null;
-    }, this.view.local()?.role, { players: this.view.players(), mode: this.session.lobby?.settings.mode });
+    }, this.view.local()?.role, { players: this.view.players(), mode: this.session.lobby?.settings.mode }, this.isOpen());
     this.guide = card;
     this.guideFit = '';
     this.guideRefits = 0;

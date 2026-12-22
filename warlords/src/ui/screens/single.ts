@@ -72,7 +72,7 @@ function riverCard(ctx: UiCtx): HTMLElement {
     ),
     h('div', { class: 'rv-actions' },
       button(tx('自由练习', 'Free practice'), () => ctx.startRiver?.(true), { cls: 'dark', sfx: 'confirm' }),
-      button(tx('开战', 'Fight'), () => ctx.startRiver?.(), { cls: 'gold big', sfx: 'confirm' }),
+      button(tx('开战', 'Fight'), () => ctx.startRiver?.(), { cls: 'big', sfx: 'confirm' }),
     ),
   );
 }

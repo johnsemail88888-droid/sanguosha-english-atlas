@@ -156,6 +156,13 @@ export function guideRole(role: RoleId, table: TableFacts, lang: 'zh' | 'en'): G
   }
 }
 
+/** 演武场·水战: nothing is hidden there, so the card says what the river is good for instead. */
+export function riverGuide(lang: 'zh' | 'en'): GuideRole {
+  return lang === 'en'
+    ? { win: 'Knock out more of them than they of you, in four minutes', who: 'Shoot a lantern: grass and boats burn. Cut a chain and the next boat is saved', first: 'The rope bridge can be shot down. Hold use at the altar drum to turn the wind' }
+    : { win: '四分钟内，比对面多击倒几个人', who: '打灯笼点着草和船；打断铁索，后面的船就烧不到', first: '索桥打得断；到祭坛按住互动擂鼓，火会跟着风掉头' };
+}
+
 /** The card's lines as shown (touch: the shorter wording where there is one). */
 export function guideLines(touch: boolean, lang: 'zh' | 'en'): { touch?: TouchKey; keys: string[]; text: string; extra?: true }[] {
   return LINES.filter((l) => !(touch && l.noTouch)).map((l) => ({
@@ -170,7 +177,7 @@ export function guideLines(touch: boolean, lang: 'zh' | 'en'): { touch?: TouchKe
  * The hint card, for `role` when it is known (`table`: the public role counts). `onClose` runs once when it is dismissed (button, ✕ or timeout).
  * Showing it counts one match; "don't show again" ends the series.
  */
-export function createGuideCard(touch: boolean, onClose: () => void, role?: RoleId, table?: TableFacts): HTMLElement {
+export function createGuideCard(touch: boolean, onClose: () => void, role?: RoleId, table?: TableFacts, river = false): HTMLElement {
   save(guideCount() + 1);
   let closed = false;
   const close = (never: boolean): void => {
@@ -202,19 +209,19 @@ export function createGuideCard(touch: boolean, onClose: () => void, role?: Role
     ev.stopPropagation();
     close(false);
   });
-  const g = role && table ? guideRole(role, table, en ? 'en' : 'zh') : null;
+  const g = river ? riverGuide(en ? 'en' : 'zh') : role && table ? guideRole(role, table, en ? 'en' : 'zh') : null;
   const card = h('div', { class: 'hud-guide sg-panel sg-corners', role: 'note' },
     x,
-    h('h3', { class: 'sg-h3' }, g && role ? [roleSeal(role, '1.35em'), ' ', tx('你是{r}', 'Your role: {r}', { r: roleName(role) })] : t('guide.title')),
+    h('h3', { class: 'sg-h3' }, river ? tx('演武场·水战', 'River Battle') : g && role ? [roleSeal(role, '1.35em'), ' ', tx('你是{r}', 'Your role: {r}', { r: roleName(role) })] : t('guide.title')),
     g
       ? h('ul', { class: 'gd-role' },
           h('li', null, h('b', null, tx('怎么赢', 'To win')), h('span', null, g.win)),
-          h('li', null, h('b', null, tx('谁是谁', 'Who')), h('span', null, g.who)),
-          h('li', null, h('b', null, tx('先做啥', 'First')), h('span', null, g.first)),
+          h('li', null, h('b', null, river ? tx('试试看', 'Try') : tx('谁是谁', 'Who')), h('span', null, g.who)),
+          h('li', null, h('b', null, river ? tx('还有', 'And') : tx('先做啥', 'First')), h('span', null, g.first)),
         )
       : null,
     h('ul', { class: 'gd-list' },
-      guideLines(touch, en ? 'en' : 'zh').map((l) =>
+      guideLines(touch, en ? 'en' : 'zh').filter((l) => !(river && l.keys[0] === 'T')).map((l) =>
         h('li', l.extra ? { class: 'extra' } : null, h('span', { class: 'keys' }, keysOf(l)), h('span', null, l.text)),
       ),
     ),
