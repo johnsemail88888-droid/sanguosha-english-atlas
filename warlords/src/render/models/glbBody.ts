@@ -244,7 +244,10 @@ export class GlbBody {
     if (hold === 'bow') fore = main.mesh.userData.weaponArt && main.info.fore ? main.info.fore.clone().add(DRAW_WRIST) : null;
     else fore = main.info.fore?.clone() ?? (hold === 'pistol' ? PISTOL_CUP.clone() : null);
     const foreInHand = fore ? fore.divideScalar(this.unitM).applyQuaternion(g.q).add(g.p) : null;
-    this.attach = { hand: g.hand, dirInHand, foreInHand, originInHand: g.p.clone(), grip: g.q.clone(), gripL: null };
+    this.attach = { hand: g.hand, dirInHand, foreInHand, originInHand: g.p.clone(), grip: g.q.clone(), gripL: null, support: null };
+    const lh = this.template.hands?.Left;
+    const rest = this.template.rest.get('LeftHand');
+    if (fore && hold !== 'bow' && lh && rest) this.attach.support = { ...lh, rest: rest.q, cup: hold === 'pistol' };
     if (akimbo) {
       // the left gun is the right one mirrored (its ejection side / ornaments face out)
       const gl = gripFor(this.template, hold, true);

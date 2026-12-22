@@ -37,7 +37,7 @@ import { assetList, assetListSync } from '../../game/assets';
 import { withCdnFallback } from '../../game/assetCdn';
 import { CHARACTER_FOG_MAX, useCharacterLook } from '../core/materials';
 import { DEFAULT_WEAR, WEAR } from '../core/characterLook';
-import { curlFingers, refineBody } from './refine';
+import { curlFingers, refineBody, type HandFrame } from './refine';
 import { capTexture } from '../core/gltfLoader';
 import { worldArtQuality } from '../core/worldArt';
 import { qualityPreset } from '../quality';
@@ -117,6 +117,8 @@ export interface CharTemplate {
   /** armature unit → metres at load scale (the Armature node's scale, 0.01 for centimetre rigs) */
   readonly unit: number;
   readonly landmarks: RigLandmarks;
+  /** where each closed hand holds things (hand bone's frame); missing = the hand could not be measured */
+  readonly hands?: Partial<Record<'Left' | 'Right', HandFrame>>;
   /** SkeletonUtils.clone (loaded with the template, so instancing is synchronous) */
   readonly cloneScene: (o: THREE.Object3D) => THREE.Object3D;
   /**
@@ -646,7 +648,8 @@ function prepare(url: string, gltf: GLTF, clone: (o: THREE.Object3D) => THREE.Ob
   // smooth normals, round close-up mesh, baked occlusion (heroes everywhere, troops from 均衡 up)
   const tier = qualityPreset(worldArtQuality());
   const troop = url.includes('/troops/');
-  curlFingers(m);
+  const hands: CharTemplate['hands'] = {};
+  curlFingers(m, undefined, hands);
   const refined = refineBody(m.geometry, !troop || tier.post);
   if (refined) {
     m.geometry.dispose();
@@ -670,7 +673,7 @@ function prepare(url: string, gltf: GLTF, clone: (o: THREE.Object3D) => THREE.Ob
   m.receiveShadow = false;
   // the clip baked into every file ('Armature|clip0|baselayer', 0.3 s) is unused
   gltf.animations.length = 0;
-  return { url, scene, mesh: m, material, rest, unit, landmarks, cloneScene: clone, lod: null, mid: refined && refined.mid !== refined.near ? refined.mid : null };
+  return { url, scene, mesh: m, material, rest, unit, landmarks, hands, cloneScene: clone, lod: null, mid: refined && refined.mid !== refined.near ? refined.mid : null };
 }
 
 type Simplifier = (typeof import('three/addons/libs/meshopt_simplifier.module.js'))['MeshoptSimplifier'];

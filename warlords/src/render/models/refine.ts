@@ -423,6 +423,13 @@ function faceDot(p: Float32Array, idx: ArrayLike<number>, s: number, t: number):
   return n[0] * n[3] + n[1] * n[4] + n[2] * n[5];
 }
 
+/** A closed hand in its bone's own frame: which way the fingers point, which way the palm faces, and the middle of the hollow a handle sits in (bone units from the wrist). */
+export interface HandFrame {
+  axis: THREE.Vector3;
+  palm: THREE.Vector3;
+  hollow: THREE.Vector3;
+}
+
 /** How far the fingers curl (rad, knuckles to tips): a hand closed round a grip, not a fist. */
 export const FINGER_CURL = 2.0;
 
@@ -430,9 +437,10 @@ export const FINGER_CURL = 2.0;
  * Close the hands. The rig stops at the wrist (no finger bones) and the files
  * were modelled with flat open palms, so every gun lay on a tray. Once per
  * model, in the rest pose: everything past the knuckles is bent round towards
- * the palm. Returns the vertices moved.
+ * the palm. Returns the vertices moved; `frames` receives where each closed
+ * hand holds things (the support hand is laid round the foregrip with it).
  */
-export function curlFingers(mesh: THREE.SkinnedMesh, curl = FINGER_CURL): number {
+export function curlFingers(mesh: THREE.SkinnedMesh, curl = FINGER_CURL, frames?: Partial<Record<'Left' | 'Right', HandFrame>>): number {
   const geo = mesh.geometry;
   const pos = geo.getAttribute('position');
   const si = geo.getAttribute('skinIndex');
@@ -501,6 +509,11 @@ export function curlFingers(mesh: THREE.SkinnedMesh, curl = FINGER_CURL): number
     const L0 = L * 0.52;
     const R = (L - L0) / curl;
     const mid = c.clone().sub(wrist).dot(palm);
+    if (frames) {
+      const toBone = bones[h].matrixWorld.clone().invert();
+      const hollow = wrist.clone().addScaledVector(axis, L0).addScaledVector(palm, mid + R);
+      frames[side] = { axis: axis.clone().transformDirection(toBone), palm: palm.clone().transformDirection(toBone), hollow: hollow.applyMatrix4(toBone) };
+    }
     for (let k = 0; k < own.length; k++) {
       const d = at[k].clone().sub(wrist);
       const s = d.dot(axis) - L0;
