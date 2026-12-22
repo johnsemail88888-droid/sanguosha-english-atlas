@@ -61,6 +61,28 @@ function afterPaint(fn: () => void): void {
   }
 }
 
+/**
+ * Paint the shared atlases while the player is still on the menus (once per page, one per idle
+ * moment), so the first match does not wait for them. A match that starts earlier paints the rest.
+ */
+function prepaintWhenIdle(): void {
+  let i = 0;
+  const later = (): void => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(step, { timeout: 4000 });
+    else setTimeout(step, 400);
+  };
+  const step = (): void => {
+    try {
+      ATLAS_STEPS[i++]?.();
+    } catch {
+      return; // the match load tries again and reports it
+    }
+    if (i < ATLAS_STEPS.length) later();
+  };
+  setTimeout(later, 2500);
+}
+if (typeof document !== 'undefined') prepaintWhenIdle();
+
 export function mountGameView(container: HTMLElement, viewSource: ViewSource, opts: MountGameOptions = {}): GameViewHandle {
   // Everything the returned handle's closures can reach is dropped on dispose()
   // (view, renderer, subscribers, callbacks): a UI object that outlives the
