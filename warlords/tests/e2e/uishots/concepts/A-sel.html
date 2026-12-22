@@ -1,33 +1,39 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>A-sel</title>
 <link rel="stylesheet" href="/fonts/noto-serif-sc/600.css"><link rel="stylesheet" href="/fonts/noto-serif-sc/500.css"><link rel="stylesheet" href="/fonts/noto-sans-sc/500.css"><link rel="stylesheet" href="/fonts/noto-sans-sc/600.css">
 <link rel="stylesheet" href="/fonts/ma-shan-zheng/400.css"><link rel="stylesheet" href="/fonts/zcool-xiaowei/400.css"><link rel="stylesheet" href="/concepts/common.css"><script src="/concepts/icons.js"></script><style>
-:root{--ink:#0f100d;--iv:#ece6d6;--iv2:rgba(236,230,214,.66);--gold:#dba94a}
+.dots{display:flex;gap:4px}.dots i{width:6px;height:6px;border-radius:50%;background:var(--on);box-shadow:0 0 0 1px rgba(0,0,0,.35)}.dots i.off{background:rgba(0,0,0,.45)}
+.sk span{position:absolute;inset:0;border-radius:50%;overflow:hidden;display:block}.sk img{width:112%;height:112%;margin:-6%}
+.sk.cool img{filter:grayscale(1) brightness(.32)}.sk b{position:relative;font:600 22px "Noto Sans SC"}
+.stick i{width:52px;height:52px;border-radius:50%}
+.pl{position:absolute;border-radius:4px}
+.gun .g{position:absolute;object-fit:contain}.gun .m{position:absolute;right:8px;bottom:3px;font:600 22px/24px "Noto Sans SC"}.gun .r{position:absolute;right:8px;top:3px;font:500 13px/15px "Noto Sans SC"}
+.it{position:absolute;top:334px;width:44px;height:48px;text-align:center}.it img{position:absolute;left:8px;top:3px;width:28px;height:28px;border-radius:50%}.it u{position:absolute;left:0;right:0;bottom:1px;text-decoration:none;font:500 13px/15px "Noto Sans SC"}.it b{position:absolute;right:2px;top:2px;min-width:15px;padding:0 3px;border-radius:3px;font:600 12px/15px "Noto Sans SC"}
+.hp{position:absolute;left:254px;top:388px;width:352px;height:10px;overflow:hidden}.hp i{position:absolute;inset:0 18% 0 0}.hp s{position:absolute;top:0;bottom:0;width:2px}
+.hpn{position:absolute;left:614px;top:381px;font:600 20px/24px "Noto Sans SC"}
+.seat span{position:absolute;inset:0;border-radius:50%;overflow:hidden}.seat img{position:absolute;width:66px;left:-19px;top:-3px}
+.seat em{position:absolute;left:5px;top:20px;width:17px;height:17px;border-radius:3px;font:600 12px/17px "Noto Sans SC";text-align:center;color:#17130f;background:#e0c060}.seat em.rebel{background:#e4604f}.seat em.lord{background:#e8b64a}
+.seat.dead img{filter:grayscale(1) brightness(.5)}
+:root{--ink:#17130f;--iv:#ece6d6;--iv2:#c9c1ae;--gold:#dba94a;--on:#dba94a}
 body{color:var(--iv)}
-.sh{text-shadow:0 0 3px rgba(0,0,0,.55),0 1px 2px rgba(0,0,0,.7)}
-.b{color:var(--iv);background:rgba(15,16,13,.40);box-shadow:inset 0 0 0 1px rgba(236,230,214,.22)}
-.fire{background:rgba(15,16,13,.62) url(/concepts/art/bz-ring.png) center/100% 100%;box-shadow:none;color:var(--gold)}
-.sk{overflow:hidden;background:#15150f;box-shadow:0 0 0 1.5px rgba(219,169,74,.85)}
-.sk img{width:112%;height:112%;filter:grayscale(1) contrast(1.25) brightness(1.15) sepia(.75) saturate(1.7)}
-.sk.cool{box-shadow:0 0 0 1px rgba(236,230,214,.25)}.sk.cool img{filter:grayscale(1) brightness(.42)}
-.sk b{position:absolute;font:600 22px "Noto Sans SC";}
-.stick{background:rgba(15,16,13,.22);box-shadow:inset 0 0 0 1px rgba(236,230,214,.28)}.stick i{width:52px;height:52px;border-radius:50%;background:rgba(236,230,214,.62)}
-</style><body>
-<style>.nm{font:600 104px/108px "Noto Serif SC";letter-spacing:.04em;color:var(--gold)}
-.row{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:start;margin-bottom:12px}.row .im{width:40px;height:40px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px rgba(219,169,74,.6)}.row img{width:100%;filter:grayscale(1) contrast(1.25) brightness(1.15) sepia(.75) saturate(1.7)}
-.row h4{font:600 16px/20px "Noto Serif SC"}.row p{font-size:12px;line-height:17px;color:var(--iv2)}
-.card{width:62px;height:82px;overflow:hidden;position:relative;opacity:.62}.card img{width:100%;height:100%;object-fit:cover;object-position:50% 12%;filter:saturate(.7)}.card.on{opacity:1;box-shadow:0 0 0 2px var(--gold)}.card.on img{filter:none}
-</style>
+.sh{text-shadow:0 0 3px rgba(0,0,0,.6),0 1px 2px rgba(0,0,0,.8)}
+.b{color:var(--iv);background:rgba(23,19,15,.60);box-shadow:inset 0 0 0 1px rgba(219,169,74,.42)}
+.fire{background:#241d13 url(/concepts/art/bz-ring.png) center/100% 100%;box-shadow:none;color:#f0c468}
+.sk{background:#15150f;box-shadow:0 0 0 2px var(--gold)}.sk.cool{box-shadow:0 0 0 1px rgba(236,230,214,.4)}
+.stick{background:rgba(23,19,15,.26);box-shadow:inset 0 0 0 1px rgba(219,169,74,.5)}.stick i{background:rgba(236,230,214,.7)}
+.pl.k,.pl.on{background:rgba(23,19,15,.72)}.pl.on{box-shadow:inset 0 0 0 1.5px var(--gold)}.pl.e{box-shadow:inset 0 0 0 1px rgba(236,230,214,.3);background:rgba(23,19,15,.3)}.it b{background:var(--gold);color:var(--ink)}
+.hp{background:rgba(23,19,15,.8)}.hp i{background:var(--iv)}.hp s{background:var(--ink)}
+.seat{box-shadow:0 0 0 1px var(--gold)}.seat.dead{box-shadow:0 0 0 1px #777}
+.fd{position:absolute;right:192px;font:500 13px/22px "Noto Sans SC";padding:0 8px;background:rgba(23,19,15,.62);border-radius:4px}
+</style><body><style>.cd{position:relative;width:52px}.cd span{display:block;width:52px;height:66px;overflow:hidden;position:relative}.cd img{position:absolute;width:118px;left:-33px;top:-6px}.cd p{font:500 13px/20px "Noto Sans SC";text-align:center}.cd.x img{filter:grayscale(1) brightness(.62)}
+.row{display:grid;grid-template-columns:40px 1fr;gap:12px;margin-bottom:11px}.row .im{width:40px;height:40px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1.5px var(--gold)}.row img{width:112%;margin:-6%}
+.row h4{font:600 16px/21px "Noto Serif SC";display:flex;justify-content:space-between}.row h4 em{font:500 13px/21px "Noto Sans SC";color:var(--iv2)}.row p{font-size:13px;line-height:18px;color:var(--iv2)}
+.cd.on span{box-shadow:0 0 0 2px var(--gold)}.cd.on p{color:var(--gold)}</style>
 <div class="a" style="inset:0;background:#14140f"></div>
-<div class="a" style="left:330px;right:0;top:0;bottom:0;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 34%)"><img src="/public/assets/portraits/zhaoyun.webp" style="position:absolute;left:0;top:-70px;width:626px;filter:saturate(.62) brightness(.80) contrast(1.05)"></div>
-<div class="a" style="inset:0;background:linear-gradient(90deg,#14140f 34%,transparent 62%),linear-gradient(0deg,rgba(15,15,11,.94),transparent 34%)"></div>
-<div class="a" style="left:62px;top:20px;font-size:13px;color:var(--iv2)">选一名武将</div>
-<div class="a num" style="left:0;right:0;top:16px;text-align:center;font:600 22px 'Noto Sans SC'">0:18</div>
-<div class="a nm" style="left:58px;top:42px">赵云</div>
-<div class="a" style="left:300px;top:66px;font:500 14px/22px 'Noto Serif SC';color:var(--iv)">蜀<br>少年将军<br><span style="color:var(--iv2)">体力 400</span></div>
-<div class="a" style="left:62px;top:168px;width:372px">
-<div class="row"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_longdan.webp"></div><div><h4>龙胆</h4><p>能连闪 3 次，每次闪完 2.5 秒内伤害加 40%</p></div></div>
-<div class="row"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_qijin.webp"></div><div><h4>七进七出</h4><p>无敌冲刺 7 米，穿过的敌人受 40 伤害，存 3 次</p></div></div>
-<div class="row"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_jiuzhu.webp"></div><div><h4>长坂救主</h4><p>冲到 20 米内的武将身边，两人各得 120 护盾</p></div></div></div>
-<div class="a" style="left:62px;top:336px;display:flex;gap:8px"><div class="card on"><img src="/public/assets/portraits/zhaoyun.webp"></div><div class="card "><img src="/public/assets/portraits/zhouyu.webp"></div><div class="card "><img src="/public/assets/portraits/xiahoudun.webp"></div><div class="card "><img src="/public/assets/portraits/huangzhong.webp"></div><div class="card "><img src="/public/assets/portraits/diaochan.webp"></div></div>
-<img class="a" src="/concepts/art/bz-tiger-ok.png" style="right:56px;top:290px;width:264px;filter:drop-shadow(0 10px 16px rgba(0,0,0,.8))">
-<script>document.querySelectorAll("[data-i]").forEach(e=>{e.insertAdjacentHTML("afterbegin",ic(e.dataset.i,+e.dataset.s||24))})</script></body></html>
+<div class="a" style="left:372px;right:0;top:0;bottom:0;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 30%)"><img src="/public/assets/portraits/zhaoyun.webp" style="position:absolute;left:0;top:-52px;width:584px;filter:saturate(.72) brightness(.92)"></div>
+<div class="a" style="left:372px;right:0;bottom:0;height:150px;background:linear-gradient(0deg,#14140f,transparent)"></div>
+<div class="a num" style="right:62px;top:20px;font:600 22px 'Noto Sans SC'" >18</div>
+<div class="a" style="left:58px;top:14px;font:600 88px/96px 'Noto Serif SC';color:var(--gold)">赵云</div>
+<div class="a" style="left:256px;top:44px;font:500 16px/24px 'Noto Serif SC'">蜀国少年将军<br><span style="font:500 13px/20px 'Noto Sans SC';color:var(--iv2)">体力 400</span></div>
+<div class="a" style="left:62px;top:124px;width:384px"><div class="row"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_longdan.webp"></div><div><h4>龙胆<em>被动</em></h4><p>能连闪 3 次，每次闪避后 2.5 秒内伤害加 40%</p></div></div><div class="row"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_qijin.webp"></div><div><h4>七进七出<em>冷却 14 秒</em></h4><p>无敌冲刺 7 米，穿过的敌人受 40 伤害，可存 3 次</p></div></div><div class="row"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_jiuzhu.webp"></div><div><h4>长坂救主<em>冷却 24 秒</em></h4><p>冲到 20 米内的武将身边，两人各得 120 护盾</p></div></div></div>
+<div class="a" style="left:62px;top:326px;display:flex;gap:10px"><div class="cd on"><span><img src="/public/assets/portraits/zhaoyun.webp"></span><p>赵云</p></div><div class="cd "><span><img src="/public/assets/portraits/zhouyu.webp"></span><p>周瑜</p></div><div class="cd x"><span><img src="/public/assets/portraits/zhangliao.webp"></span><p>已选</p></div><div class="cd "><span><img src="/public/assets/portraits/huangzhong.webp"></span><p>黄忠</p></div><div class="cd "><span><img src="/public/assets/portraits/diaochan.webp"></span><p>貂蝉</p></div></div>
+<img class="a" src="/concepts/art/bz-ok.png" style="right:58px;bottom:24px;width:260px"><script>document.querySelectorAll("[data-i]").forEach(e=>{e.insertAdjacentHTML("afterbegin",ic(e.dataset.i,+e.dataset.s||24))})</script></body></html>

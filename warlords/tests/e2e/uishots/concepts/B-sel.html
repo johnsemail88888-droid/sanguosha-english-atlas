@@ -1,31 +1,46 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>B-sel</title>
 <link rel="stylesheet" href="/fonts/noto-serif-sc/600.css"><link rel="stylesheet" href="/fonts/noto-serif-sc/500.css"><link rel="stylesheet" href="/fonts/noto-sans-sc/500.css"><link rel="stylesheet" href="/fonts/noto-sans-sc/600.css">
 <link rel="stylesheet" href="/fonts/ma-shan-zheng/400.css"><link rel="stylesheet" href="/fonts/zcool-xiaowei/400.css"><link rel="stylesheet" href="/concepts/common.css"><script src="/concepts/icons.js"></script><style>
-:root{--ink:#17130f;--pp:#f1e9d8;--pp2:rgba(241,233,216,.72);--red:#c92a1b}
+.dots{display:flex;gap:4px}.dots i{width:6px;height:6px;border-radius:50%;background:var(--on);box-shadow:0 0 0 1px rgba(0,0,0,.35)}.dots i.off{background:rgba(0,0,0,.45)}
+.sk span{position:absolute;inset:0;border-radius:50%;overflow:hidden;display:block}.sk img{width:112%;height:112%;margin:-6%}
+.sk.cool img{filter:grayscale(1) brightness(.32)}.sk b{position:relative;font:600 22px "Noto Sans SC"}
+.stick i{width:52px;height:52px;border-radius:50%}
+.pl{position:absolute;border-radius:4px}
+.gun .g{position:absolute;object-fit:contain}.gun .m{position:absolute;right:8px;bottom:3px;font:600 22px/24px "Noto Sans SC"}.gun .r{position:absolute;right:8px;top:3px;font:500 13px/15px "Noto Sans SC"}
+.it{position:absolute;top:334px;width:44px;height:48px;text-align:center}.it img{position:absolute;left:8px;top:3px;width:28px;height:28px;border-radius:50%}.it u{position:absolute;left:0;right:0;bottom:1px;text-decoration:none;font:500 13px/15px "Noto Sans SC"}.it b{position:absolute;right:2px;top:2px;min-width:15px;padding:0 3px;border-radius:3px;font:600 12px/15px "Noto Sans SC"}
+.hp{position:absolute;left:254px;top:388px;width:352px;height:10px;overflow:hidden}.hp i{position:absolute;inset:0 18% 0 0}.hp s{position:absolute;top:0;bottom:0;width:2px}
+.hpn{position:absolute;left:614px;top:381px;font:600 20px/24px "Noto Sans SC"}
+.seat span{position:absolute;inset:0;border-radius:50%;overflow:hidden}.seat img{position:absolute;width:66px;left:-19px;top:-3px}
+.seat em{position:absolute;left:5px;top:20px;width:17px;height:17px;border-radius:3px;font:600 12px/17px "Noto Sans SC";text-align:center;color:#17130f;background:#e0c060}.seat em.rebel{background:#e4604f}.seat em.lord{background:#e8b64a}
+.seat.dead img{filter:grayscale(1) brightness(.5)}
+:root{--ink:#17130f;--pp:#f1e9d8;--pp2:#d3c9b6;--red:#c92a1b;--on:#f1e9d8}
 body{color:var(--pp)}
-.sh{text-shadow:0 1px 2px rgba(0,0,0,.75),0 0 4px rgba(0,0,0,.45)}
-.b{color:var(--pp);background:rgba(23,19,15,.58)}
-.fire{background:none;color:var(--pp)}.fire::before{content:"";position:absolute;inset:-4px;background:var(--red);-webkit-mask:url(/concepts/art/seal-c.png) center/100% 100%;z-index:-1}
-.firel{background:none}.firel::before{content:"";position:absolute;inset:-2px;background:rgba(201,42,27,.62);-webkit-mask:url(/concepts/art/seal-c.png) center/100% 100%;z-index:-1;rotate:70deg}
-.sk{overflow:hidden;background:var(--pp)}.sk img{width:118%;height:118%;filter:grayscale(1) invert(1) contrast(1.5) brightness(1.12);mix-blend-mode:multiply}
-.sk.cool{background:rgba(23,19,15,.72)}.sk.cool img{filter:grayscale(1) brightness(.5);mix-blend-mode:normal;opacity:.6}.sk b{position:absolute;font:600 22px "Noto Sans SC"}
-.stick{background:rgba(23,19,15,.26)}.stick i{width:52px;height:52px;border-radius:50%;background:rgba(241,233,216,.78)}
+.sh{text-shadow:0 1px 2px rgba(0,0,0,.8),0 0 4px rgba(0,0,0,.5)}
+.b{color:var(--pp);isolation:isolate}.b::before{content:"";position:absolute;inset:-2px;z-index:-1;background:rgba(23,19,15,.64);-webkit-mask:url(/concepts/art/seal-c.png) center/106% 106%}
+.fire::before{inset:0;background:var(--red)}.fire::after{content:"";position:absolute;inset:-4px;z-index:-2;background:var(--pp);-webkit-mask:url(/concepts/art/seal-c.png) center/106% 106%;rotate:40deg}
+.firel{color:var(--pp)}.firel::before{background:rgba(201,42,27,.86);rotate:70deg}
+.sk{background:var(--ink);box-shadow:0 0 0 2.5px var(--pp)}.sk.cool{box-shadow:none}
+.stick{background:rgba(23,19,15,.28);box-shadow:inset 0 0 0 1.5px rgba(241,233,216,.45)}.stick i{background:rgba(241,233,216,.82)}
 .br{font-family:"Ma Shan Zheng"}
-.strike{position:relative;display:inline-block}.strike::after{content:"";position:absolute;left:-6px;right:-8px;top:42%;height:12px;translate:0 -35%;background:var(--red);-webkit-mask:url(/concepts/art/br-strike.png) center/100% 100%}
-</style><body>
-<style>.tag{position:relative;width:46px;height:132px;background:var(--pp) url(/concepts/art/paper.jpg) center/400px;color:var(--ink);display:grid;place-items:center;writing-mode:vertical-rl;font:400 27px/46px "Ma Shan Zheng";letter-spacing:.06em}
-.tag.on{background:var(--ink);color:var(--pp);height:150px}.tag.x{opacity:.72}.tag.x::after{content:"";position:absolute;left:50%;top:50%;width:130px;height:20px;translate:-50% -50%;rotate:78deg;background:var(--red);-webkit-mask:url(/concepts/art/br-strike.png) center/100% 100%}
-.sk2{margin-bottom:12px}.sk2 h4{font:400 23px/26px "Ma Shan Zheng"}.sk2 p{font-size:13px;line-height:19px;color:#4b4238}
-</style>
+.pl.k{background:rgba(23,19,15,.66)}.pl.on{background:var(--pp) url(/concepts/art/paper.jpg) center/300px;color:var(--ink)}.pl.e{background:rgba(23,19,15,.3)}.it b{background:var(--pp);color:var(--ink)}
+.hp{background:rgba(23,19,15,.78)}.hp i{background:var(--pp)}.hp s{background:var(--ink)}
+.seat{box-shadow:0 0 0 1.5px var(--pp)}.seat.dead{box-shadow:0 0 0 1.5px #8d857a}.seat.dead::after{content:"";position:absolute;left:-8px;right:-8px;top:8px;height:11px;rotate:-38deg;background:var(--red);-webkit-mask:url(/concepts/art/br-strike.png) center/100% 100%}
+.fd{position:absolute;right:192px;font:500 13px/22px "Noto Sans SC";padding:0 8px;background:rgba(23,19,15,.66);border-radius:4px}
+.seal{position:relative;display:grid;place-items:center;font-family:"Ma Shan Zheng";color:var(--ink);isolation:isolate}.seal::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--c);-webkit-mask:url(/concepts/art/seal-sq.png) center/108% 108%}
+.zhu{--c:#e8b64a}.zhong{--c:#e0c060}.fan{--c:#d94a3a}.nei{--c:#5aa0e0}
+.paper{background:var(--pp) url(/concepts/art/paper.jpg) center/900px;color:var(--ink)}
+</style><body><style>.cd{position:relative;width:52px}.cd span{display:block;width:52px;height:66px;overflow:hidden;position:relative}.cd img{position:absolute;width:118px;left:-33px;top:-6px}.cd p{font:500 13px/20px "Noto Sans SC";text-align:center}.cd.x img{filter:grayscale(1) brightness(.62)}
+.sk2{display:grid;grid-template-columns:36px 1fr;gap:11px;margin-bottom:11px}.sk2 .im{width:36px;height:36px;margin-top:3px;border-radius:50%;overflow:hidden}.sk2 .im img{width:112%;margin:-6%}.sk2 h4{font:400 23px/25px "Ma Shan Zheng";display:flex;justify-content:space-between;align-items:baseline}.sk2 em{font:500 13px/20px "Noto Sans SC";color:#6b6053}.sk2 p{font-size:13px;line-height:18px;color:#3d352c}
+.cd span{background:var(--ink)}.cd.on span{box-shadow:0 0 0 3px var(--pp)}.cd p{margin-top:3px;background:rgba(23,19,15,.66)}.cd.on p{background:var(--pp);color:var(--ink);margin-left:-3px;margin-right:-3px;}
+.cd.x::after{content:"";position:absolute;left:-7px;right:-7px;top:24px;height:15px;rotate:-42deg;background:var(--red);-webkit-mask:url(/concepts/art/br-strike.png) center/100% 100%}
+.edge{position:absolute;top:0;bottom:0;right:0}</style>
 <div class="a" style="inset:0;background:#7f1a12"></div>
-<div class="a" style="left:120px;top:0;width:470px;height:440px;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 22%,#000 80%,transparent)"><img src="/public/assets/portraits/zhaoyun.webp" style="position:absolute;left:-14px;top:-14px;width:500px"></div>
-<div class="a br" style="left:50px;top:-8px;font-size:216px;line-height:206px;writing-mode:vertical-rl;color:var(--pp)">赵云</div>
-<div class="a" style="right:0;top:0;bottom:0;width:372px;background:var(--pp) url(/concepts/art/paper.jpg) center/900px;-webkit-mask:linear-gradient(#000,#000) right/352px 100% no-repeat,url(/concepts/art/br-edge.png) left/40px 100% no-repeat"></div>
-<div class="a" style="left:622px;top:24px;width:270px;color:var(--ink)">
-<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px"><span style="font-size:13px">蜀，体力 400</span><span class="num" style="font:600 24px 'Noto Sans SC';color:var(--red)">18</span></div>
-<div class="sk2"><h4>龙胆</h4><p>能连闪 3 次，每次闪完 2.5 秒内伤害加 40%</p></div><div class="sk2"><h4>七进七出</h4><p>无敌冲刺 7 米，穿过的敌人受 40 伤害，存 3 次</p></div><div class="sk2"><h4>长坂救主</h4><p>冲到 20 米内的武将身边，两人各得 120 护盾</p></div></div>
-<img class="a" src="/public/assets/weapons/longdan.webp" style="left:618px;top:228px;width:268px;height:124px;object-fit:cover;filter:invert(1) grayscale(1) contrast(1.5) brightness(1.08);mix-blend-mode:multiply">
-<div class="a" style="left:622px;top:338px;color:var(--ink);font-size:13px">龙胆亮银枪</div>
-<div class="a" style="left:318px;bottom:21px;display:flex;gap:6px;align-items:flex-end"><div class="tag on">赵云</div><div class="tag ">周瑜</div><div class="tag x">张辽</div><div class="tag ">黄忠</div><div class="tag ">貂蝉</div></div>
-<div class="a" style="right:56px;bottom:24px;width:176px;height:56px;background:var(--red);-webkit-mask:url(/concepts/art/br-plate.png) center/100% 100%"></div><div class="a br" style="right:56px;bottom:24px;width:168px;height:56px;display:grid;place-items:center;font-size:34px">出战</div>
-<script>document.querySelectorAll("[data-i]").forEach(e=>{e.insertAdjacentHTML("afterbegin",ic(e.dataset.i,+e.dataset.s||24))})</script></body></html>
+<div class="a" style="left:128px;top:0;width:520px;height:440px;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 24%)"><img src="/public/assets/portraits/zhaoyun.webp" style="position:absolute;left:0;top:-14px;width:520px"></div>
+<div class="a br" style="left:44px;top:-6px;font-size:212px;line-height:206px;writing-mode:vertical-rl">赵云</div>
+<div class="edge" style="width:358px;background:#d9ccb3;-webkit-mask:linear-gradient(#000,#000) right/309px 100% no-repeat,url(/concepts/art/edge-lip.png) left/50px 100% no-repeat"></div>
+<div class="edge paper" style="width:358px;-webkit-mask:linear-gradient(#000,#000) right/309px 100% no-repeat,url(/concepts/art/edge-top.png) left/50px 100% no-repeat"></div>
+<div class="a" style="left:640px;top:20px;width:254px;color:var(--ink)">
+<div style="display:flex;justify-content:space-between;align-items:baseline;height:32px;margin-bottom:8px"><span style="font-size:13px">蜀，体力 400</span><span class="num" style="font:600 22px/32px 'Noto Sans SC'">18</span></div><div class="sk2"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_longdan.webp"></div><div><h4>龙胆<em>被动</em></h4><p>能连闪 3 次，每次闪避后 2.5 秒内伤害加 40%</p></div></div><div class="sk2"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_qijin.webp"></div><div><h4>七进七出<em>冷却 14 秒</em></h4><p>无敌冲刺 7 米，穿过的敌人受 40 伤害，可存 3 次</p></div></div><div class="sk2"><div class="im"><img src="/public/assets/icons/abilities/zhaoyun_jiuzhu.webp"></div><div><h4>长坂救主<em>冷却 24 秒</em></h4><p>冲到 20 米内的武将身边，两人各得 120 护盾</p></div></div></div>
+<img class="a" src="/concepts/art/gun-longdan.png" style="left:640px;top:296px;width:196px;rotate:-4deg">
+<div class="a" style="right:58px;bottom:21px;width:176px;height:48px;background:var(--red);-webkit-mask:url(/concepts/art/print-btn.png) center/106% 114%"></div><div class="a br" style="right:58px;bottom:21px;width:176px;height:48px;display:grid;place-items:center;font-size:30px">选定</div>
+<div class="a" style="left:286px;bottom:21px;display:flex;gap:9px"><div class="cd on"><span><img src="/public/assets/portraits/zhaoyun.webp"></span><p>赵云</p></div><div class="cd "><span><img src="/public/assets/portraits/zhouyu.webp"></span><p>周瑜</p></div><div class="cd x"><span><img src="/public/assets/portraits/zhangliao.webp"></span><p>已选</p></div><div class="cd "><span><img src="/public/assets/portraits/huangzhong.webp"></span><p>黄忠</p></div><div class="cd "><span><img src="/public/assets/portraits/diaochan.webp"></span><p>貂蝉</p></div></div><script>document.querySelectorAll("[data-i]").forEach(e=>{e.insertAdjacentHTML("afterbegin",ic(e.dataset.i,+e.dataset.s||24))})</script></body></html>
