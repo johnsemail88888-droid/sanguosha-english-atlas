@@ -5,7 +5,8 @@ import type { Screen, SettingsTab, UiCtx } from '../ctx';
 import { Bag, h } from '../dom';
 import { getLang, t, tx } from '../i18n';
 import { button, field, nameFieldModel, segmented, slider, tabs, textInput, toggle } from '../widgets';
-import { requestGyroPermission } from '../touch';
+import { requestGyroPermission, shouldUseTouch } from '../touch';
+import { openTouchEditor, type TouchEditor } from '../touchEditor';
 import { choiceChosen, choicePatch, defaultChoice, markModeChosen, relayAddressPatch, type ConnChoice } from '../invite';
 import { officialServer } from '../../net/official';
 import { gpuShortName, isMac, qualityName } from '../perfcheck';
@@ -84,7 +85,7 @@ export function createSettingsPanel(ctx: UiCtx, initialTab: SettingsTab, onClose
 
   const controls = (): HTMLElement[] => {
     const st = settings.get();
-    return [
+    const all = [
       field(t('settings.mouse'), slider(st.mouseSensitivity, 0.2, 3, 0.05, (v) => upd({ mouseSensitivity: v }), mul, t('settings.mouse'))),
       field(t('settings.ads'), slider(st.adsSensitivity, 0.5, 1.5, 0.05, (v) => upd({ adsSensitivity: v }), mul, t('settings.ads')),
         tx('相对倍镜换算：1.00× 时，任何倍镜下鼠标移动同样距离，准星扫过的画面比例都与腰射相同（4 倍镜自动约 0.22 倍速）。',
@@ -107,9 +108,62 @@ export function createSettingsPanel(ctx: UiCtx, initialTab: SettingsTab, onClose
         { value: 'off' as const, label: t('common.off') },
       ], st.touchControls, (v) => upd({ touchControls: v }), { name: t('settings.touch') }),
       tx('“自动”会在触屏设备上显示虚拟摇杆与按钮。', '“Auto” shows the virtual stick and buttons on touch devices.')),
-      // touch aiming: its own sensitivities, the aim assist (never with a mouse), hold-to-aim firing, the gyro
-      field(tx('触屏视角灵敏度', 'Touch look sensitivity'), slider(st.touchLook, 0.3, 3, 0.05, (v) => upd({ touchLook: v }), mul, tx('触屏视角灵敏度', 'Touch look sensitivity'))),
-      field(tx('触屏开镜灵敏度', 'Touch ADS sensitivity'), slider(st.touchAds, 0.5, 1.5, 0.05, (v) => upd({ touchAds: v }), mul, tx('触屏开镜灵敏度', 'Touch ADS sensitivity'))),
+      ...touchFields(st),
+      // a Mac: the trackpad, ⌥ for 闪避, the ⌘ / fn keys
+      isMac() ? macNotesBox('settings') : null,
+    ].filter((x): x is HTMLElement => !!x);
+    if (!shouldUseTouch(st.touchControls)) return all;
+    // a phone: its own controls first, the mouse's below them
+    const from = all.findIndex((x) => x.dataset.sec === 'touch');
+    return [...all.slice(from), ...all.slice(0, from)];
+  };
+
+  /** 自定义按键, open over the panel */
+  let editor: TouchEditor | null = null;
+  bag.add(() => editor?.dispose());
+
+  /** One tap sets every touch sensitivity; the sliders under it fine-tune. */
+  const TOUCH_PRESETS: Readonly<Record<'low' | 'mid' | 'high', Partial<UserSettings>>> = {
+    low: { touchLook: 0.75, touchAds: 0.9, touchAds2: 0.85, touchAds4: 0.8, touchFire: 0.9, touchFree: 1 },
+    mid: { touchLook: 1, touchAds: 1, touchAds2: 1, touchAds4: 1, touchFire: 1, touchFree: 1 },
+    high: { touchLook: 1.4, touchAds: 1.1, touchAds2: 1.1, touchAds4: 1.1, touchFire: 1.1, touchFree: 1 },
+  };
+  const presetOf = (st: UserSettings): 'low' | 'mid' | 'high' | 'own' =>
+    (Object.keys(TOUCH_PRESETS) as ('low' | 'mid' | 'high')[]).find((k) => Object.entries(TOUCH_PRESETS[k]).every(([f, v]) => st[f as keyof UserSettings] === v)) ?? 'own';
+
+  /** Touch: how the stick and buttons behave, where they sit, the sensitivities by sight, the gyro. */
+  const touchFields = (st: UserSettings): HTMLElement[] => {
+    const sens = (label: string, key: 'touchLook' | 'touchAds' | 'touchAds2' | 'touchAds4' | 'touchFire' | 'touchFree', min: number, max: number, hint?: string): HTMLElement =>
+      field(label, slider(st[key], min, max, 0.05, (v) => upd({ [key]: v }), mul, label), hint);
+    return [
+      h('h3', { class: 'sg-h3 set-sub', data: { sec: 'touch' } }, tx('触屏操作', 'Touch controls')),
+      field(tx('操作方式', 'Scheme'), segmented([
+        { value: 1 as const, label: tx('摇杆浮动', 'Floating stick') },
+        { value: 2 as const, label: tx('开火跟手', 'Fire follows') },
+        { value: 3 as const, label: tx('全部固定', 'All fixed') },
+      ], st.touchScheme, (v) => upd({ touchScheme: v }), { name: tx('操作方式', 'Scheme') }),
+      tx('摇杆浮动：左下按哪里，摇杆就在哪里。开火跟手：摇杆固定，按住右手开火键拖动时按键跟着手指。全部固定：两个都不动。', 'Floating stick: it appears under your thumb. Fire follows: fixed stick, the right fire button rides along with your thumb. All fixed: neither moves.')),
+      field(tx('按键布局', 'Button layout'), button(tx('自定义按键', 'Edit layout'), () => {
+        editor?.dispose();
+        editor = openTouchEditor(back.parentElement ?? document.body, () => {
+          editor = null;
+          renderBody();
+        });
+      }, { cls: 'small gold set-layout' }),
+      tx('拖动每个按键换位置，调大小和透明度，可存三套。', 'Drag every button where you want it, set its size and opacity; three sets.')),
+      field(tx('开镜方式', 'Aim button'), segmented([
+        { value: 'tap' as const, label: tx('点按', 'Tap') },
+        { value: 'hold' as const, label: tx('长按', 'Hold') },
+        { value: 'mixed' as const, label: tx('混合', 'Mixed') },
+      ], st.touchAdsMode, (v) => upd({ touchAdsMode: v }), { name: tx('开镜方式', 'Aim button') }),
+      tx('混合：点一下保持开镜，按住则松手收镜。', 'Mixed: a tap keeps the sights up, a long press lowers them on release.')),
+      field(tx('左手开火键', 'Left fire button'), segmented([
+        { value: 'always' as const, label: tx('一直显示', 'Always') },
+        { value: 'ads' as const, label: tx('开镜时', 'While aimed') },
+        { value: 'off' as const, label: t('common.off') },
+      ], st.touchLeftFire, (v) => upd({ touchLeftFire: v }), { name: tx('左手开火键', 'Left fire button') })),
+      field(tx('按住开镜、松开射击', 'Hold to aim, release to fire'), toggle(st.touchFireRelease, (v) => upd({ touchFireRelease: v }), tx('按住开镜、松开射击', 'Hold to aim, release to fire')),
+        tx('狙击枪 / 弓 / 射手步枪：按住开火键抬起瞄准，松开时射出。', 'Sniper / bows / DMRs: holding fire raises the sights, letting go shoots.')),
       field(tx('辅助瞄准', 'Aim assist'), segmented([
         { value: 'off' as const, label: t('common.off') },
         { value: 'low' as const, label: tx('弱', 'Low') },
@@ -117,8 +171,22 @@ export function createSettingsPanel(ctx: UiCtx, initialTab: SettingsTab, onClose
       ], st.aimAssist, (v) => upd({ aimAssist: v }), { name: tx('辅助瞄准', 'Aim assist') }),
       tx('仅触屏：准星在敌人身上时转动放慢，并轻微跟随移动目标（最多 10°/秒）；不会吸附子弹。鼠标永不生效。',
         'Touch only: the look slows on a target and gently follows a moving one (at most 10°/s); no bullet magnetism. Never with a mouse.')),
-      field(tx('按住开镜、松开射击', 'Hold to aim, release to fire'), toggle(st.touchFireRelease, (v) => upd({ touchFireRelease: v }), tx('按住开镜、松开射击', 'Hold to aim, release to fire')),
-        tx('触屏，狙击枪 / 弓 / 射手步枪：按住开火键抬起瞄准，松开时射出。', 'Touch, sniper / bows / DMRs: holding fire raises the sights, letting go shoots.')),
+      field(tx('触屏灵敏度', 'Touch sensitivity'), segmented([
+        { value: 'low' as const, label: tx('低', 'Low') },
+        { value: 'mid' as const, label: tx('中', 'Medium') },
+        { value: 'high' as const, label: tx('高', 'High') },
+        { value: 'own' as const, label: tx('自定义', 'Custom') },
+      ], presetOf(st), (v) => {
+        if (v !== 'own') upd(TOUCH_PRESETS[v]);
+        renderBody();
+      }, { name: tx('触屏灵敏度', 'Touch sensitivity') })),
+      field(tx('转身加速', 'Fast flicks'), toggle(st.touchAccel, (v) => upd({ touchAccel: v }), tx('转身加速', 'Fast flicks')), tx('慢慢滑时精细瞄准，快速一甩转得更多。', 'A slow drag aims finely; a quick flick turns further.')),
+      sens(tx('镜头 · 不开镜', 'Look, not aiming'), 'touchLook', 0.3, 3),
+      sens(tx('镜头 · 机瞄 / 红点', 'Look, iron / red dot'), 'touchAds', 0.3, 2),
+      sens(tx('镜头 · 2–3 倍', 'Look, 2–3×'), 'touchAds2', 0.3, 2),
+      sens(tx('镜头 · 4 倍以上', 'Look, 4× and up'), 'touchAds4', 0.3, 2, tx('开镜的三项都相对倍镜换算：1.00× 时准星扫过的画面比例与不开镜相同。', 'The three aiming ones are relative to the zoom: at 1.00× the reticle sweeps the same share of the picture as unaimed.')),
+      sens(tx('开火时镜头', 'Look while firing'), 'touchFire', 0.3, 2, tx('压枪手感：按住开火时再乘上这个倍数。', 'Recoil control: multiplies the look while fire is held.')),
+      sens(tx('自由视角', 'Free look'), 'touchFree', 0.3, 3),
       field(tx('陀螺仪瞄准', 'Gyro aiming'), segmented([
         { value: 'off' as const, label: t('common.off') },
         { value: 'scoped' as const, label: tx('开镜时', 'While aimed') },
@@ -128,11 +196,9 @@ export function createSettingsPanel(ctx: UiCtx, initialTab: SettingsTab, onClose
         // iOS asks for motion access on a user gesture: this tap is one
         if (v !== 'off') void requestGyroPermission();
       }, { name: tx('陀螺仪瞄准', 'Gyro aiming') }),
-      tx('触屏：转动手机微调准星（开镜时按倍镜换算）。', 'Touch: turn the phone to fine-tune the aim (scaled with the zoom while aimed).')),
-      field(tx('陀螺仪灵敏度', 'Gyro sensitivity'), slider(st.gyroGain, 1, 2, 0.05, (v) => upd({ gyroGain: v }), mul, tx('陀螺仪灵敏度', 'Gyro sensitivity'))),
-      // a Mac: the trackpad, ⌥ for 闪避, the ⌘ / fn keys
-      isMac() ? macNotesBox('settings') : null,
-    ].filter((x): x is HTMLElement => !!x);
+      tx('转动手机微调准星（开镜时按倍镜换算）。', 'Turn the phone to fine-tune the aim (scaled with the zoom while aimed).')),
+      field(tx('陀螺仪灵敏度', 'Gyro sensitivity'), slider(st.gyroGain, 0.5, 4, 0.1, (v) => upd({ gyroGain: v }), mul, tx('陀螺仪灵敏度', 'Gyro sensitivity'))),
+    ];
   };
 
   const graphics = (): HTMLElement[] => {
