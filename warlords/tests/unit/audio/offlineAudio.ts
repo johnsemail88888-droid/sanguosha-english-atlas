@@ -276,6 +276,23 @@ class Ctx {
 
 /** Render one recipe to samples. */
 export function renderRecipe(recipe: Recipe | ((v: Voice, o: RecipeOpts) => void), o: Partial<RecipeOpts> = {}, seconds = 1.6, lite = false, sampleRate = 24000): Float32Array {
+  // (the noise a recipe is made of is the same every time, so its figures are too)
+  const random = Math.random;
+  let state = 7;
+  Math.random = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  try {
+    return renderOnce(recipe, o, seconds, lite, sampleRate);
+  } finally {
+    Math.random = random;
+  }
+}
+
+function renderOnce(recipe: Recipe | ((v: Voice, o: RecipeOpts) => void), o: Partial<RecipeOpts>, seconds: number, lite: boolean, sampleRate: number): Float32Array {
   const ctx = new Ctx(Math.round(seconds * sampleRate), sampleRate);
   const kit = kitFor(ctx as unknown as BaseAudioContext);
   kit.lite = lite;

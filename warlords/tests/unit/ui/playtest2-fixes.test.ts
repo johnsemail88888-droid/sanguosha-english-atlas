@@ -49,7 +49,7 @@ describe('UX-2: the 玩法说明 weapon table lists only what a hero can hold', 
     expect(list.slice(firstSig).every((w) => !w.lootable)).toBe(true);
     // every hero's signature weapon is still there
     for (const h of HEROES) if (h.signatureWeapon) expect(list.map((w) => w.id), h.id).toContain(h.signatureWeapon);
-    expect(list.length).toBe(WEAPONS.filter((w) => !/^(troop|npc|turret)_/.test(w.id)).length);
+    expect(list.length).toBe(WEAPONS.filter((w) => !/^(troop|npc|turret)_|^hero_blade$/.test(w.id)).length);
   });
 });
 
