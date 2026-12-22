@@ -10,11 +10,13 @@ import { HeroBot } from '../../../src/sim/ai/heroBot';
 import { fireEscape, fireReaches, heedElements } from '../../../src/sim/ai/elements';
 import { hasLineOfSight } from '../../../src/sim/ai/perception';
 import { MAX_BLAZES, MAX_CLOUDS, windFactors } from '../../../src/sim/react/materials';
-import { playground, RIVER_Z } from '../../../src/sim/react/playground';
+import { playground, ALTAR, BOATS, RIVER_Z } from '../../../src/sim/react/playground';
 import type { Reactions } from '../../../src/sim/react/reactions';
 import { addThings, syncThingColliders } from '../../../src/sim/react/things';
 import type { World } from '../../../src/sim/world';
 import { StringTable, buildMatchStrings, decodeSnapshotMsg, encodeSnapshotMsg } from '../../../src/net/codec';
+import { filterEventsFor } from '../../../src/net/eventFilter';
+import { buildRecap } from '../../../src/sim/recap';
 import { createWorld } from '../../../src/sim/world';
 import { hero, makeInit, makeWorld, place, stepN } from './helpers';
 
@@ -31,6 +33,7 @@ interface Rig {
 /** Five humans parked on the bare south bank, no squads; `me` = seat 1, `foe` = seat 0. */
 function rig(edit?: (m: MapData) => void, squads = false): Rig {
   const map = playground();
+  map.wind = { yaw: Math.PI / 2, speed: 6 }; // toward −x: the numbers below are easier to read
   edit?.(map);
   const w = createWorld(makeInit(ROLES, ['liubei', 'zhangfei', 'guanyu', 'sunquan', 'huangzhong'], {}, [0, 1, 2, 3, 4]), {
     map, ambient: false, zone: false, airdrops: false, squads, onWarn: () => {},
@@ -66,6 +69,11 @@ function holdF(w: World, e: Entity, seconds: number, yaw = e.yaw): void {
   }
   w.setInput(e.hero!.playerId, { ...emptyInput(w.tick * 2 + 2), yaw });
 }
+/** one shot at the middle of a chain, as hard as wanted */
+function cut(r: Reactions, id: string, damage = 150, src?: number): void {
+  const p = thing(r, id).map;
+  r.things.shot({ x: p.x, y: p.y + 0.1, z: p.z + 10 }, { x: 0, y: 0, z: -1 }, 20, null, damage, 'normal', src);
+}
 const burntCells = (r: Reactions): number[] => Array.from({ length: r.n * r.n }, (_, i) => i).filter((i) => r.isBurnt(i));
 
 describe('things as entities', () => {
@@ -78,7 +86,7 @@ describe('things as entities', () => {
   it('every thing and the wind are in the snapshot, with their type, hp and turn', () => {
     const { w, r } = rig();
     const boat = view(w, 0, 'boat-3')!;
-    expect(boat).toMatchObject({ sub: 'boat', x: -6, z: RIVER_Z, hp: 100, maxHp: 100 });
+    expect(boat).toMatchObject({ sub: 'boat', x: BOATS[2], z: RIVER_Z, hp: 100, maxHp: 100 });
     expect(boat.flags & (VF_DEAD | VF_BURNING | VF_OPENED | VF_WET)).toBe(0);
     expect(view(w, 0, 'bridge')!.yaw).toBeCloseTo(Math.PI / 2, 2);
     expect(view(w, 0, 'wind')).toMatchObject({ sub: 'wind', speed: 6 });
@@ -89,7 +97,7 @@ describe('things as entities', () => {
     const { w, r, foe } = rig();
     place(w, foe, 52, 52);
     w.step();
-    expect(view(w, 0, 'altar')).toBeUndefined();
+    expect(view(w, 0, 'lantern-1')).toBeUndefined();
     expect(view(w, 0, 'wind')).toBeDefined();
     r.things.heat(thing(r, 'banner-1'), 9, undefined);
     w.step();
@@ -190,18 +198,40 @@ describe('fire on the ground', () => {
     expect(me.hp).toBeLessThan(before[0]);
     expect(mate.hp).toBeLessThan(before[1]);
     expect(foe.hp).toBeLessThan(before[2]);
-    expect(foe.lastDamagedBy).toBe(me.id);
-    expect(me.lastDamagedBy).toBeUndefined();
+    expect(me.hero!.stats.damage - dealt).toBeGreaterThan(0);
     expect(me.hero!.stats.damage - dealt).toBeLessThanOrEqual(before[2] - foe.hp + 1e-6);
   });
 
-  it('a rider is thrown: no horse stands in a fire', () => {
+  it('a horse in the fire rears for 0.6 s, its rider cannot shoot, then he is thrown', () => {
     const { w, r, foe } = rig();
     foe.hero!.mount = 'chitu';
     place(w, foe, -10.5, -40.5);
     r.heatCell(cell(r, -10.5, -40.5), 5, undefined);
-    stepN(w, 2 * S);
+    let reared = 0;
+    for (let i = 0; i < 2 * S && foe.hero!.mount; i++) {
+      w.step();
+      if (!reared && w.hasStatus(foe.id, 'disarm')) reared = w.time;
+    }
+    expect(reared).toBeGreaterThan(0);
+    expect(reacts(w).some((e) => e.k === 'rear' && e.id === foe.id)).toBe(true);
     expect(foe.hero!.mount).toBeNull();
+    expect(w.time - reared).toBeCloseTo(0.6, 1);
+  });
+
+  it('马超 stays in the saddle, but goes slower for a while', () => {
+    const map = playground();
+    const w = createWorld(makeInit(ROLES, ['liubei', 'machao', 'guanyu', 'sunquan', 'huangzhong'], {}, [0, 1, 2, 3, 4]), { map, ambient: false, zone: false, airdrops: false, squads: false, onWarn: () => {} });
+    const ma = hero(w, 1);
+    place(w, ma, -10.5, -40.5);
+    w.react!.heatCell(w.react!.cellAt(-10.5, -40.5), 5, undefined);
+    let disarmed = false;
+    let slow = false;
+    for (let i = 0; i < 2.5 * S; i++) {
+      w.step();
+      disarmed ||= w.hasStatus(ma.id, 'disarm');
+      slow ||= w.hasStatus(ma.id, 'slow');
+    }
+    expect([disarmed, slow]).toEqual([true, true]);
   });
 
   it('a card’s fire field lights dry grass, and the one who played it gets the credit', () => {
@@ -209,8 +239,8 @@ describe('fire on the ground', () => {
     flame(w, -10.5, -40.5, me);
     stepN(w, S);
     const blaze = [...w.entities()].find((e) => e.hazard?.kind === 'kindle' || e.hazard?.kind === 'blaze')!;
-    expect(blaze.ownerId).toBe(me.id);
-    expect(reacts(w).filter((e) => e.k === 'ignite').length).toBeGreaterThan(0);
+    expect(blaze.ownerId).toBeUndefined(); // …which nobody sees
+    expect(reacts(w).some((e) => e.k === 'ignite' && e.src === me.id)).toBe(true);
     expect(r.burningCells).toBeGreaterThan(0);
   });
 
@@ -298,20 +328,22 @@ describe('lightning', () => {
     const { w, me, foe } = rig();
     const third = hero(w, 2);
     const fourth = hero(w, 3);
-    inRiver(w, foe, 33);
-    inRiver(w, third, 38);
-    inRiver(w, fourth, 28, RIVER_Z + 13);
-    place(w, fourth, 33, 32);
+    inRiver(w, foe, 37);
+    inRiver(w, third, 41);
+    place(w, fourth, 38, 31);
     const hp = [foe.hp, third.hp, fourth.hp];
     w.step();
-    bolt(w, { x: 34, y: -1, z: RIVER_Z }, me);
-    bolt(w, { x: 34, y: -1, z: RIVER_Z }, me);
+    bolt(w, { x: 38, y: -1, z: RIVER_Z }, me);
+    bolt(w, { x: 38, y: -1, z: RIVER_Z }, me);
     w.step();
+    // first the light runs over the water: 0.6 s to get out
+    expect(reacts(w).find((e) => e.k === 'shock')!.delay).toBeCloseTo(0.6);
+    expect(foe.hp).toBe(hp[0]);
+    stepN(w, 18);
     const first = foe.hp;
     expect(first).toBeLessThan(hp[0]);
     expect(third.hp).toBeLessThan(hp[1]);
     expect(fourth.hp).toBe(hp[2]);
-    expect(foe.lastDamagedBy).toBe(me.id);
     expect(w.hasStatus(foe.id, 'stun')).toBe(true);
     stepN(w, 5);
     expect(foe.hp).toBe(first); // no echo of its own shock
@@ -319,30 +351,37 @@ describe('lightning', () => {
 
   it('out of reach at 12 m', () => {
     const { w, foe } = rig();
-    inRiver(w, foe, 27);
+    inRiver(w, foe, 36);
     const hp = foe.hp;
-    bolt(w, { x: 39, y: -1, z: RIVER_Z });
-    stepN(w, 2);
+    bolt(w, { x: 48, y: -1, z: RIVER_Z });
+    stepN(w, 20);
     expect(foe.hp).toBe(hp);
   });
 
   it('runs along the chain from boat to boat', () => {
     const { w, r, foe } = rig();
-    place(w, foe, 7 - 3, RIVER_Z);
+    place(w, foe, BOATS[3] - 3, RIVER_Z);
     expect(foe.pos.y).toBeCloseTo(1.15, 1);
     const hp = foe.hp;
-    bolt(w, { x: -34, y: 1.2, z: RIVER_Z });
-    stepN(w, 2);
+    bolt(w, { x: BOATS[0] - 2, y: 1.2, z: RIVER_Z });
+    stepN(w, 20);
     expect(foe.hp).toBeLessThan(hp);
     expect(reacts(w).filter((e) => e.k === 'shock').map((e) => e.id)).toContain(thing(r, 'boat-4').ent.id);
+    // with the chain cut it goes no further
+    cut(r, 'chain:boat-2:boat-3');
+    const now = foe.hp;
+    stepN(w, S);
+    bolt(w, { x: BOATS[0] - 2, y: 1.2, z: RIVER_Z });
+    stepN(w, 20);
+    expect(foe.hp).toBe(now);
   });
 });
 
 describe('things that burn and break', () => {
-  it('a burning boat hands its fire down the chain, sinks after about 25 s, and whoever stood on it is in the water', () => {
+  it('a burning boat hands its fire down the chain, breaks after 12 s, and whoever stood on it is in the water', () => {
     const { w, r, foe } = rig();
     const last = thing(r, 'boat-5');
-    place(w, foe, 7 - 3, RIVER_Z);
+    place(w, foe, BOATS[3] - 3, RIVER_Z);
     r.things.heat(last, 9, undefined);
     expect(last.burning).toBe(true);
     const at: Record<string, number> = {};
@@ -353,8 +392,8 @@ describe('things that burn and break', () => {
       for (const b of ['boat-4', 'boat-3']) if (thing(r, b).burning) at[b] ??= w.time;
       if (last.dead && !sunk) sunk = w.time;
     }
-    expect(sunk).toBeGreaterThan(23);
-    expect(sunk).toBeLessThan(27);
+    expect(sunk).toBeGreaterThan(11);
+    expect(sunk).toBeLessThan(13);
     expect(at['boat-4']).toBeGreaterThan(3); // downwind: 5 s or so a boat
     expect(at['boat-4']).toBeLessThan(9);
     expect(at['boat-3']).toBeGreaterThan(at['boat-4'] + 3);
@@ -364,13 +403,52 @@ describe('things that burn and break', () => {
     expect(view(w, 0, 'boat-4')!.flags & VF_DEAD).toBeTruthy();
   });
 
-  it('against the wind the next boat takes much longer', () => {
+  it('against the wind the boat sinks before the next one catches', () => {
     const { w, r } = rig();
     r.things.heat(thing(r, 'boat-1'), 9, undefined);
-    stepN(w, 10 * S);
-    expect(thing(r, 'boat-2').burning).toBe(false);
-    stepN(w, 10 * S);
-    expect(thing(r, 'boat-2').burning).toBe(true);
+    stepN(w, 30 * S);
+    expect(thing(r, 'boat-1').dead).toBe(true);
+    expect(thing(r, 'boat-2').burning || thing(r, 'boat-2').dead).toBe(false);
+  });
+
+  it('whoever stays on a burning deck to the end has about half his health left, and is put out by the river', () => {
+    const { w, r, foe } = rig();
+    foe.maxHp = foe.hp = 400;
+    place(w, foe, BOATS[4] - 3, RIVER_Z);
+    r.things.heat(thing(r, 'boat-5'), 9, undefined);
+    let left = 0;
+    for (let i = 0; i < 14 * S; i++) {
+      w.step();
+      if (!left && thing(r, 'boat-5').dead) left = foe.hp;
+    }
+    expect(left).toBeGreaterThan(170);
+    expect(left).toBeLessThan(260);
+    expect(w.hasStatus(foe.id, 'burn')).toBe(false);
+    expect(r.isWet(foe.id)).toBe(true);
+  });
+
+  it('a chain takes about a second of rifle fire; cut, it carries no fire', () => {
+    const { w, r } = rig();
+    const c = thing(r, 'chain:boat-4:boat-5');
+    cut(r, 'chain:boat-4:boat-5', 100);
+    expect(c.dead).toBe(false);
+    expect(view(w, 0, 'chain:boat-4:boat-5')).toMatchObject({ sub: 'chain', maxHp: 150 });
+    cut(r, 'chain:boat-4:boat-5', 60);
+    expect(c.dead).toBe(true);
+    expect(reacts(w).some((e) => e.k === 'snap' && e.id === c.ent.id)).toBe(true);
+    // a shot half a metre over it is a miss
+    r.things.shot({ x: thing(r, 'chain:boat-3:boat-4').map.x, y: 2.5, z: 30 }, { x: 0, y: 0, z: -1 }, 30, null, 999, 'normal', undefined);
+    expect(thing(r, 'chain:boat-3:boat-4').dead).toBe(false);
+    r.things.heat(thing(r, 'boat-5'), 9, undefined);
+    stepN(w, 11 * S);
+    expect(thing(r, 'boat-4').burning).toBe(false);
+  });
+
+  it('a blade cuts a chain too', () => {
+    const { r } = rig();
+    const m = thing(r, 'chain:boat-1:boat-2').map;
+    for (let i = 0; i < 3; i++) r.things.swing({ x: m.x, y: m.y + 0.5, z: m.z + 1.4 }, { x: 0, y: 0, z: -1 }, 2.2, 55, undefined);
+    expect(thing(r, 'chain:boat-1:boat-2').dead).toBe(true);
   });
 
   it('paths follow: no way over a sunken deck, water where it was', () => {
@@ -380,7 +458,10 @@ describe('things that burn and break', () => {
     expect(dry()).toBe(true);
     const shared = w.navGrid();
     expect(locateNode(w.navGrid()!, deck, 0.4)).toBeGreaterThanOrEqual(0);
-    r.things.shot({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 1, { point: deck, normal: deck, dist: 1, collider: thing(r, 'bridge').map.col![0] }, 9999, 'normal', undefined);
+    for (let i = 0; i < 6 * S && !thing(r, 'bridge').dead; i++) {
+      r.things.shot({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 1, { point: deck, normal: deck, dist: 1, collider: thing(r, 'bridge').map.col![0] }, 99, 'normal', undefined);
+      w.step();
+    }
     expect(thing(r, 'bridge').dead).toBe(true);
     expect(w.navGrid()).not.toBe(shared); // the map's own grid stays as it was, for the next match
     expect(locateNode(w.navGrid()!, deck, 0.4)).toBe(-1);
@@ -398,27 +479,50 @@ describe('things that burn and break', () => {
     expect(again.flags).toEqual(full.flags);
   });
 
-  it('the rope bridge creaks at two thirds and one third, then falls', () => {
-    const { w, r, me } = rig();
-    place(w, me, 45, 38);
-    const b = thing(r, 'bridge');
-    const cues: string[] = [];
-    for (let i = 0; i < 60 && !b.dead; i++) {
-      // the gun's own damage, at the near rail
-      w.fireHitscan(me.id, { x: 45, y: 1.4, z: 38 }, { x: 0, y: 0, z: -1 }, { damage: 20, range: 60, dtype: 'normal' });
-      w.step();
-      cues.push(...reacts(w).map((e) => e.k));
+  it('the rope bridge gives way in three steps, however many guns are on it', () => {
+    for (const guns of [1, 3]) {
+      const { w, r, me, foe } = rig();
+      place(w, me, 45, 38);
+      place(w, foe, 45, RIVER_Z);
+      const b = thing(r, 'bridge');
+      const t0 = w.time;
+      const cues: [string, number][] = [];
+      let stumbled = false;
+      for (let i = 0; i < 8 * S && !b.dead; i++) {
+        if (i % 3 === 0) for (let g = 0; g < guns; g++) w.fireHitscan(me.id, { x: 45, y: 1.4, z: 38 }, { x: 0, y: 0, z: -1 }, { damage: 18, range: 60, dtype: 'normal' });
+        w.step();
+        if (cues.length === 1) stumbled ||= w.hasStatus(foe.id, 'slow');
+        cues.push(...reacts(w).map((e): [string, number] => [e.k, w.time - t0]));
+      }
+      expect(cues.map((c) => c[0])).toEqual(['creak', 'creak', 'collapse']);
+      expect(stumbled).toBe(true);
+      expect(cues[0][1]).toBeGreaterThan(1.4);
+      expect(cues[0][1]).toBeLessThan(1.8);
+      expect(cues[2][1]).toBeGreaterThan(4.5);
+      expect(cues[2][1]).toBeLessThan(5.1);
+      const hp = foe.hp;
+      stepN(w, 2 * S);
+      expect(foe.hp).toBe(hp); // the fall is free…
+      expect(r.isWet(foe.id)).toBe(true); // …but wet
     }
-    expect(cues.filter((k) => k !== 'stick')).toEqual(['creak', 'creak', 'collapse']);
+  });
+
+  it('fire eats the bridge in 8 s', () => {
+    const { w, r } = rig();
+    r.things.heat(thing(r, 'bridge'), 9, undefined);
+    stepN(w, 7.5 * S);
+    expect(thing(r, 'bridge').dead).toBe(false);
+    stepN(w, S);
+    expect(thing(r, 'bridge').dead).toBe(true);
   });
 
   it('a lantern has no volume, yet a shot finds it: it falls and lights the grass below', () => {
     const { w, r, me } = rig();
-    place(w, me, -20, -8);
+    place(w, me, -39, 0);
     const l = thing(r, 'lantern-1');
     const y0 = l.ent.pos.y;
     for (let i = 0; i < 40 && l.fall === 0 && !l.dead; i++) {
-      shoot(w, me, { x: -20, y: y0 + 0.4, z: -26 });
+      shoot(w, me, { x: -39, y: y0 + 0.4, z: -15 });
       stepN(w, 3);
     }
     stepN(w, 5);
@@ -426,8 +530,9 @@ describe('things that burn and break', () => {
     stepN(w, 2 * S);
     expect(l.dead).toBe(true);
     expect(r.burningCells).toBeGreaterThan(0);
-    expect(w.kindList('hazard').find((h) => h.hazard!.kind === 'blaze')!.ownerId).toBe(me.id);
-    expect(reacts(w).map((e) => e.k)).toEqual(expect.arrayContaining(['snap', 'ignite']));
+    const cues = reacts(w);
+    expect(cues.find((e) => e.k === 'snap')!.src).toBe(me.id);
+    expect(cues.map((e) => e.k)).toEqual(expect.arrayContaining(['snap', 'ignite']));
   });
 
   it('a basin knocked over throws its coals the way the shot went', () => {
@@ -496,28 +601,80 @@ describe('F on things', () => {
     stepN(w, 2);
     holdF(w, me, 0.1, 0);
     expect(reacts(w).some((e) => e.k === 'ring')).toBe(true);
-    expect(r.things.noise).not.toBeNull();
+    expect(r.things.recall).not.toBeNull();
   });
 
-  it('three seconds of drums on the altar: a warning now, the wind 20 s later, then a rest', () => {
+  it('two seconds of drums on the altar: a warning now, the wind 6 s later, then a rest', () => {
     const { w, r, me } = rig();
     const a = thing(r, 'altar');
-    place(w, me, -34, -33.4);
-    holdF(w, me, 1.5, 0);
+    place(w, me, ALTAR.x, ALTAR.z + 2.6);
+    holdF(w, me, 1, 0);
     expect(a.opened).toBe(false); // let go too early
     stepN(w, 2);
-    holdF(w, me, 3.1, 0.4);
+    holdF(w, me, 2.1, 0.4);
     const warn = reacts(w).find((e) => e.k === 'windWarn')!;
     expect(warn.yaw).toBeCloseTo(0.4, 2);
+    expect(warn.delay).toBe(6);
+    expect(r.things.noise).not.toBeNull(); // the idle come and look
     expect(view(w, 0, 'altar')!.flags & VF_OPENED).toBeTruthy();
     expect(r.wind.yaw).toBeCloseTo(Math.PI / 2, 3);
-    stepN(w, 20.5 * S);
+    stepN(w, 6.2 * S);
     expect(reacts(w).some((e) => e.k === 'windTurn')).toBe(true);
     expect(r.wind.yaw).toBeCloseTo(0.4, 2);
     expect(view(w, 0, 'wind')!.yaw).toBeCloseTo(0.4, 2);
     expect(r.things.usable(me)).toBeNull();
     stepN(w, 61 * S);
     expect(r.things.usable(me)?.t).toBe(a);
+  });
+
+  it('a fire that still burns when the wind turns goes back over where it started', () => {
+    const { w, r } = rig((m) => {
+      m.things = [];
+      m.ground!.mat.fill(2);
+    });
+    r.heatCell(cell(r, 4.5, -16.5), 5, undefined);
+    stepN(w, 6 * S);
+    expect(Math.max(...burntCells(r).map((i) => r.cx(i)), 0)).toBeLessThan(12);
+    r.turnWind(-Math.PI / 2, 6);
+    stepN(w, 20 * S);
+    expect(Math.max(...burntCells(r).map((i) => r.cx(i)))).toBeGreaterThan(14);
+  });
+
+  it('straw keeps whose arrows they are; the next 30 rounds are his: +15 % against him, and the feed says so', () => {
+    const { w, r, me, foe } = rig();
+    const s = thing(r, 'straw-1');
+    const third = hero(w, 2);
+    const stick = (by: Entity, n: number): void => {
+      for (let i = 0; i < n; i++) r.things.shot({ x: -8, y: 2, z: -20 }, { x: 0, y: 0, z: -1 }, 14, { point: s.ent.pos, normal: s.ent.pos, dist: 14, collider: s.map.col![0] }, 1, 'normal', by.id);
+    };
+    stick(foe, 40);
+    stick(third, 12);
+    expect(view(w, 1, 'straw-1')).toMatchObject({ owner: foe.id, shield: 52 });
+    expect(w.drainEvents().some((e) => e.t === 'hit')).toBe(false); // no hit marker for whoever shot it
+    place(w, me, -8, -32.6);
+    holdF(w, me, 0.9, 0);
+    expect(w.snapshotFor('p1').you!.lent).toEqual({ id: foe.id, n: 30 });
+    expect(w.snapshotFor('p0').you!.lent).toBeUndefined();
+    const st = new StringTable(buildMatchStrings());
+    expect(decodeSnapshotMsg(encodeSnapshotMsg(w.snapshotFor('p1'), st), st).you!.lent).toEqual({ id: foe.id, n: 30 });
+    const dealt = (t: Entity, arrow?: number): number => w.dealDamage({ targetId: t.id, sourceId: me.id, amount: 20, type: 'normal', canDodge: false, ignoreArmor: true, arrow }).dealt;
+    expect(dealt(foe, foe.id) / dealt(foe)).toBeCloseTo(1.15);
+    expect(dealt(third, foe.id)).toBeCloseTo(dealt(third));
+    // the real gun
+    place(w, me, 0, 44);
+    place(w, foe, 0, 36);
+    w.drainEvents();
+    foe.hp = 1;
+    for (let i = 0; i < 20 && !foe.hero!.downed; i++) {
+      shoot(w, me, w.centerOf(foe));
+      stepN(w, 3);
+    }
+    const ev = w.drainEvents();
+    expect(ev.find((e) => e.t === 'shot')).toMatchObject({ arrow: foe.id });
+    expect(ev.find((e) => e.t === 'downed')).toMatchObject({ target: foe.id, src: me.id, arrow: foe.id });
+    expect(w.snapshotFor('p1').you!.lent!.n).toBeLessThan(30);
+    w.killHero(foe, undefined);
+    expect(w.drainEvents().find((e) => e.t === 'death')).toMatchObject({ killer: me.id, arrow: foe.id });
   });
 });
 
@@ -581,36 +738,66 @@ describe('brains', () => {
     const out = { x: 0, z: 0 };
     expect(heedElements(w, t, -1, 0, out)).toBe(true);
     expect(Math.abs(out.x)).toBeLessThan(0.99);
-    place(w, t, 4, RIVER_Z);
+    place(w, t, BOATS[3] - 3, RIVER_Z);
     expect(fireEscape(w, t)).toBeNull();
     r.things.heat(thing(r, 'boat-4'), 9, undefined);
     expect(fireEscape(w, t)).not.toBeNull();
   });
 
-  it('idle soldiers go and look when the gong rings', () => {
-    const { w, r, me, foe } = rig(undefined, true);
-    place(w, me, 24, 37.4);
-    place(w, foe, 0, 50);
+  /** `foe` and his squad alone, far from `me` */
+  function squadOf(w: World, me: Entity, foe: Entity): Entity[] {
     for (const h of w.heroList()) if (h !== foe && h !== me) place(w, h, -50, -50);
-    for (const t of w.kindList('troop')) place(w, t, w.isOwnSide(t, foe) ? 0 : -50, w.isOwnSide(t, foe) ? 47 : -48);
-    // (nobody to shoot at)
     for (const t of [...w.kindList('troop')]) if (!w.isOwnSide(t, foe)) w.removeEntity(t.id);
-    const mine = foe.hero!.squad.map((id) => w.get(id)!);
-    const d = (): number => Math.min(...mine.map((t) => Math.hypot(t.pos.x - 24, t.pos.z - 36)));
+    return foe.hero!.squad.map((id) => w.get(id)!);
+  }
+
+  it('idle soldiers go and look when the drum beats', () => {
+    const { w, r, me, foe } = rig(undefined, true);
+    place(w, foe, 33, -40);
+    const mine = squadOf(w, me, foe);
+    for (const t of mine) place(w, t, 33, -37);
+    place(w, me, ALTAR.x, ALTAR.z + 2.4);
+    w.applyStatus(me.id, 'untargetable', 60);
+    const d = (): number => Math.min(...mine.map((t) => Math.hypot(t.pos.x - ALTAR.x, t.pos.z - ALTAR.z)));
     stepN(w, S);
     const before = d();
-    w.applyStatus(me.id, 'untargetable', 60);
-    r.things.use(me, thing(r, 'gong'));
+    r.things.complete(me, thing(r, 'altar'));
     stepN(w, 4 * S);
     expect(d()).toBeLessThan(before - 5);
+  });
+
+  it('鸣金收兵: at the gong every soldier near falls back to his commander and holds his fire, once in 20 s', () => {
+    const { w, r, me, foe } = rig(undefined, true);
+    const mine = squadOf(w, me, foe);
+    place(w, foe, 0, 50);
+    place(w, me, 24, 48);
+    mine.forEach((t, i) => place(w, t, 18 + i, 44));
+    for (const t of mine) w.recordAttack(t.id, me.id);
+    w.recordAttack(foe.id, me.id);
+    const g = thing(r, 'gong');
+    const ring = (): void => r.things.shot({ x: 24, y: 1, z: 50 }, { x: 0, y: 0, z: -1 }, 14, { point: g.ent.pos, normal: g.ent.pos, dist: 14, collider: g.map.col![0] }, 5, 'normal', me.id);
+    ring();
+    expect(reacts(w).filter((e) => e.k === 'ring')).toHaveLength(1);
+    const far = Math.max(...mine.map((t) => Math.hypot(t.pos.x - foe.pos.x, t.pos.z - foe.pos.z)));
+    let shots = 0;
+    for (let i = 0; i < 4.5 * S; i++) {
+      w.step();
+      shots += w.drainEvents().filter((e) => e.t === 'shot' && mine.some((t) => t.id === e.src)).length;
+    }
+    expect(shots).toBe(0);
+    expect(Math.max(...mine.map((t) => Math.hypot(t.pos.x - foe.pos.x, t.pos.z - foe.pos.z)))).toBeLessThan(far - 8);
+    ring();
+    expect(reacts(w).filter((e) => e.k === 'ring')).toHaveLength(0);
+    stepN(w, S);
+    expect(r.things.recall).toBeNull();
   });
 
   it('knows whom the fire under a lantern would reach', () => {
     const { r } = rig();
     const lamp = thing(r, 'lantern-1').ent.pos;
-    expect(fireReaches(r, lamp, { x: -32, y: 1, z: -26 })).toBe(true); // downwind
-    expect(fireReaches(r, lamp, { x: -8, y: 1, z: -26 })).toBe(false); // upwind
-    expect(fireReaches(r, { x: 7, y: 2, z: RIVER_Z }, { x: -31, y: 1.2, z: RIVER_Z })).toBe(true); // chained boats
+    expect(fireReaches(r, lamp, { x: -50, y: 1, z: -15 })).toBe(true); // downwind
+    expect(fireReaches(r, lamp, { x: -27, y: 1, z: -15 })).toBe(false); // upwind
+    expect(fireReaches(r, { x: BOATS[3], y: 2, z: RIVER_Z }, { x: BOATS[0], y: 1.2, z: RIVER_Z })).toBe(true); // chained boats
   });
 });
 
@@ -631,9 +818,9 @@ describe('hero bots', () => {
     for (let i = 0; i < 25 * S && !thing(r, 'lantern-1').dead; i++) {
       foe.hp = foe.maxHp;
       me.hp = me.maxHp;
-      place(w, foe, -33, -26);
+      place(w, foe, -29, -9);
       if (i % 15 === 0) {
-        place(w, me, -16, 2);
+        place(w, me, -52, 2);
         w.dealDamage({ targetId: me.id, sourceId: foe.id, amount: 6, type: 'normal', canDodge: false });
       }
       w.step();
@@ -658,10 +845,155 @@ describe('hero bots', () => {
     w.applyStatus(me.id, 'burn', 12, { params: { dps: 4 } });
     stepN(w, 5 * S);
     expect(w.hasStatus(me.id, 'burn')).toBe(false);
-    place(w, me, -9, RIVER_Z);
+    place(w, me, BOATS[2] - 3, RIVER_Z);
     r.things.heat(thing(r, 'boat-3'), 9, undefined);
     stepN(w, 4 * S);
     expect(r.things.isBurningUnder(me)).toBe(false);
+  });
+});
+
+describe('fire has no name on it', () => {
+  it('the others learn that he burned, not whose fire it was; the lighter does, the end screen too', () => {
+    const { w, r, me, foe } = rig();
+    foe.hero!.role = 'rebel';
+    place(w, foe, -10.5, -40.5);
+    foe.hp = 5;
+    r.heatCell(cell(r, -10.5, -40.5), 5, me.id);
+    const all: GameEvent[] = [];
+    for (let i = 0; i < 3 * S; i++) {
+      w.step();
+      all.push(...w.drainEvents());
+    }
+    expect(foe.hero!.downed).toBe(true);
+    w.killHero(foe, undefined);
+    all.push(...w.drainEvents());
+    const mine = filterEventsFor(all, me.id);
+    const his = filterEventsFor(all, foe.id);
+    const nobody = filterEventsFor(all, null);
+    const of = (l: GameEvent[], t: string) => l.filter((e) => e.t === t && (e as { cause?: string }).cause === 'fire') as unknown as Record<string, unknown>[];
+    expect(of(mine, 'death')[0]).toMatchObject({ target: foe.id, killer: me.id });
+    expect(of(mine, 'downed')[0].src).toBe(me.id);
+    for (const l of [his, nobody]) {
+      expect(of(l, 'hit').length).toBeGreaterThan(0);
+      for (const t of ['hit', 'downed', 'death']) for (const e of of(l, t)) expect([e.src, e.killer]).toEqual([undefined, undefined]);
+      expect(l.some((e) => e.t === 'react' && e.src !== undefined)).toBe(false);
+      expect(l.some((e) => e.t === 'reward')).toBe(false);
+    }
+    expect(mine.some((e) => e.t === 'reward')).toBe(true);
+    // the brains get what the players get
+    expect(w.publicEventsSince(0).events.some((e) => (e.t === 'hit' || e.t === 'downed') && e.cause && e.src !== undefined)).toBe(false);
+    expect(w.attackedRecently(foe.id, me.id)).toBe(false);
+    // the kill counts, but only on his own board
+    expect(me.hero!.stats.kills).toBe(1);
+    expect(w.snapshotFor('p1').players.find((p) => p.entityId === me.id)!.kills).toBe(1);
+    expect(w.snapshotFor('p2').players.find((p) => p.entityId === me.id)!.kills).toBe(0);
+    // no burning patch says whose it is
+    expect(w.snapshotFor('p2').ents.filter((e) => e.kind === 'hazard').every((e) => e.owner === undefined)).toBe(true);
+    const recap = buildRecap(w, w.matchLog, []);
+    expect(recap.moments.find((m) => m.k === 'kill')).toMatchObject({ who: me.id, on: foe.id });
+  });
+
+  it('the hurt points at the flames beside him, not at the one who lit them', () => {
+    const { w, r, me, foe } = rig();
+    r.heatCell(cell(r, -10.5, -40.5), 5, me.id);
+    stepN(w, 25);
+    place(w, foe, -11.6, -39.3);
+    w.drainEvents();
+    stepN(w, 16);
+    const hit = w.drainEvents().find((e) => e.t === 'hit' && e.target === foe.id && e.cause === 'fire') as Extract<GameEvent, { t: 'hit' }>;
+    expect(hit.pos.x).toBeGreaterThan(foe.pos.x + 0.3);
+    expect(hit.pos.z).toBeLessThan(foe.pos.z - 0.3);
+  });
+});
+
+describe('a way out of everything', () => {
+  it('a roll puts the fire on you out, and nothing catches for a second', () => {
+    const { w, r, me } = rig();
+    w.applyStatus(me.id, 'burn', 10, { params: { dps: 5 } });
+    w.setInput(me.hero!.playerId, { ...emptyInput(w.tick * 2 + 2), moveZ: 1, actions: [{ a: 'dodge' }] });
+    stepN(w, 2);
+    expect(w.hasStatus(me.id, 'burn')).toBe(false);
+    expect(w.applyStatus(me.id, 'burn', 5, { params: { dps: 5 } })).toBe(false);
+    expect(reacts(w).some((e) => e.k === 'douse' && e.id === me.id)).toBe(true);
+    stepN(w, 1.1 * S);
+    expect(r.shrugsFire(me.id)).toBe(false);
+  });
+
+  it('a grass fire passing over a fallen hero takes nothing from the time he has', () => {
+    const { w, r, foe } = rig();
+    place(w, foe, -10.5, -40.5);
+    w.downHero(foe, undefined);
+    const until = foe.hero!.downedUntil;
+    r.heatCell(cell(r, -10.5, -40.5), 5, undefined);
+    stepN(w, 8 * S);
+    expect(foe.hero!.downed).toBe(true);
+    expect(foe.hero!.downedUntil).toBeCloseTo(until);
+  });
+
+  it('a burning man lights the dry grass he runs through, three patches and no more', () => {
+    const { w, r, me } = rig((m) => (m.wind = { yaw: 0, speed: 0 }));
+    w.applyStatus(me.id, 'burn', 20, { params: { dps: 1 } });
+    for (let k = 0; k < 6; k++) {
+      place(w, me, -46.5 + k * 9, -46.5);
+      stepN(w, 7);
+    }
+    const lit = Array.from({ length: 6 }, (_, k) => cell(r, -46.5 + k * 9, -46.5)).filter((i) => r.isBurning(i) || r.isBurnt(i));
+    expect(lit).toHaveLength(3);
+  });
+
+  it('when twelve clouds are out, the oldest smoke makes room for the steam', () => {
+    const { w, r } = rig();
+    for (let i = 0; i < 12; i++) r.cloud('smoke', i, 1, 44, 2, 3, 30);
+    const first = w.kindList('hazard')[0].id;
+    r.cloud('steam', 0, 1, 40, 2, 3, 30);
+    const now = w.kindList('hazard');
+    expect(now).toHaveLength(MAX_CLOUDS);
+    expect(now.some((h) => h.hazard!.kind === 'steam')).toBe(true);
+    expect(now.some((h) => h.id === first)).toBe(false);
+  });
+});
+
+describe('火烧连船 on the ground as it is, with its own wind', () => {
+  const play = (lamp: string): { at: Record<string, number>; field: number } => {
+    const map = playground();
+    const w = createWorld(makeInit(ROLES, ['liubei', 'zhangfei', 'guanyu', 'sunquan', 'huangzhong'], {}, [0, 1, 2, 3, 4]), { map, ambient: false, zone: false, airdrops: false, squads: false, onWarn: () => {} });
+    for (let i = 0; i < 5; i++) place(w, hero(w, i), 30 + i * 4, 51);
+    const r = w.react!;
+    const p = thing(r, lamp).ent.pos;
+    r.things.shot({ x: p.x, y: p.y + 0.4, z: p.z - 5 }, { x: 0, y: 0, z: 1 }, 10, null, 30, 'normal', undefined);
+    const t0 = w.time;
+    const at: Record<string, number> = {};
+    for (let i = 0; i < 52 * S; i++) {
+      w.step();
+      for (const t of r.things.list) {
+        if (t.burning) at[`+${t.map.id}`] ??= w.time - t0;
+        if (t.dead) at[`x${t.map.id}`] ??= w.time - t0;
+      }
+    }
+    return { at, field: burntCells(r).length };
+  };
+
+  it('one shot at the lantern in the field: grass, reeds, the first boat, and down the chain to the last', () => {
+    const { at, field } = play('lantern-1');
+    expect(field).toBeGreaterThan(40);
+    expect(at['+boat-1']).toBeGreaterThan(6);
+    expect(at['+boat-1']).toBeLessThan(16);
+    for (let i = 2; i <= 5; i++) {
+      const gap = at[`+boat-${i}`] - at[`+boat-${i - 1}`];
+      expect(gap).toBeGreaterThan(4.5);
+      expect(gap).toBeLessThan(7);
+    }
+    expect(at['xboat-5']).toBeLessThan(50);
+  });
+
+  it('one shot at the lamp over the first boat burns all five; over the last, only that one', () => {
+    const first = play('lamp-1').at;
+    expect(first['+boat-1']).toBeLessThan(1.5);
+    expect(first['xboat-1'] - first['+boat-1']).toBeCloseTo(12, 0);
+    expect(first['+boat-5']).toBeLessThan(26);
+    const last = play('lamp-5').at;
+    expect(last['xboat-5']).toBeLessThan(14);
+    expect(last['+boat-4']).toBeUndefined();
   });
 });
 
@@ -691,11 +1023,11 @@ describe('clients', () => {
     const off = new Set<string>();
     const sync = (): void => syncThingColliders(cw, w.snapshotFor('p1').ents, off);
     sync();
-    expect(groundAt(cw, -6 - 3, RIVER_Z, 3)).toBeCloseTo(1.15, 2);
+    expect(groundAt(cw, BOATS[2] - 3, RIVER_Z, 3)).toBeCloseTo(1.15, 2);
     r.things.heat(thing(r, 'boat-3'), 9, undefined);
     stepN(w, 26 * S);
     sync();
-    expect(groundAt(cw, -6 - 3, RIVER_Z, 3)).toBeLessThan(0);
+    expect(groundAt(cw, BOATS[2] - 3, RIVER_Z, 3)).toBeLessThan(0);
     place(w, me, 0, 41.5);
     r.things.complete(me, thing(r, 'gate'));
     w.step();

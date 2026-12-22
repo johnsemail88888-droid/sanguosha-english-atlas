@@ -2105,8 +2105,8 @@ export class HostSession implements GameSession {
         }
       }
       if (list.length === 0) continue;
-      // same length as the public list ⇒ identical (the filter only removes)
-      const text = list.length === pub.length ? (pubText ??= encode(pub)) : encode(list);
+      // every event the same object as in the public list ⇒ identical
+      const text = list.length === pub.length && list.every((ev, i) => ev === pub[i]) ? (pubText ??= encode(pub)) : encode(list);
       t.send(peer.id, text, 'reliable');
     }
   }

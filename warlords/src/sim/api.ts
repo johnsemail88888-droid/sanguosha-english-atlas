@@ -10,6 +10,7 @@ import type { Vec3 } from '../core/math';
 import type {
   DamageType,
   DeniedReason,
+  ElementCause,
   Entity,
   EntityId,
   GameEvent,
@@ -49,6 +50,10 @@ export interface DamageRequest {
   redirected?: boolean;
   /** 无懈可击 cannot cancel this hit (决斗's penalty: the duel itself was already nullify-checked) */
   noNullify?: boolean;
+  /** an element did it (sim/react): credited as usual, but nobody is told whose fire it was (net/eventFilter.ts) */
+  cause?: ElementCause;
+  /** a round pulled out of straw: the hero it belonged to (LENT_MUL against him) */
+  arrow?: EntityId;
 }
 
 export interface DamageResult {
@@ -86,6 +91,8 @@ export interface ProjectileSpec {
   abilityId?: string;
   onHitStatus?: { id: StatusId; duration: number; params?: Record<string, number> };
   radius?: number;
+  /** DamageRequest.arrow of its direct hit */
+  arrow?: EntityId;
 }
 
 export interface HazardSpec {

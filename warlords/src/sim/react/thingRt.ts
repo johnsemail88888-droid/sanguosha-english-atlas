@@ -28,8 +28,16 @@ export interface ThingRt {
   /** burning: since when, and seconds of fuel left */
   litAt: number;
   fuel: number;
-  /** rounds stuck in it (straw) */
+  /** the fuel it started with */
+  fuel0: number;
+  /** damage per second to whoever stands on it or against it while it burns */
+  dps: number;
+  /** rounds stuck in it (straw), and how many of them each hero's side shot */
   kept: number;
+  from: Map<EntityId, number>;
+  /** ropes give way at MAX_BRIDGE_DPS at most: damage still to be taken, and whose */
+  owed: number;
+  owedTo: EntityId | undefined;
   /** next time it may answer (gong, altar, stick cue) */
   readyAt: number;
   stickAt: number;
@@ -38,6 +46,10 @@ export interface ThingRt {
   fall: number;
   /** things linked by iron or a gangplank, either way round */
   links: ThingRt[];
+  /** the 铁索 to links[i] (undefined: a gangplank nobody can cut) */
+  chains: (ThingRt | undefined)[];
+  /** 'chain': its two ends */
+  ends: ThingRt[];
   /** things within 3 m, not linked */
   near: ThingRt[];
   /** ground cells it touches */
@@ -86,4 +98,26 @@ export function raySphere(o: Vec3, d: Vec3, c: Vec3, r: number, max: number): nu
   if (q > r * r) return -1;
   const t = b - Math.sqrt(r * r - q);
   return t >= 0 && t <= max ? t : -1;
+}
+
+/** Closest approach of a ray to the segment a–b: distance along the ray, or -1 when it stays farther than `r`. */
+export function raySegment(o: Vec3, d: Vec3, a: Vec3, b: Vec3, r: number, max: number): number {
+  const ux = b.x - a.x;
+  const uy = b.y - a.y;
+  const uz = b.z - a.z;
+  const wx = o.x - a.x;
+  const wy = o.y - a.y;
+  const wz = o.z - a.z;
+  const uu = ux * ux + uy * uy + uz * uz;
+  const ud = ux * d.x + uy * d.y + uz * d.z;
+  const uw = ux * wx + uy * wy + uz * wz;
+  const dw = d.x * wx + d.y * wy + d.z * wz;
+  const den = uu - ud * ud;
+  let s = den > 1e-6 ? (uw - ud * dw) / den : 0.5;
+  s = Math.max(0, Math.min(1, s));
+  const t = Math.max(0, Math.min(max, s * ud - dw));
+  const ex = wx + d.x * t - ux * s;
+  const ey = wy + d.y * t - uy * s;
+  const ez = wz + d.z * t - uz * s;
+  return ex * ex + ey * ey + ez * ez <= r * r ? t : -1;
 }

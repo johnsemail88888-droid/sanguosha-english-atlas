@@ -21,9 +21,9 @@ export interface MaterialDef {
 
 export const MATERIALS: Record<Material, MaterialDef> = {
   grass: { ignite: 1.6, fuel: 4, heat: 0.75, cost: 1.8, dps: 16, smoke: 0.2 },
-  dryGrass: { ignite: 0.55, fuel: 5, heat: 1.15, cost: 1, dps: 20, smoke: 0.2 },
-  reed: { ignite: 0.6, fuel: 8, heat: 1.2, cost: 1, dps: 22, smoke: 0.6 },
-  crop: { ignite: 0.6, fuel: 6, heat: 1.1, cost: 1, dps: 20, smoke: 0.3 },
+  dryGrass: { ignite: 0.55, fuel: 5, heat: 0.5, cost: 1, dps: 20, smoke: 0.2 },
+  reed: { ignite: 0.6, fuel: 8, heat: 0.9, cost: 0.45, dps: 22, smoke: 0.6 },
+  crop: { ignite: 0.6, fuel: 6, heat: 0.55, cost: 1, dps: 20, smoke: 0.3 },
   straw: { ignite: 0.35, fuel: 10, heat: 1.7, cost: 0.8, dps: 26, smoke: 0.5 },
   wood: { ignite: 2.4, fuel: 25, heat: 1.2, cost: 0.9, dps: 24, smoke: 0.35 },
   bamboo: { ignite: 1.3, fuel: 12, heat: 1.2, cost: 0.9, dps: 22, smoke: 0.3 },
@@ -47,6 +47,9 @@ export const WET_TIME = 12;
 export const WET_GROUND_TIME = 15;
 /** share of fire damage a wet body takes; a wet body does not catch fire */
 export const WET_FIRE_MUL = 0.5;
+/** 还你的箭: rounds one pull lends you, and what they do to the hero they belonged to */
+export const LENT_ROUNDS = 30;
+export const LENT_MUL = 1.15;
 /** wind the numbers here are made for (m/s) */
 export const WIND_REF = 6;
 
@@ -81,6 +84,9 @@ export const propMaterial = (p: MapProp): Material => p.mat ?? PROP_MATERIAL[p.t
 
 export interface ThingDef {
   mat: Material;
+  /** burns this many seconds / hurts whoever stands on it this much, instead of its material's */
+  fuel?: number;
+  dps?: number;
   nameZh: string;
   nameEn: string;
   /** damage it takes before it breaks (Infinity: only fire / the rules break it) */
@@ -94,8 +100,8 @@ export interface ThingDef {
 }
 
 export const THINGS: Record<ThingType, ThingDef> = {
-  boat: { mat: 'wood', nameZh: '战船', nameEn: 'War boat', hp: Infinity },
-  strawBoat: { mat: 'straw', nameZh: '草船', nameEn: 'Straw boat', hp: Infinity, keeps: 160, use: 0.8, useZh: '拔箭', useEn: 'Pull the arrows' },
+  boat: { mat: 'wood', fuel: 12, dps: 12, nameZh: '战船', nameEn: 'War boat', hp: Infinity },
+  strawBoat: { mat: 'straw', fuel: 10, dps: 12, nameZh: '草船', nameEn: 'Straw boat', hp: Infinity, keeps: 160, use: 0.8, useZh: '拔箭', useEn: 'Pull the arrows' },
   strawMan: { mat: 'straw', nameZh: '稻草人', nameEn: 'Straw man', hp: 400, keeps: 60, use: 0.8, useZh: '拔箭', useEn: 'Pull the arrows' },
   hay: { mat: 'straw', nameZh: '草垛', nameEn: 'Hay', hp: Infinity, keeps: 60, use: 0.8, useZh: '拔箭', useEn: 'Pull the arrows' },
   lantern: { mat: 'cloth', nameZh: '灯笼', nameEn: 'Lantern', hp: 1 },
@@ -105,9 +111,9 @@ export const THINGS: Record<ThingType, ThingDef> = {
   crate: { mat: 'wood', nameZh: '木箱', nameEn: 'Crates', hp: 250 },
   tent: { mat: 'cloth', nameZh: '营帐', nameEn: 'Tent', hp: Infinity },
   banner: { mat: 'cloth', nameZh: '军旗', nameEn: 'Banner', hp: Infinity },
-  ropeBridge: { mat: 'wood', nameZh: '索桥', nameEn: 'Rope bridge', hp: 500 },
+  ropeBridge: { mat: 'wood', fuel: 8, dps: 12, nameZh: '索桥', nameEn: 'Rope bridge', hp: 750 },
   gong: { mat: 'iron', nameZh: '铜锣', nameEn: 'Gong', hp: Infinity, use: 0, useZh: '敲锣', useEn: 'Strike' },
-  altar: { mat: 'stone', nameZh: '祭坛', nameEn: 'Altar', hp: Infinity, use: 3, useZh: '擂鼓借东风', useEn: 'Drum for the east wind' },
+  altar: { mat: 'stone', nameZh: '祭坛', nameEn: 'Altar', hp: Infinity, use: 2, useZh: '擂鼓借东风', useEn: 'Drum for the east wind' },
   qin: { mat: 'wood', nameZh: '琴', nameEn: 'Qin', hp: 60, use: 0.5, useZh: '抚琴', useEn: 'Play' },
   gate: { mat: 'wood', nameZh: '城门', nameEn: 'Gate', hp: Infinity, use: 0.4, useZh: '开关城门', useEn: 'Open / close' },
   chain: { mat: 'iron', nameZh: '铁索', nameEn: 'Chain', hp: 150 },

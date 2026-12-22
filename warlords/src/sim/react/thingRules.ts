@@ -6,9 +6,9 @@ import { BTN_INTERACT, SIM_DT } from '../../core/types';
 import type { RayHit } from '../api';
 import { maxReserve, usesAmmo, weaponDef } from '../defs';
 import { GRAVITY, groundAt, setRange, terrainAt } from '../physics';
-import { FIRE_REACH, KINDLE_TIME, MATERIALS, THINGS, WET_TIME, WIND_REF, windFactors } from './materials';
+import { FIRE_REACH, KINDLE_TIME, LENT_ROUNDS, MATERIALS, THINGS, WET_TIME, WIND_REF, windFactors } from './materials';
 import type { Reactions } from './reactions';
-import { footprintDist, halfExtent, isDeck, raySphere, touches } from './thingRt';
+import { footprintDist, halfExtent, isDeck, raySegment, raySphere, touches } from './thingRt';
 import type { ThingRt } from './thingRt';
 
 /** heat a burning thing passes along a link per second, straight down a 6 m/s wind / dead against it */
@@ -16,11 +16,18 @@ const LINK_HEAT = { down: 0.45, side: 0.25, up: 0.15 };
 /** a fresh fire in straw, oil or cloth carries at least this far (m) */
 const SPARK_REACH = 12;
 const JAR_RADIUS = 4;
+/** the gong is heard this far, and so is the drum */
 export const GONG_RANGE = 40;
-const GONG_EVERY = 3;
-/** how long the curious keep looking for the gong */
-const GONG_LOOK = 12;
-export const ALTAR_DELAY = 20;
+const GONG_EVERY = 20;
+/** 鸣金收兵: soldiers fall back and hold their fire this long */
+export const RECALL_TIME = 5;
+/** how long the curious keep looking for the drum */
+const DRUM_LOOK = 12;
+/** a rope bridge loses this much hp a second at most, however many guns are on it */
+export const MAX_BRIDGE_DPS = 160;
+/** 铁索: a shot this close to it hits it (m) */
+const CHAIN_HIT = 0.35;
+export const ALTAR_DELAY = 6;
 export const ALTAR_REST = 60;
 export const QIN_TIME = 12;
 export const QIN_RANGE = 25;
@@ -31,17 +38,20 @@ export const THING_REACH = 1.8;
 /** a lamp's or a basin's own flame on the ground */
 const FLAME = { radius: 1.3, time: 3, damage: 5 };
 
-/** Where the gong rang / which gate nobody dares to enter: read by the brains (ai/elements.ts). */
+/** Where the drum beats / the gong rang / which gate nobody dares to enter: read by the brains (ai/elements.ts, ai/recall.ts). */
 export interface Noise {
   pos: Vec3;
   until: number;
-  /** side that made it (credit id): does not run to its own gong */
+  /** side that made it (credit id): does not run to its own drum */
   by: EntityId | undefined;
 }
 
 export class ThingRules {
   readonly list: ThingRt[] = [];
+  /** drums: idle soldiers come and look */
   noise: Noise | null = null;
+  /** 鸣金: every soldier near falls back to his commander */
+  recall: Noise | null = null;
   /** 空城计: the open gate somebody plays the qin over */
   dread: Noise | null = null;
   anyBurning = false;
@@ -50,6 +60,8 @@ export class ThingRules {
   private readonly byCol = new Map<number, ThingRt>();
   private readonly byCell = new Map<number, ThingRt[]>();
   private readonly hanging: ThingRt[] = [];
+  private readonly chains: ThingRt[] = [];
+  private bridges: ThingRt[] = [];
   private falling: ThingRt[] = [];
   private pendingWind: { at: number; yaw: number; from: ThingRt } | null = null;
 
@@ -65,13 +77,15 @@ export class ThingRules {
       const mat = MATERIALS[m.mat ?? def.mat];
       const t: ThingRt = {
         i: this.list.length, map: { ...m }, def, mat, ent, dead: false, burning: false, opened: false, wetUntil: -1, heat: 0, warmed: false, lighter: undefined, reach: 0,
-        litAt: 0, fuel: mat.fuel, kept: 0, readyAt: 0, stickAt: 0, smokeAt: 0, fall: 0, links: [], near: [], cells: [], touched: false, view: null,
+        litAt: 0, fuel: def.fuel ?? mat.fuel, fuel0: def.fuel ?? mat.fuel, dps: def.dps ?? mat.dps, kept: 0, from: new Map(), owed: 0, owedTo: undefined, readyAt: 0, stickAt: 0, smokeAt: 0, fall: 0, links: [], chains: [], ends: [], near: [], cells: [], touched: false, view: null,
       };
       this.list.push(t);
       byId.set(m.id, t);
       this.byEnt.set(ent.id, t);
       if (m.col) for (let i = 0; i < m.col[1]; i++) this.byCol.set(m.col[0] + i, t);
       if (m.type === 'lantern') this.hanging.push(t);
+      else if (m.type === 'chain') this.chains.push(t);
+      else if (m.type === 'ropeBridge') this.bridges.push(t);
       for (const i of r.cellsNear(m.x, m.z, Math.max(h.x, h.z) + 2)) {
         if (footprintDist(m, r.cx(i), r.cz(i)) > 2 && i !== r.cellAt(m.x, m.z)) continue;
         t.cells.push(i);
@@ -85,13 +99,17 @@ export class ThingRules {
       for (const id of t.map.links ?? []) {
         const o = byId.get(id);
         if (!o || o === t || t.links.includes(o)) continue;
+        const chain = this.chains.find((c) => c.map.links!.includes(t.map.id) && c.map.links!.includes(o.map.id));
         t.links.push(o);
+        t.chains.push(chain);
         o.links.push(t);
+        o.chains.push(chain);
+        if (chain) chain.ends = [t, o];
       }
     }
     for (const a of this.list) {
       for (const b of this.list) {
-        if (a === b || a.links.includes(b) || Math.abs(a.map.y - b.map.y) > 3.5) continue;
+        if (a === b || a.map.type === 'chain' || b.map.type === 'chain' || a.links.includes(b) || Math.abs(a.map.y - b.map.y) > 3.5) continue;
         const h = halfExtent(a.map);
         if (Math.max(0, footprintDist(b.map, a.map.x, a.map.z) - Math.min(h.x, h.z)) <= 3) a.near.push(b);
       }
@@ -134,10 +152,11 @@ export class ThingRules {
   move(): void {
     const { r } = this;
     const { w } = r;
+    for (const b of this.bridges) if (b.owed > 0) this.wear(b);
     if (this.pendingWind && w.time >= this.pendingWind.at) {
       const p = this.pendingWind;
       this.pendingWind = null;
-      r.setWind(p.yaw, Math.max(6, r.windSpeed));
+      r.turnWind(p.yaw, Math.max(6, r.windSpeed));
       p.from.readyAt = w.time + ALTAR_REST;
       r.cue('windTurn', p.from.ent.pos, p.from.ent.id, undefined, p.yaw);
       w.announce('东风起！风向变了', 'The wind has turned!', 'warn');
@@ -176,6 +195,7 @@ export class ThingRules {
       }
     }
     if (this.noise && w.time >= this.noise.until) this.noise = null;
+    if (this.recall && w.time >= this.recall.until) this.recall = null;
     if (this.dread && w.time >= this.dread.until) this.dread = null;
   }
 
@@ -203,8 +223,7 @@ export class ThingRules {
     t.reach = t.mat.heat >= 1.5 ? Math.max(reach, SPARK_REACH) : reach;
     this.anyBurning = true;
     // what was stuck in it is lost
-    t.kept = 0;
-    t.ent.shield = 0;
+    this.clearStraw(t);
     this.changed(t);
     this.r.cue('ignite', t.ent.pos, t.ent.id, src);
   }
@@ -238,8 +257,8 @@ export class ThingRules {
     this.anyBurning = true;
     t.fuel -= dt;
     const before = Math.ceil(t.ent.hp);
-    if (Number.isFinite(t.def.hp)) t.ent.hp -= (t.ent.maxHp * dt) / t.mat.fuel;
-    else t.ent.hp = Math.max(1, (t.ent.maxHp * t.fuel) / t.mat.fuel);
+    if (Number.isFinite(t.def.hp)) t.ent.hp -= (t.ent.maxHp * dt) / t.fuel0;
+    else t.ent.hp = Math.max(1, (t.ent.maxHp * t.fuel) / t.fuel0);
     this.creak(t, before);
     if (Math.ceil(t.ent.hp) !== before) this.changed(t);
     if (t.fuel <= 0 || t.ent.hp <= 0) {
@@ -250,7 +269,9 @@ export class ThingRules {
     for (const i of t.cells) r.heatCell(i, amount, t.lighter, t.reach);
     for (const o of t.near) this.heat(o, amount * 0.35, t.lighter, t.reach);
     // chained ships: the wind decides which way the fire runs
-    for (const o of t.links) {
+    for (let i = 0; i < t.links.length; i++) {
+      const o = t.links[i];
+      if (t.chains[i]?.dead) continue;
       const dx = o.map.x - t.map.x;
       const dz = o.map.z - t.map.z;
       const along = (-dx * Math.sin(r.wind.yaw) - dz * Math.cos(r.wind.yaw)) / (Math.hypot(dx, dz) || 1);
@@ -265,13 +286,13 @@ export class ThingRules {
   }
 
   /** What burns this person: a thing he stands on or against. Small at first, then the whole of it. */
-  burningUnder(u: Entity): { dps: number; lighter: EntityId | undefined } | null {
+  burningUnder(u: Entity): { dps: number; lighter: EntityId | undefined; at: MapThing } | null {
     if (!this.anyBurning) return null;
     for (const t of this.list) {
       if (!t.burning || !touches(t.map, u.pos, isDeck(t.map) ? 0.3 : 0.9)) continue;
       const age = this.r.w.time - t.litAt;
       if (age < KINDLE_TIME) continue;
-      return { dps: t.mat.dps * (isDeck(t.map) && age < 5 ? 0.35 : 1), lighter: t.lighter };
+      return { dps: t.dps * (isDeck(t.map) && age < 5 ? 0.35 : 1), lighter: t.lighter, at: t.map };
     }
     return null;
   }
@@ -298,24 +319,44 @@ export class ThingRules {
 
   /** lightning went in at `s`: the thing it struck and everything chained to it (≤ 6 links) */
   linkedTo(s: Vec3): ThingRt[] {
-    const start = this.list.find((t) => !t.dead && (t.links.length > 0 || t.mat.conducts) && touches(t.map, s, 0.6));
-    if (!start) return [];
-    const out = [start];
-    let ring = [start];
+    const struck = this.list.find((t) => !t.dead && (t.links.length > 0 || t.ends.length > 0 || t.mat.conducts) && touches(t.map, s, 0.6));
+    if (!struck) return [];
+    const out = struck.ends.length > 0 ? struck.ends.filter((e) => !e.dead) : [struck];
+    let ring = [...out];
     for (let d = 0; d < 6 && ring.length > 0; d++) {
       const next: ThingRt[] = [];
-      for (const t of ring) for (const o of t.links) if (!o.dead && !out.includes(o)) (out.push(o), next.push(o));
+      for (const t of ring) t.links.forEach((o, i) => void (!o.dead && !t.chains[i]?.dead && !out.includes(o) && (out.push(o), next.push(o))));
       ring = next;
     }
     return out;
   }
 
+  /** the wind turned: whatever still burns may go on (Reactions.turnWind) */
+  freshReach(m: number): void {
+    for (const t of this.list) if (t.burning) t.reach = Math.max(t.reach, m);
+  }
+
+  /** somebody on fire runs past: straw and cloth catch from him */
+  brush(u: Entity, amount: number, src: EntityId | undefined): void {
+    for (const t of this.list) if (!t.dead && !t.burning && t.mat.ignite <= amount && !isDeck(t.map) && t.map.type !== 'lantern' && touches(t.map, u.pos, 0.9)) this.heat(t, amount, src);
+  }
+
   // ── shots and blasts ────────────────────────────────────────────────────
-  shot(from: Vec3, dir: Vec3, dist: number, hit: RayHit | null, damage: number, type: DamageType, src: EntityId | undefined): void {
+  shot(from: Vec3, dir: Vec3, dist: number, hit: RayHit | null, damage: number, type: DamageType, src: EntityId | undefined, first = true): void {
     for (const t of this.hanging) {
       if (t.dead || t.fall > 0) continue;
       const p = t.ent.pos;
       if (raySphere(from, dir, { x: p.x, y: p.y + t.map.sy / 2, z: p.z }, 0.45, dist) >= 0) this.drop(t, src);
+    }
+    if (first) {
+      for (const t of this.chains) {
+        if (t.dead) continue;
+        const m = t.map;
+        const x = (Math.cos(m.rot) * m.sx) / 2;
+        const z = (-Math.sin(m.rot) * m.sx) / 2;
+        const y = m.y + m.sy / 2;
+        if (raySegment(from, dir, { x: m.x - x, y, z: m.z - z }, { x: m.x + x, y, z: m.z + z }, CHAIN_HIT, dist) >= 0) this.strike(t, damage, type, src, dir);
+      }
     }
     const t = hit?.collider !== undefined ? this.byCol.get(hit.collider) : undefined;
     if (t) this.strike(t, damage, type, src, dir);
@@ -359,6 +400,10 @@ export class ThingRules {
     if (t.def.keeps && round && !t.burning && type !== 'fire' && t.kept < t.def.keeps) {
       t.kept++;
       t.ent.shield = t.kept;
+      if (src !== undefined && w.get(src)?.hero) {
+        t.from.set(src, (t.from.get(src) ?? 0) + 1);
+        t.ent.ownerId = mostOf(t.from);
+      }
       this.changed(t);
       if (w.time >= t.stickAt) {
         t.stickAt = w.time + 0.15;
@@ -366,6 +411,12 @@ export class ThingRules {
       }
     }
     if (!Number.isFinite(t.def.hp) || !(damage > 0)) return;
+    if (t.map.type === 'ropeBridge') {
+      // rope gives way strand by strand: two guns are hardly faster than one, and you hear it coming
+      t.owed = Math.min(MAX_BRIDGE_DPS, t.owed + damage);
+      t.owedTo = src;
+      return;
+    }
     const before = Math.ceil(t.ent.hp);
     t.ent.hp -= damage;
     this.creak(t, before);
@@ -373,10 +424,29 @@ export class ThingRules {
     if (t.ent.hp <= 0) this.collapse(t, src, dir);
   }
 
-  /** a bridge complains at two thirds and at one third */
+  /** the damage a rope bridge still owes, at most MAX_BRIDGE_DPS of it */
+  private wear(t: ThingRt): void {
+    if (t.dead) return;
+    const d = Math.min(t.owed, MAX_BRIDGE_DPS * SIM_DT);
+    t.owed -= d;
+    const before = Math.ceil(t.ent.hp);
+    t.ent.hp -= d;
+    this.creak(t, before);
+    if (Math.ceil(t.ent.hp) !== before) this.changed(t);
+    if (t.ent.hp <= 0) this.collapse(t, t.owedTo, null);
+  }
+
+  /** a bridge's first rope goes at two thirds of its hp (whoever is on it stumbles), the second at one third */
   private creak(t: ThingRt, before: number): void {
     if (t.map.type !== 'ropeBridge') return;
-    for (const k of [0.66, 0.33]) if (before > t.ent.maxHp * k && t.ent.hp <= t.ent.maxHp * k && t.ent.hp > 0) this.r.cue('creak', t.ent.pos, t.ent.id);
+    const max = t.ent.maxHp;
+    for (const k of [2 / 3, 1 / 3]) {
+      if (!(before > max * k && t.ent.hp <= max * k && t.ent.hp > 0)) continue;
+      this.r.cue('creak', t.ent.pos, t.ent.id);
+      if (k < 0.5) continue;
+      const { w } = this.r;
+      for (const u of w.hittables()) if (u.alive && this.standsOn(t, u)) w.applyStatus(u.id, 'slow', 0.4, { sourceId: u.id, params: { amount: 0.4 } });
+    }
   }
 
   /** the string is cut: it falls, burning */
@@ -394,7 +464,7 @@ export class ThingRules {
   private flame(at: Vec3, src: EntityId | undefined): void {
     this.r.w.spawnHazard({
       kind: 'fire', ownerId: src, pos: { x: at.x, y: at.y, z: at.z }, radius: FLAME.radius, duration: FLAME.time, tickEvery: 0.5,
-      params: { damage: FLAME.damage, everyone: 1 }, dtype: 'fire', affectsOwner: true,
+      params: { damage: FLAME.damage, everyone: 1, element: 1 }, dtype: 'fire', affectsOwner: true,
     });
   }
 
@@ -404,7 +474,9 @@ export class ThingRules {
     const wasBurning = t.burning;
     const type: ThingType = t.map.type;
     this.finish(t);
-    r.cue(type === 'waterJar' || type === 'oilJar' || type === 'brazier' ? 'spill' : type === 'crate' || type === 'strawMan' || type === 'qin' ? 'snap' : 'collapse', t.ent.pos, t.ent.id, src);
+    r.cue(type === 'waterJar' || type === 'oilJar' || type === 'brazier' ? 'spill' : type === 'crate' || type === 'strawMan' || type === 'qin' || type === 'chain' ? 'snap' : 'collapse', t.ent.pos, t.ent.id, src);
+    // (a wreck pulls its chains down with it)
+    if (t.chains.length > 0) for (const c of t.chains) if (c && !c.dead) this.finish(c);
     if (type === 'waterJar') r.splash(t.ent.pos, JAR_RADIUS, src);
     else if (type === 'oilJar') {
       r.spillOil(t.ent.pos, JAR_RADIUS);
@@ -430,8 +502,7 @@ export class ThingRules {
     t.burning = false;
     t.fall = 0;
     t.opened = false;
-    t.kept = 0;
-    t.ent.shield = 0;
+    this.clearStraw(t);
     t.ent.hp = 0;
     this.solid(t, false);
     // whatever lay on it falls (people do by themselves)
@@ -439,6 +510,13 @@ export class ThingRules {
       for (const e of w.kindList(k)) if (touches(t.map, e.pos, 0.2)) e.pos.y = Math.min(e.pos.y, groundAt(w.cw, e.pos.x, e.pos.z, e.pos.y));
     }
     this.changed(t);
+  }
+
+  private clearStraw(t: ThingRt): void {
+    t.kept = 0;
+    t.from.clear();
+    t.ent.shield = 0;
+    t.ent.ownerId = undefined;
   }
 
   private solid(t: ThingRt, on: boolean): void {
@@ -489,7 +567,8 @@ export class ThingRules {
       case 'gate':
         return true;
       default:
-        return t.kept > 0 && this.ammoRoom(e) !== null;
+        // somebody else's arrows are worth having with a full quiver too (还你的箭)
+        return t.kept > 0 && (mostOf(t.from, e.id) !== undefined || this.ammoRoom(e) !== null);
     }
   }
 
@@ -532,8 +611,9 @@ export class ThingRules {
       case 'altar':
         this.setOpened(t, true);
         this.pendingWind = { at: w.time + ALTAR_DELAY, yaw: e.yaw, from: t };
-        r.cue('windWarn', t.ent.pos, t.ent.id, e.id, e.yaw);
-        w.announce('有人登坛擂鼓，20 秒后风向会变', 'Drums on the altar: the wind turns in 20 seconds', 'warn');
+        this.noise = { pos: { ...t.ent.pos }, until: w.time + DRUM_LOOK, by: w.creditOf(e.id) };
+        r.cue('windWarn', t.ent.pos, t.ent.id, e.id, e.yaw, ALTAR_DELAY);
+        w.announce('有人登坛擂鼓，风要变了', 'Drums on the altar: the wind is about to turn', 'warn');
         return;
       case 'qin': {
         t.readyAt = w.time + QIN_TIME;
@@ -548,11 +628,16 @@ export class ThingRules {
       }
       default: {
         const to = this.ammoRoom(e);
-        if (!to) return;
-        const n = Math.min(t.kept, to.room);
-        e.hero!.weapons[to.slot]!.reserve += n;
-        t.kept -= n;
+        const n = to ? Math.min(t.kept, to.room) : 0;
+        if (to) e.hero!.weapons[to.slot]!.reserve += n;
+        // 还你的箭: his next rounds are those of whoever shot most of them (his own are just his)
+        const whose = mostOf(t.from, e.id);
+        const rt = w.heroRt(e.id);
+        if (whose !== undefined && rt) rt.lent = { id: whose, n: Math.min(LENT_ROUNDS, t.from.get(whose)!) };
+        t.kept -= Math.max(n, Math.min(LENT_ROUNDS, t.kept));
+        t.from.clear();
         t.ent.shield = t.kept;
+        t.ent.ownerId = undefined;
         this.changed(t);
         r.cue('pluck', t.ent.pos, t.ent.id, e.id);
       }
@@ -563,9 +648,20 @@ export class ThingRules {
     const { w } = this.r;
     if (w.time < t.readyAt) return;
     t.readyAt = w.time + GONG_EVERY;
-    this.noise = { pos: { ...t.ent.pos }, until: w.time + GONG_LOOK, by: w.creditOf(src) };
+    this.recall = { pos: { ...t.ent.pos }, until: w.time + RECALL_TIME, by: w.creditOf(src) };
+    this.noise = null;
     this.r.cue('ring', t.ent.pos, t.ent.id, src);
   }
+}
+
+/** the hero with the most rounds in it (the lowest id of several); `not` counts only when nobody else is there */
+function mostOf(from: ReadonlyMap<EntityId, number>, not?: EntityId): EntityId | undefined {
+  let best: EntityId | undefined;
+  for (const [id, n] of from) {
+    if (id === not) continue;
+    if (best === undefined || n > from.get(best)! || (n === from.get(best)! && id < best)) best = id;
+  }
+  return best;
 }
 
 const dist = (a: MapThing, b: MapThing): number => Math.hypot(a.x - b.x, a.z - b.z);

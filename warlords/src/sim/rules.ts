@@ -4,7 +4,7 @@ import type { Entity, EntityId, Faction, GameResult, RoleId } from '../core/type
 import { ROLE_BY_ID } from '../data';
 import { buildRecap } from './recap';
 import { clearStatuses } from './status';
-import type { World } from './world';
+import type { Blow, World } from './world';
 
 /**
  * Bleed-out of the 1st, 2nd and every later knock in one life (s): long enough for a teammate to
@@ -63,7 +63,7 @@ const BOUNTY_REWARD_ITEMS = 2;
 export const factionOf = (role: RoleId): Faction => ROLE_BY_ID[role]?.faction ?? 'neutral';
 
 // ── 濒死 (downed) ────────────────────────────────────────────────────────────
-export function downHero(w: World, e: Entity, creditId: EntityId | undefined, sourceId: EntityId | undefined): void {
+export function downHero(w: World, e: Entity, creditId: EntityId | undefined, sourceId: EntityId | undefined, how?: Blow): void {
   const h = e.hero;
   if (!h || h.dead || h.downed) return;
   // self-saves (孟获 再起 …)
@@ -90,10 +90,12 @@ export function downHero(w: World, e: Entity, creditId: EntityId | undefined, so
   if (rt) {
     rt.downedBy = creditId;
     rt.downedBySource = sourceId;
+    rt.downedHow = how;
+    rt.lent = undefined;
     const by = creditId !== undefined ? w.get(creditId) : undefined;
     rt.downedDirect = by?.hero ? w.isDirectSource(sourceId, by) : true;
   }
-  w.emit({ t: 'downed', target: e.id, src: creditId });
+  w.emit({ t: 'downed', target: e.id, src: creditId, ...how });
   w.hooks.onOtherDowned(e);
 }
 
@@ -313,12 +315,13 @@ export function recallHero(w: World, e: Entity, byId: EntityId | undefined): boo
 }
 
 // ── Death ───────────────────────────────────────────────────────────────────
-export function killHero(w: World, e: Entity, creditId: EntityId | undefined, sourceId: EntityId | undefined): void {
+export function killHero(w: World, e: Entity, creditId: EntityId | undefined, sourceId: EntityId | undefined, last?: Blow): void {
   const h = e.hero;
   if (!h || h.dead) return;
   const rt = w.heroRt(e.id);
   const killerId = creditId ?? rt?.downedBy;
   const killerSource = creditId !== undefined ? sourceId : rt?.downedBySource;
+  const how = creditId !== undefined ? last : rt?.downedHow;
   h.dead = true;
   h.downed = false;
   h.downedUntil = 0;
@@ -336,7 +339,7 @@ export function killHero(w: World, e: Entity, creditId: EntityId | undefined, so
   e.forced = undefined;
   clearStatuses(e);
   if (rt) rt.deathAt = w.time;
-  w.emit({ t: 'death', target: e.id, killer: h.killerId, kind: 'hero', role: h.role, heroId: h.heroId, name: h.name });
+  w.emit({ t: 'death', target: e.id, killer: h.killerId, kind: 'hero', role: h.role, heroId: h.heroId, name: h.name, ...how });
 
   const killer = killerId !== undefined && killerId !== e.id ? w.get(killerId) : undefined;
   // "by his own hand" (not via troops / summons); if the source already despawned, trust the record from when it downed us
@@ -351,8 +354,10 @@ export function killHero(w: World, e: Entity, creditId: EntityId | undefined, so
   }
   if (killer?.hero) {
     killer.hero.stats.kills++;
+    const krt = how?.cause ? w.heroRt(killer.id) : undefined;
+    if (krt) krt.quietKills = (krt.quietKills ?? 0) + 1;
     if (direct) w.hooks.onKill(killer, e);
-    applyRewards(w, killer, e, direct);
+    applyRewards(w, killer, e, direct, how?.cause !== undefined);
   }
   processBounties(w, e, killer, direct);
   // PUBG death box: his cards, armor, mount and sidearm lie at the body for anyone to take
@@ -363,14 +368,14 @@ export function killHero(w: World, e: Entity, creditId: EntityId | undefined, so
   w.requestWinCheck();
 }
 
-function applyRewards(w: World, killer: Entity, victim: Entity, direct: boolean): void {
+function applyRewards(w: World, killer: Entity, victim: Entity, direct: boolean, quiet: boolean): void {
   const kh = killer.hero!;
   const vRole = victim.hero!.role;
   // 杀反贼 → 摸三张牌
   if (vRole === 'rebel' && !kh.dead) {
     const items = w.rollRewardItems(REBEL_REWARD_ITEMS);
     for (const id of items) w.giveOrDrop(killer, id);
-    w.emit({ t: 'reward', who: killer.id, kind: 'rebelKill', items });
+    w.emit({ t: 'reward', who: killer.id, kind: 'rebelKill', items, ...(quiet ? { privateTo: killer.id } : null) });
   }
   // 主公杀忠臣 → 弃置所有牌 — only the lord's own hand: kills by his troops or
   // summoned NPCs (黄天 黄巾力士) don't count; his projectiles / hazards / turrets do

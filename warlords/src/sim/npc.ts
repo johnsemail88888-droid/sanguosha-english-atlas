@@ -1,6 +1,7 @@
 // NPCs: 黄巾 camps, summons (南蛮入侵, 黄巾力士…), disbanded squads.
 import type { Vec3 } from '../core/math';
 import type { Entity, EntityId } from '../core/types';
+import { fallBack } from './ai/recall';
 import { heedElements } from './ai/elements';
 import { newIntent, resetIntent } from './ai/types';
 import type { NpcBrain } from './ai/types';
@@ -59,7 +60,7 @@ export function updateNpcs(w: World, list: readonly Entity[], brain: NpcBrain, d
     const def = troopDef(npc.npcType);
     resetIntent(intent);
     try {
-      brain.think(w, u, dt, intent);
+      if (!(w.react && fallBack(w, u, intent))) brain.think(w, u, dt, intent);
     } catch (err) {
       w.warn('npcBrain', `npc brain threw: ${String(err)}`);
     }

@@ -224,6 +224,8 @@ export interface ProjectileState {
   armAt?: number;
   /** lag compensation (a remote human's shot): the ticks units are rewound by when this projectile tests hits, all flight long */
   lagTicks?: number;
+  /** a borrowed arrow (还你的箭): the hero it belonged to */
+  arrow?: EntityId;
 }
 
 export interface LootState {
@@ -414,11 +416,12 @@ export type ReactKind =
   | 'windTurn'
   | 'stick' // an arrow / bullet stays in straw
   | 'pluck' // …and is taken out
+  | 'rear' // a horse shies from the flames (id = the rider): 0.6 s later he is thrown
   | 'birds'; // startled out of the bamboo
 
 export type GameEvent = EventRouting &
   (
-    | { t: 'shot'; src: EntityId; weapon: string; from: Vec3; to: Vec3; hit?: EntityId }
+    | { t: 'shot'; src: EntityId; weapon: string; from: Vec3; to: Vec3; hit?: EntityId; /** a borrowed round (还你的箭): whose it was */ arrow?: EntityId }
     | {
         t: 'hit';
         target: EntityId;
@@ -633,6 +636,8 @@ export interface PrivateHeroView {
   items: (ItemStack | null)[];
   armor: string | null;
   mount: string | null;
+  /** 还你的箭: the next `n` rounds he fires are hero `id`'s, pulled out of the straw */
+  lent?: { id: EntityId; n: number };
   /** abilityId -> seconds remaining (0 = ready) */
   cooldowns: Record<string, number>;
   charges: Record<string, number>;

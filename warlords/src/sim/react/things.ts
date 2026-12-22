@@ -62,7 +62,7 @@ function chainsOf(things: readonly MapThing[]): MapThing[] {
       const l = Math.sqrt(dx * dx + dz * dz) || 1;
       const gap = Math.max(1, l - (a.sx + b.sx) / 2 + 1.2);
       const k = (a.sx / 2 - 0.6 + gap / 2) / l;
-      out.push({ id: `chain:${a.id}:${b.id}`, type: 'chain', x: a.x + dx * k, y: (a.y + b.y) / 2 + 0.5, z: a.z + dz * k, rot: Math.atan2(-dz, dx), sx: gap, sy: 0.3, sz: 0.3, links: [a.id, b.id] });
+      out.push({ id: `chain:${a.id}:${b.id}`, type: 'chain', x: a.x + dx * k, y: (a.y + b.y) / 2 + 0.5, z: a.z + dz * k, rot: Math.atan2(-dz, dx) || 0, sx: gap, sy: 0.3, sz: 0.3, links: [a.id, b.id] });
     }
   }
   return out;

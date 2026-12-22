@@ -240,7 +240,7 @@ function fieldEffects(w: World, h: Entity, rt: HazardRuntime, enemies: Entity[],
         if (seen.has(k)) continue;
         seen.add(k);
       }
-      w.dealDamage({ targetId: u.id, sourceId: owner, amount: p.damage, type: rt.dtype, canDodge: false, abilityId: hz.kind, pos: w.centerOf(u) });
+      w.dealDamage({ targetId: u.id, sourceId: owner, amount: p.damage, type: rt.dtype, canDodge: false, abilityId: hz.kind, pos: w.centerOf(u), ...((p.element ?? 0) > 0 ? { cause: 'fire' as const } : null) });
     }
   }
   if ((p.heal ?? 0) > 0) {

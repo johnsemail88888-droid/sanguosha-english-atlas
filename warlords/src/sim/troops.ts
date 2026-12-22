@@ -21,6 +21,7 @@ import type { Vec3 } from '../core/math';
 import type { Entity, EntityId } from '../core/types';
 import type { TroopTypeDef, WeaponDef } from '../data/types';
 import { UNIT_KINDS } from './ai/perception';
+import { fallBack } from './ai/recall';
 import { heedElements } from './ai/elements';
 import { newIntent, resetIntent } from './ai/types';
 import type { TroopBrain, UnitIntent } from './ai/types';
@@ -565,7 +566,7 @@ export function updateTroops(w: World, list: readonly Entity[], brain: TroopBrai
     const def = troopDef(tr.troopType);
     resetIntent(intent);
     try {
-      brain.think(w, u, dt, intent);
+      if (!(w.react && fallBack(w, u, intent))) brain.think(w, u, dt, intent);
     } catch (err) {
       w.warn('troopBrain', `troop brain threw: ${String(err)}`);
     }

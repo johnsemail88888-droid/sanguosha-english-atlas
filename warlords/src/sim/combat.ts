@@ -28,7 +28,7 @@ import type { HitscanOptions } from './ext';
 import { flingGear } from './items/util';
 import { rayCylinder, raycastStatic, raySphere } from './physics';
 import type { StaticHit } from './physics';
-import { WET_FIRE_MUL } from './react/materials';
+import { LENT_MUL, WET_FIRE_MUL } from './react/materials';
 import { BLEED_OUT_TIME, DOWNED_FINISH_DAMAGE, downedDrain } from './rules';
 import { findStatus, nullifyEffect, removeStatusIf, statusValue } from './status';
 import type { HeroRuntime, World } from './world';
@@ -379,6 +379,8 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
   if (!target || !target.alive || !DAMAGEABLE[target.kind] || target.hero?.dead) return res;
   if (!(reqIn.amount > 0) || !Number.isFinite(reqIn.amount)) return res;
   const req: DamageRequest = { ...reqIn };
+  // the fallen are left alone by the elements: 30 s to be saved are 30 s
+  if (req.cause && target.hero?.downed) return res;
   const now = w.time;
   const type: DamageType = req.type;
   const isZone = type === 'zone';
@@ -404,7 +406,8 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
   // a lingering effect ticking (a field laid earlier, a burn / poison): credited to whoever laid it,
   // but not his hand — the victim may just have walked into it (observer.ts, hostility.ts)
   const lingering = w.periodicDepth > 0 || (req.abilityId?.startsWith('status:') ?? false);
-  if (creditId !== undefined && creditId !== target.id) {
+  // (…nor does anybody hold it against the one who lit the fire: they do not know)
+  if (creditId !== undefined && creditId !== target.id && !req.cause) {
     w.recordAttack(target.id, creditId, req.sourceId);
     if (!lingering) w.noteHandHit(target.id, creditId);
   }
@@ -415,7 +418,7 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
 
   const blockedEvent = (blocked: NonNullable<DamageResult['blocked']>): DamageResult => {
     res.blocked = blocked;
-    w.emit({ t: 'hit', target: target.id, src: creditId ?? req.sourceId, amount: 0, dtype: type, pos, head: req.head, blocked });
+    w.emit({ t: 'hit', target: target.id, src: creditId ?? req.sourceId, amount: 0, dtype: type, pos, head: req.head, blocked, ...(req.cause ? { cause: req.cause } : null) });
     if (src && src.kind === 'hero' && blocked !== 'redirect') w.onShotBlocked(src, req, blocked);
     return res;
   };
@@ -471,6 +474,8 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
       if (ch?.params?.dmgMul !== undefined && ch.params.targetId === target.id) amount *= Math.max(0, ch.params.dmgMul);
     }
     if (src.kind === 'hero') amount = w.hooks.modifyOutgoing(src, target, req, amount);
+    // 还你的箭: his own arrows hit him harder
+    if (req.arrow === target.id) amount *= LENT_MUL;
   }
   const frame = pushFrame(w, reqIn, req, amount);
 
@@ -552,7 +557,7 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
     }
   }
   const total = res.dealt + res.absorbed;
-  target.lastDamagedBy = creditId ?? req.sourceId;
+  if (!req.cause) target.lastDamagedBy = creditId ?? req.sourceId;
   target.lastDamagedAt = now;
   // fully soaked by a shield: report it (followUp refunds, ability code) — the hit still "lands" for hooks/specials
   if (res.dealt <= 0 && res.absorbed > 0) {
@@ -572,6 +577,7 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
     ...(soak >= 0.05 ? { soak: Math.round(soak * 10) / 10 } : null),
     ...(credit?.hero && credit !== target && unitShooter(w, src) ? { squad: true as const } : null),
     ...(broke ? { broke: true as const } : null),
+    ...(req.cause ? { cause: req.cause } : null),
   });
   if (w.react && (type === 'fire' || type === 'thunder')) w.react.onDamage(target, type, creditId, req.abilityId);
   // stats: HP actually removed (finishing a downed hero only shortens its bleed-out)
@@ -672,18 +678,19 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
   }
 
   // 11. downed / death
+  const how = req.cause !== undefined ? { cause: req.cause } : req.arrow !== undefined ? { arrow: req.arrow } : undefined;
   if (h) {
     if (h.downed) {
       if (h.downedUntil <= now) {
-        w.killHero(target, creditId, req.sourceId);
+        w.killHero(target, creditId, req.sourceId, how);
         res.killed = true;
       }
     } else if (target.hp <= 0) {
-      w.downHero(target, creditId, req.sourceId);
+      w.downHero(target, creditId, req.sourceId, how);
       res.killed = true;
     }
   } else if (target.hp <= 0 && target.alive) {
-    w.killUnit(target, creditId, false, req.sourceId);
+    w.killUnit(target, creditId, false, req.sourceId, how);
     res.killed = true;
   }
   return res;
@@ -1080,6 +1087,10 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
   rt.lastFireAt = now;
   if (e.statuses.length > 0) removeStatusIf(w, e, 'stealth', breaksOnFire);
 
+  // 还你的箭: the rounds he pulled out of the straw go first
+  const arrow = rt.lent?.id;
+  if (rt.lent && !def.melee && --rt.lent.n <= 0) rt.lent = undefined;
+
   let mul = 1;
   if (rt.followUpMul > 1) {
     if (now <= rt.followUpUntil) mul *= rt.followUpMul;
@@ -1143,6 +1154,7 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
         pierce: 0,
         canDodge: !forceHit,
         weaponId: def.id,
+        arrow,
         // arrows are thin: the default 0.1 m made bodies 25 % wider for bows than for bullets (R8)
         radius: def.class === 'bow' && pr.explodeRadius <= 0 ? ARROW_RADIUS : undefined,
       });
@@ -1153,7 +1165,7 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
       spawned.push(proj);
     }
     if (targets.length > 0) assignHoming(w, e, def, eye, spawned, targets);
-    w.emit({ t: 'shot', src: e.id, weapon: def.id, from: eye, to: aim });
+    w.emit({ t: 'shot', src: e.id, weapon: def.id, from: eye, to: aim, ...(arrow !== undefined ? { arrow } : null) });
     w.hooks.onFire(e, def.id);
     return;
   }
@@ -1183,7 +1195,7 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
       );
       const travelled = def.maxRange - remaining + (hit ? hit.dist : remaining);
       // a shell's pellets are one round to what they stick in
-      if (w.react) w.react.onShot(from, d, hit ? hit.dist : remaining, p === 0 || hit?.collider === undefined ? hit : null, def.damage * pellets * mul, def.special === 'fireConvert' ? 'fire' : def.dtype, e.id);
+      if (w.react) w.react.onShot(from, d, hit ? hit.dist : remaining, p === 0 || hit?.collider === undefined ? hit : null, def.damage * pellets * mul, def.special === 'fireConvert' ? 'fire' : def.dtype, e.id, p === 0);
       if (!hit) {
         if (!firstEnd) firstEnd = { x: from.x + d.x * remaining, y: from.y + d.y * remaining, z: from.z + d.z * remaining };
         break;
@@ -1208,7 +1220,7 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
       if (remaining <= 0.1) break;
     }
   }
-  w.emit({ t: 'shot', src: e.id, weapon: def.id, from: eye, to: firstEnd ?? aim, hit: firstHit });
+  w.emit({ t: 'shot', src: e.id, weapon: def.id, from: eye, to: firstEnd ?? aim, hit: firstHit, ...(arrow !== undefined ? { arrow } : null) });
   // what a charm (离间 / 反间) forces him to shoot at is not his focus: his squad does not
   // adopt the charm target (C3-1)
   const forced = e.statuses.length > 0 && findStatus(e, 'charm', now) !== undefined;
@@ -1225,6 +1237,7 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
       head: a.head,
       canDodge: true,
       ignoreArmor: def.special === 'pierceArmor',
+      arrow,
     });
     if (!forced) {
       rt.focusId = tid;
@@ -1495,6 +1508,7 @@ export function makeProjectileState(spec: ProjectileSpec, now: number): Entity['
     pierce: spec.pierce ?? 0,
     canDodge: spec.canDodge ?? true,
     onHitStatus: spec.onHitStatus,
+    ...(spec.arrow !== undefined ? { arrow: spec.arrow } : null),
   };
 }
 
@@ -1543,6 +1557,7 @@ export function updateProjectiles(w: World, list: readonly Entity[], dt: number)
             pos: hp,
             head: eh.head,
             canDodge: pr.canDodge,
+            arrow: pr.arrow,
           });
           if (!res.blocked && pr.weaponId && owner !== undefined) {
             const src = w.ents.get(owner);

@@ -13,12 +13,13 @@
 import type { Material, MapData } from '../../core/map';
 import { GROUND, GROUND_CELL } from '../../core/map';
 import type { Vec3 } from '../../core/math';
-import type { DamageType, Entity, EntityId, ReactKind, ViewEntity } from '../../core/types';
+import type { DamageType, ElementCause, Entity, EntityId, ReactKind, ViewEntity } from '../../core/types';
 import { SIM_DT } from '../../core/types';
 import type { RayHit } from '../api';
 import { registerHazardKind } from '../hazards';
 import { isInWater, terrainAt } from '../physics';
 import type { World } from '../world';
+import { heroDef } from '../defs';
 import { FIRE_REACH, GROUND_MATERIAL, KINDLE_TIME, MATERIALS, MAX_BLAZES, MAX_CLOUDS, WET_GROUND_TIME, WET_TIME, windFactors } from './materials';
 import type { MaterialDef } from './materials';
 import { ThingRules } from './thingRules';
@@ -46,6 +47,16 @@ export const SHOCK_RANGE = 8;
 const SHOCK_GAP = 0.5;
 const BOLT = { damage: 35, stun: 0.5 };
 const SPARK = { damage: 12, stun: 0 };
+/** seconds between seeing the light run over the water / the iron and being struck */
+export const SHOCK_WARN = 0.6;
+/** after a roll: seconds without catching fire again */
+const ROLL_SAFE = 1;
+/** a horse in the flames: rears this long (its rider cannot shoot), then throws him; one that is part of its rider (马超, 吕布) keeps him and goes slower */
+const REAR = { time: 0.6, slow: 0.4, slowTime: 3, again: 4 };
+/** a burning man lights what he runs through: patches per burn at most, metres each may still spread */
+const CARRY = { cells: 3, reach: 15 };
+/** metres every fire may go on when the drum turns the wind */
+export const TURN_REACH = 15;
 /** oil on the ground */
 const OIL: MaterialDef = { ignite: 0.2, fuel: 12, heat: 1.6, cost: 0.5, dps: 26, smoke: 0.7 };
 
@@ -83,6 +94,10 @@ interface Strike {
   z: number;
   src: EntityId | undefined;
   power: typeof BOLT;
+  /** when it strikes (a bolt shows for SHOCK_WARN first) */
+  at: number;
+  /** the bolt itself hit them already */
+  spare: EntityId[];
 }
 
 const NEIGHBOURS = [-1, 0, 1].flatMap((dz) => [-1, 0, 1].map((dx) => ({ dx, dz, d: Math.sqrt(dx * dx + dz * dz) }))).filter((n) => n.d > 0);
@@ -113,6 +128,12 @@ export class Reactions {
   private readonly wetUnits = new Map<EntityId, number>();
   private readonly shockedAt = new Map<EntityId, number>();
   private readonly smokedAt = new Map<number, number>();
+  /** rolled in the dirt: does not catch until */
+  private readonly rolled = new Map<EntityId, number>();
+  /** horses that shied: next time they may */
+  private readonly reared = new Map<EntityId, number>();
+  /** patches each burning person has lit in this burn */
+  private readonly carried = new Map<EntityId, number>();
   private readonly steamed = new WeakSet<Entity>();
   /** > 0 while explodeAt reports a blast itself: the emit hook stays quiet */
   mute = 0;
@@ -159,6 +180,7 @@ export class Reactions {
     if (w.tick % PULSE_TICKS === 0) this.hurt();
     if (w.tick % THINK_TICKS !== 0) return;
     this.wetPeople();
+    this.carryFire();
     this.takeFlames();
     this.burnGround();
     this.warmGround();
@@ -299,15 +321,16 @@ export class Reactions {
     const lighter = this.lighter.get(i);
     this.lighter.delete(i);
     const fuel = mat.fuel * (0.85 + 0.3 * w.rng.next());
-    const f: Fire = { cell: i, x, y, z, blaze: false, until: w.time + KINDLE_TIME, fuel, fuel0: fuel, mat, lighter, ent: this.field('kindle', x, y, z, lighter, 1.7, { warn: 1 }) };
+    const f: Fire = { cell: i, x, y, z, blaze: false, until: w.time + KINDLE_TIME, fuel, fuel0: fuel, mat, lighter, ent: this.field('kindle', x, y, z, 1.7, { warn: 1 }) };
     this.fires.push(f);
     this.fireAt.set(i, f);
     // a new fire, not one spreading
     if (this.reach[i] >= FIRE_REACH - 1e-3) this.cue('ignite', { x, y, z }, undefined, lighter);
   }
 
-  private field(kind: string, x: number, y: number, z: number, owner: EntityId | undefined, radius: number, params: Record<string, number>): Entity {
-    const e = this.w.spawnHazard({ kind, ownerId: owner, pos: { x, y, z }, radius, duration: 1e6, tickEvery: 1e6, params: { ...params, everyone: 1 } });
+  /** (nobody owns it: whose fire it is, is this file's secret) */
+  private field(kind: string, x: number, y: number, z: number, radius: number, params: Record<string, number>): Entity {
+    const e = this.w.spawnHazard({ kind, pos: { x, y, z }, radius, duration: 1e6, tickEvery: 1e6, params: { ...params, everyone: 1 } });
     // (spawnHazard looks for a roof or deck to lie on; a ground fire is on the ground)
     e.pos.y = y;
     e.hazard!.nextTickAt = Infinity;
@@ -334,7 +357,7 @@ export class Reactions {
         f.blaze = true;
         this.state[f.cell] = BLAZE;
         w.removeEntity(f.ent.id);
-        f.ent = this.field('blaze', f.x, f.y, f.z, f.lighter, 1.7, { dps: f.mat.dps });
+        f.ent = this.field('blaze', f.x, f.y, f.z, 1.7, { dps: f.mat.dps });
         f.ent.maxHp = 10;
         if (w.rng.chance(f.mat.smoke * 0.5)) this.cloud('smoke', f.x, f.y, f.z, 2, 4, 6);
       }
@@ -402,21 +425,42 @@ export class Reactions {
       if (!u.alive || u.hero?.dead) continue;
       const f = this.fireAt.get(this.cellAt(u.pos.x, u.pos.z));
       if (f?.blaze && u.pos.y <= f.y + 1) {
-        this.burn(u, f.mat.dps, f.lighter);
+        this.burn(u, f.mat.dps, f.lighter, f);
         continue;
       }
       const t = this.things.burningUnder(u);
-      if (t) this.burn(u, t.dps, t.lighter);
+      if (t) this.burn(u, t.dps, t.lighter, t.at);
     }
   }
 
-  private burn(u: Entity, dps: number, lighter: EntityId | undefined): void {
-    if (!(dps > 0)) return;
-    this.hit(u, dps * PULSE_DT, 'fire', lighter, 'blaze');
-    if (!u.alive || u.hero?.dead) return;
-    if (!this.isWet(u.id)) this.periodic(() => this.w.applyStatus(u.id, 'burn', AFTERBURN.time, { sourceId: this.blame(u, lighter), params: { dps: AFTERBURN.dps } }));
-    // no horse stands in a fire
-    if (u.hero?.mount) this.w.dismount(u.id, { lock: 3 });
+  private burn(u: Entity, dps: number, lighter: EntityId | undefined, at: { x: number; z: number }): void {
+    // (the fallen are left alone: combat.ts)
+    if (!(dps > 0) || u.hero?.downed) return;
+    // where it comes from: the flames beside him, never the one who lit them
+    const pos = this.w.centerOf(u);
+    const l = Math.hypot(at.x - pos.x, at.z - pos.z);
+    const k = l > 1.2 ? 1.2 / l : 1;
+    pos.x += (at.x - pos.x) * k;
+    pos.z += (at.z - pos.z) * k;
+    this.hit(u, dps * PULSE_DT, 'fire', 'fire', lighter, 'blaze', pos);
+    if (!u.alive || u.hero?.dead || u.hero?.downed) return;
+    this.periodic(() => this.w.applyStatus(u.id, 'burn', AFTERBURN.time, { sourceId: this.blame(u, lighter), params: { dps: AFTERBURN.dps, element: 1 } }));
+    if (u.hero) this.shy(u);
+  }
+
+  /** No horse stands in a fire: it rears (you see it coming), then throws him; 马超 and 吕布 stay on, slower. */
+  private shy(u: Entity): void {
+    const { w } = this;
+    const own = !u.hero!.mount && heroDef(u.hero!.heroId).visual.mount !== undefined;
+    if ((!u.hero!.mount && !own) || (this.reared.get(u.id) ?? 0) > w.time) return;
+    this.reared.set(u.id, w.time + REAR.again);
+    this.periodic(() => w.applyStatus(u.id, 'disarm', REAR.time, {}));
+    this.cue('rear', u.pos, u.id);
+    w.schedule(REAR.time, () => {
+      if (!u.alive || u.hero!.dead || u.hero!.downed) return;
+      if (own) this.periodic(() => w.applyStatus(u.id, 'slow', REAR.slowTime, { params: { amount: REAR.slow } }));
+      else w.dismount(u.id, { lock: 3 });
+    });
   }
 
   /** The elements spare nobody: the lighter himself and his own side are hurt too, by nobody's hand. */
@@ -424,8 +468,45 @@ export class Reactions {
     return src !== undefined && this.w.creditOf(u.id) === src ? undefined : src;
   }
 
-  private hit(u: Entity, amount: number, type: DamageType, src: EntityId | undefined, abilityId: string): void {
-    this.periodic(() => this.w.dealDamage({ targetId: u.id, sourceId: this.blame(u, src), amount, type, canDodge: false, noReflect: true, abilityId, pos: this.w.centerOf(u) }));
+  private hit(u: Entity, amount: number, type: DamageType, cause: ElementCause, src: EntityId | undefined, abilityId: string, pos = this.w.centerOf(u)): void {
+    this.periodic(() => this.w.dealDamage({ targetId: u.id, sourceId: this.blame(u, src), amount, type, canDodge: false, noReflect: true, abilityId, pos, cause }));
+  }
+
+  // ── people on fire ──────────────────────────────────────────────────────
+  /** A roll in the dirt puts it out, and nothing catches for a moment. */
+  roll(u: Entity): void {
+    this.rolled.set(u.id, this.w.time + ROLL_SAFE);
+    if (!this.w.hasStatus(u.id, 'burn')) return;
+    this.w.removeStatus(u.id, 'burn');
+    this.cue('douse', this.w.centerOf(u), u.id);
+  }
+
+  /** wet, or just rolled: 'burn' does not take (status.ts) */
+  shrugsFire(id: EntityId): boolean {
+    return this.isWet(id) || (this.rolled.get(id) ?? -1) > this.w.time;
+  }
+
+  /** Whoever burns lights the dry grass, the straw and the tents he runs through: three patches, then it is only him. */
+  private carryFire(): void {
+    const { w } = this;
+    for (const u of w.hittables()) {
+      if (u.statuses.length === 0 || !u.alive || !w.hasStatus(u.id, 'burn')) {
+        if (this.carried.size > 0) this.carried.delete(u.id);
+        continue;
+      }
+      const n = this.carried.get(u.id) ?? 0;
+      if (n >= CARRY.cells) continue;
+      const amount = FLAME_HEAT * THINK_DT;
+      const by = w.creditOf(u.id);
+      const i = this.cellAt(u.pos.x, u.pos.z);
+      const m = this.fuelAt(i);
+      if (m && m.ignite <= amount && !this.isWetCell(i) && u.pos.y <= this.groundY(i) + 1) {
+        this.heatCell(i, amount, by, CARRY.reach);
+        this.carried.set(u.id, n + 1);
+      }
+      this.things.brush(u, amount, by);
+    }
+    if (this.rolled.size > 0) for (const [id, t] of this.rolled) if (t <= w.time) this.rolled.delete(id);
   }
 
   private periodic(fn: () => void): void {
@@ -489,8 +570,13 @@ export class Reactions {
 
   // ── smoke and steam ─────────────────────────────────────────────────────
   cloud(kind: 'smoke' | 'steam', x: number, y: number, z: number, r0: number, r1: number, life: number): void {
-    if (this.clouds.length >= MAX_CLOUDS) return;
-    this.clouds.push({ ent: this.field(kind, x, y, z, undefined, r0, {}), born: this.w.time, until: this.w.time + life, r0, r1 });
+    if (this.clouds.length >= MAX_CLOUDS) {
+      // the oldest smoke makes room (steam is what just happened)
+      const i = Math.max(0, this.clouds.findIndex((c) => c.ent.hazard!.kind === 'smoke'));
+      this.w.removeEntity(this.clouds[i].ent.id);
+      this.clouds.splice(i, 1);
+    }
+    this.clouds.push({ ent: this.field(kind, x, y, z, r0, {}), born: this.w.time, until: this.w.time + life, r0, r1 });
   }
 
   private moveClouds(): void {
@@ -529,9 +615,30 @@ export class Reactions {
   }
 
   // ── lightning ───────────────────────────────────────────────────────────
+  private queue(at: Vec3, src: EntityId | undefined, power: typeof BOLT): void {
+    const { w } = this;
+    const s: Strike = { x: at.x, y: at.y, z: at.z, src, power, at: w.time, spare: [] };
+    if (power === BOLT) {
+      const pool = this.poolAt(s);
+      const linked = this.things.linkedTo(s);
+      if (!pool && linked.length === 0) return;
+      s.at += SHOCK_WARN;
+      for (const [id, t] of this.shockedAt) if (t >= w.time - 1e-9) s.spare.push(id);
+      this.glow(s, pool !== null, linked, SHOCK_WARN);
+    }
+    this.strikes.push(s);
+  }
+
+  private glow(s: Strike, water: boolean, linked: readonly { ent: Entity }[], delay?: number): void {
+    if (water) this.cue('shock', { x: s.x, y: this.groundY(this.cellAt(s.x, s.z)), z: s.z }, undefined, s.src, undefined, delay);
+    for (const t of linked) this.cue('shock', t.ent.pos, t.ent.id, s.src, undefined, delay);
+  }
+
   private runStrikes(): void {
-    const list = this.strikes;
-    this.strikes = [];
+    const now = this.w.time + 1e-9;
+    const list = this.strikes.filter((s) => s.at <= now);
+    if (list.length === 0) return;
+    this.strikes = this.strikes.filter((s) => s.at > now);
     // the strongest first: a person is shocked once
     list.sort((a, b) => b.power.damage - a.power.damage);
     this.shocking = true;
@@ -543,47 +650,53 @@ export class Reactions {
     for (const [id, t] of this.shockedAt) if (t < this.w.time - SHOCK_GAP) this.shockedAt.delete(id);
   }
 
+  /** The connected water (and wet ground) within SHOCK_RANGE of where it went in; null: it hit nothing wet. */
+  private poolAt(s: Strike): Set<number> | null {
+    const { w } = this;
+    const start = this.cellAt(s.x, s.z);
+    const wetHere = (i: number): boolean => this.water[i] === 1 || this.wetUntil[i] > w.time;
+    if (start < 0 || !wetHere(start) || s.y >= this.groundY(start) + 0.6) return null;
+    const pool = new Set<number>([start]);
+    const todo = [start];
+    while (todo.length > 0) {
+      const i = todo.pop()!;
+      for (const nb of NEIGHBOURS) {
+        const c = (i % this.n) + nb.dx;
+        const r = Math.floor(i / this.n) + nb.dz;
+        const j = r * this.n + c;
+        if (c < 0 || r < 0 || c >= this.n || r >= this.n || pool.has(j) || !wetHere(j)) continue;
+        if (Math.hypot(this.cx(j) - s.x, this.cz(j) - s.z) > SHOCK_RANGE + GROUND_CELL) continue;
+        pool.add(j);
+        todo.push(j);
+      }
+    }
+    return pool;
+  }
+
   private strike(s: Strike): void {
     const { w } = this;
     const victims = new Set<Entity>();
-    // 1. water: the connected water (and wet ground) within SHOCK_RANGE of where it went in
-    const start = this.cellAt(s.x, s.z);
-    const wetHere = (i: number): boolean => this.water[i] === 1 || this.wetUntil[i] > w.time;
-    if (start >= 0 && wetHere(start) && s.y < this.groundY(start) + 0.6) {
-      const pool = new Set<number>([start]);
-      const todo = [start];
-      while (todo.length > 0) {
-        const i = todo.pop()!;
-        for (const nb of NEIGHBOURS) {
-          const c = (i % this.n) + nb.dx;
-          const r = Math.floor(i / this.n) + nb.dz;
-          const j = r * this.n + c;
-          if (c < 0 || r < 0 || c >= this.n || r >= this.n || pool.has(j) || !wetHere(j)) continue;
-          if (Math.hypot(this.cx(j) - s.x, this.cz(j) - s.z) > SHOCK_RANGE + GROUND_CELL) continue;
-          pool.add(j);
-          todo.push(j);
-        }
-      }
+    // 1. water
+    const pool = this.poolAt(s);
+    if (pool) {
       for (const u of w.hittables()) {
         const i = this.cellAt(u.pos.x, u.pos.z);
         if (!pool.has(i) || Math.hypot(u.pos.x - s.x, u.pos.z - s.z) > SHOCK_RANGE) continue;
         if (this.water[i] ? isInWater(w.cw, u.pos) : u.pos.y < this.groundY(i) + 0.6) victims.add(u);
       }
-      this.cue('shock', { x: s.x, y: this.groundY(start), z: s.z }, undefined, s.src);
     }
     // 2. iron: along the links from the thing it struck
-    for (const t of this.things.linkedTo(s)) {
-      for (const u of w.hittables()) if (this.things.standsOn(t, u)) victims.add(u);
-      this.cue('shock', t.ent.pos, t.ent.id, s.src);
-    }
-    for (const u of victims) this.shock(u, s);
+    const linked = this.things.linkedTo(s);
+    for (const t of linked) for (const u of w.hittables()) if (this.things.standsOn(t, u)) victims.add(u);
+    this.glow(s, pool !== null, linked);
+    for (const u of victims) if (!s.spare.includes(u.id)) this.shock(u, s);
   }
 
   private shock(u: Entity, s: Strike): void {
     if (!u.alive || u.hero?.dead || (this.shockedAt.get(u.id) ?? -99) > this.w.time - SHOCK_GAP) return;
     this.shockedAt.set(u.id, this.w.time);
-    this.hit(u, s.power.damage, 'thunder', s.src, 'shock');
-    if (s.power.stun > 0 && u.alive && !u.hero?.dead) this.periodic(() => this.w.applyStatus(u.id, 'stun', s.power.stun, { sourceId: this.blame(u, s.src) }));
+    this.hit(u, s.power.damage, 'thunder', 'shock', s.src, 'shock');
+    if (s.power.stun > 0 && u.alive && !u.hero?.dead && !u.hero?.downed) this.periodic(() => this.w.applyStatus(u.id, 'stun', s.power.stun, { sourceId: this.blame(u, s.src) }));
   }
 
   // ── hooks (world, combat, hazards) ──────────────────────────────────────
@@ -595,7 +708,10 @@ export class Reactions {
       if (!(abilityId?.startsWith('status:') ?? false)) this.heatCell(this.cellAt(u.pos.x, u.pos.z), 0.3, src);
     } else if (type === 'thunder') {
       this.shockedAt.set(u.id, this.w.time);
-      this.strikes.push({ x: u.pos.x, y: u.pos.y, z: u.pos.z, src, power: SPARK });
+      // the bolt that struck him has just been queued: it does not come back for him
+      const bolt = this.strikes.find((s) => s.power === BOLT && s.at > this.w.time + SHOCK_WARN - 1e-6 && Math.hypot(s.x - u.pos.x, s.z - u.pos.z) < 3);
+      if (bolt) bolt.spare.push(u.id);
+      else this.queue(u.pos, src, SPARK);
     }
   }
 
@@ -603,7 +719,7 @@ export class Reactions {
   onExplosion(at: Vec3, radius: number, damage: number, type: DamageType, sourceId: EntityId | undefined): void {
     const src = this.w.creditOf(sourceId);
     if (type === 'thunder') {
-      this.strikes.push({ x: at.x, y: at.y, z: at.z, src, power: BOLT });
+      this.queue(at, src, BOLT);
       this.heatCell(this.cellAt(at.x, at.z), 0.6, src);
     } else if (type === 'fire' || type === 'explosive') {
       // it blows the smoke away and lights what is easy to light
@@ -622,9 +738,9 @@ export class Reactions {
   }
 
   /** A shot that ended at `dist` m (what it hit, if anything, in `hit`): lanterns on the way, the thing it hit. */
-  onShot(from: Vec3, dir: Vec3, dist: number, hit: RayHit | null, damage: number, type: DamageType, sourceId: EntityId | undefined): void {
+  onShot(from: Vec3, dir: Vec3, dist: number, hit: RayHit | null, damage: number, type: DamageType, sourceId: EntityId | undefined, first = true): void {
     const src = this.w.creditOf(sourceId);
-    this.things.shot(from, dir, dist, hit, damage, type, src);
+    this.things.shot(from, dir, dist, hit, damage, type, src, first);
     if (type === 'fire' && hit && hit.entityId === undefined && hit.point.y < this.map.waterLevel + 40) {
       const i = this.cellAt(hit.point.x, hit.point.z);
       if (i >= 0 && hit.point.y < this.groundY(i) + 1) this.heatCell(i, 0.3, src);
@@ -639,6 +755,13 @@ export class Reactions {
     this.wind.vel.z = -Math.cos(yaw) * speed;
     this.windView = null;
     this.w.viewDirty = true;
+  }
+
+  /** 东风: the wind turns, and every fire still burning has TURN_REACH fresh metres before it. */
+  turnWind(yaw: number, speed: number): void {
+    this.setWind(yaw, speed);
+    for (const f of this.fires) this.reach[f.cell] = Math.max(this.reach[f.cell], TURN_REACH);
+    this.things.freshReach(TURN_REACH);
   }
 
   // ── what the players see ────────────────────────────────────────────────
@@ -656,7 +779,8 @@ export class Reactions {
     return !t || t.touched || Math.hypot(e.pos.x - viewer.pos.x, e.pos.z - viewer.pos.z) <= 90;
   }
 
-  cue(k: ReactKind, pos: Vec3, id?: EntityId, src?: EntityId, yaw?: number): void {
-    this.w.emit({ t: 'react', k, pos: { x: pos.x, y: pos.y, z: pos.z }, ...(id !== undefined ? { id } : null), ...(src !== undefined ? { src } : null), ...(yaw !== undefined ? { yaw } : null) });
+  /** (`src` reaches nobody but himself: react/secret.ts) */
+  cue(k: ReactKind, pos: Vec3, id?: EntityId, src?: EntityId, yaw?: number, delay?: number): void {
+    this.w.emit({ t: 'react', k, pos: { x: pos.x, y: pos.y, z: pos.z }, ...(id !== undefined ? { id } : null), ...(src !== undefined ? { src } : null), ...(yaw !== undefined ? { yaw } : null), ...(delay !== undefined ? { delay } : null) });
   }
 }

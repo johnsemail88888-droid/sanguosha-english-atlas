@@ -174,7 +174,8 @@ export function viewEntity(w: World, e: Entity): ViewEntity {
   };
   if (e.kingdom) v.kingdom = e.kingdom;
   const owner = e.troop?.commanderId ?? e.ownerId;
-  if (owner !== undefined) v.owner = owner;
+  // (an element's flames have no name on them: sim/react)
+  if (owner !== undefined && !(e.hazard?.params.element ?? 0)) v.owner = owner;
   const h = e.hero;
   if (h) {
     if (h.dead) v.flags |= VF_DEAD;
@@ -317,6 +318,7 @@ export function privateView(w: World, e: Entity): PrivateHeroView {
   };
   const forced = forcedForClient(e, w.tick);
   if (forced) view.forced = forced;
+  if (rt?.lent) view.lent = { ...rt.lent };
   if (h.role === 'bounty' && h.bountyTargetId !== undefined) view.bountyTargetId = h.bountyTargetId;
   if (knownAllies.length) view.knownAllies = knownAllies;
   if (rt?.lastMoveMods) view.moveMods = { ...rt.lastMoveMods };
@@ -356,7 +358,8 @@ export function publicPlayers(w: World, viewer: Entity | undefined): PublicPlaye
       kingdom: e.kingdom ?? 'qun',
       alive: !h.dead,
       downed: h.downed,
-      kills: h.stats.kills,
+      // (a kill by fire or lightning is his own secret until the end)
+      kills: h.stats.kills - (viewer === e || w.result() ? 0 : (w.heroRt(e.id)?.quietKills ?? 0)),
     };
     const role = roleVisibleTo(w, viewer, e);
     if (role) v.role = role;

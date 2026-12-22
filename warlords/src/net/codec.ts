@@ -72,7 +72,7 @@ const COMMON_KINDS = [
   'turret', 'muniu', 'supply', 'airdrop', '1', '2', '3',
   // the map's things and the elements (sim/react)
   'boat', 'strawBoat', 'strawMan', 'hay', 'lantern', 'brazier', 'waterJar', 'oilJar', 'crate', 'tent', 'ropeBridge',
-  'gong', 'altar', 'qin', 'gate', 'dam', 'wind', 'kindle', 'blaze', 'steam',
+  'gong', 'altar', 'qin', 'gate', 'dam', 'chain', 'wind', 'kindle', 'blaze', 'steam',
 ];
 
 // ── string table ─────────────────────────────────────────────────────────────
@@ -451,6 +451,8 @@ const Y2_DOWNED_TOTAL = 16;
 const Y2_RESCUE_SQUAD = 32;
 /** dead: your 魂幡 still stands (soul) */
 const Y2_SOUL = 64;
+/** 还你的箭: borrowed rounds left and whose (lent) */
+const Y2_LENT = 128;
 /** soul.by / soul.progress present */
 const SOUL_BY = 1;
 
@@ -504,7 +506,8 @@ function writeYou(w: ByteWriter, st: StringTable, y: PrivateHeroView): void {
       (chRevive !== undefined ? Y2_CH_REVIVE : 0) |
       (y.downedTotal !== undefined ? Y2_DOWNED_TOTAL : 0) |
       (y.rescue?.squad ? Y2_RESCUE_SQUAD : 0) |
-      (y.soul ? Y2_SOUL : 0),
+      (y.soul ? Y2_SOUL : 0) |
+      (y.lent ? Y2_LENT : 0),
   );
   if (y.channel) {
     writeEnum(w, CHANNEL_KINDS, y.channel.kind);
@@ -555,6 +558,7 @@ function writeYou(w: ByteWriter, st: StringTable, y: PrivateHeroView): void {
       w.u16(Math.round(Math.min(1, Math.max(0, y.soul.progress ?? 0)) * 65535));
     }
   }
+  if (y.lent) w.varuint(y.lent.id).u8(Math.min(255, y.lent.n));
 }
 
 function readYou(r: ByteReader, st: StringTable): PrivateHeroView {
@@ -662,6 +666,7 @@ function readYou(r: ByteReader, st: StringTable): PrivateHeroView {
       y.soul.progress = r.u16() / 65535;
     }
   }
+  if (f2 & Y2_LENT) y.lent = { id: r.varuint(), n: r.u8() };
   return y;
 }
 

@@ -42,6 +42,7 @@ import { adsMoveMul, raiseFromSprint } from './handling';
 import type { AbilityDef, HeroDef, WeaponDef } from '../data/types';
 import { NAV_MAIN, buildNavGrid, forkNav, locateNode, findPath as navFindPath, rebuildNavAreas } from './map/nav';
 import { Reactions } from './react/reactions';
+import { nameless } from './react/secret';
 import type { NavGrid, NavRect } from './map/nav';
 import { generateMap } from './map/generate';
 import type {
@@ -187,6 +188,9 @@ export interface CreateMatchOptions {
 }
 
 /** Host-side per-hero runtime state that is not part of the network contract. */
+/** What a hit was besides its source: DamageRequest.cause / arrow (rules.ts, recap.ts). */
+export type Blow = Pick<DamageRequest, 'cause' | 'arrow'>;
+
 export interface HeroRuntime {
   def: HeroDef;
   abilities: AbilityEntry[];
@@ -207,6 +211,12 @@ export interface HeroRuntime {
   downedBySource?: EntityId;
   /** the hero who downed us did it personally (not via troops / summons) — kept in case the source despawns */
   downedDirect?: boolean;
+  /** …and how (an element, a borrowed arrow): a hero who bleeds out died of that */
+  downedHow?: Blow;
+  /** kills by an element: nobody else's scoreboard shows them before the end */
+  quietKills?: number;
+  /** 还你的箭: rounds of hero `id` he fires next */
+  lent?: { id: EntityId; n: number };
   bountyKills: number;
   /** 指认 / 担保: when he last spoke up (SPEAK_GAP), and whether his 遗言 is spent */
   spokeAt?: number;
@@ -1231,6 +1241,7 @@ export class World implements SimExt, SimHost {
     this.cancelChannel(e.id);
     this.dash(e.id, { x: dir.x, y: 0, z: dir.z }, DODGE_DISTANCE, DODGE_TIME, { invuln: true });
     h.dodgingUntil = this.time + DODGE_TIME;
+    this.react?.roll(e);
     // a roll shakes off the 方天 rockets locked on you (they fly on straight)
     if (this.projHoming.size > 0) breakLocksOn(this, e);
     h.dodgeCharges--;
@@ -1619,7 +1630,7 @@ export class World implements SimExt, SimHost {
   }
 
   // ── death of non-hero units ─────────────────────────────────────────────
-  killUnit(e: Entity, creditId: EntityId | undefined, silent = false, sourceId?: EntityId): void {
+  killUnit(e: Entity, creditId: EntityId | undefined, silent = false, sourceId?: EntityId, how?: Blow): void {
     if (!e.alive) return;
     e.alive = false;
     e.hp = 0;
@@ -1628,7 +1639,7 @@ export class World implements SimExt, SimHost {
     e.forced = undefined;
     clearStatuses(e);
     this.viewDirty = true;
-    if (!silent) this.emit({ t: 'death', target: e.id, killer: creditId, kind: e.kind });
+    if (!silent) this.emit({ t: 'death', target: e.id, killer: creditId, kind: e.kind, ...how });
     if (e.troop) {
       const cmd = this.get(e.troop.commanderId);
       if (cmd?.hero) cmd.hero.squad = cmd.hero.squad.filter((id) => id !== e.id);
@@ -1649,12 +1660,12 @@ export class World implements SimExt, SimHost {
     return src.kind !== 'troop' && src.kind !== 'npc';
   }
 
-  downHero(e: Entity, creditId: EntityId | undefined, sourceId?: EntityId): void {
-    downHero(this, e, creditId, sourceId);
+  downHero(e: Entity, creditId: EntityId | undefined, sourceId?: EntityId, how?: Blow): void {
+    downHero(this, e, creditId, sourceId, how);
   }
 
-  killHero(e: Entity, creditId: EntityId | undefined, sourceId?: EntityId): void {
-    killHero(this, e, creditId, sourceId);
+  killHero(e: Entity, creditId: EntityId | undefined, sourceId?: EntityId, how?: Blow): void {
+    killHero(this, e, creditId, sourceId, how);
   }
 
   onShotBlocked(src: Entity, req: DamageRequest, blocked: NonNullable<DamageResult['blocked']>): void {
@@ -2398,7 +2409,7 @@ export class World implements SimExt, SimHost {
     if (ev.privateTo === undefined) {
       const seq = ++this.pubSeq;
       const i = seq % PUBLIC_EVENT_LOG;
-      this.pubLog[i] = ev;
+      this.pubLog[i] = nameless(ev); // brains know no more than the players
       this.pubLogSeq[i] = seq;
     }
   }
