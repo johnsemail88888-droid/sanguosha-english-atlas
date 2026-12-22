@@ -26,11 +26,11 @@ export const DECAL_SLOTS = 40;
  */
 const CELLS: readonly (readonly [number, number, number, number])[] = [
   [0, 1, 0, 0], // glow
-  [0.7, 0.5, 1, 0.3], // smoke
+  [0.42, 0.95, 1, 0.12], // smoke
   [0.15, 0.5, 0.25, 0], // spark
   [0.6, 0.2, 1, 0.35], // ink
   [0.5, 0.2, 0.7, 0.25], // heart
-  [0.3, 0.45, 0.3, 0], // star
+  [0.3, 0.8, 0.12, 0], // star
   [0.6, 0.25, 0.5, 0], // ring
   [0.6, 0.22, 0.75, 0], // flame
   [0.5, 0.25, 0.35, 0], // snow
@@ -44,7 +44,7 @@ const CELLS: readonly (readonly [number, number, number, number])[] = [
   [0.62, 0.13, 0.75, 0.2], // stroke
   [0.7, 0.28, 1, 0.2], // splat
   [0.62, 0.2, 0.8, 0], // lick
-  [0.4, 0.4, 0.4, 0], // flare
+  [0.4, 0.75, 0.15, 0], // flare
   [0.55, 0.15, 0.95, 0.3], // talisman
   [0.2, 0.2, 0.9, 0.35], // leaf
   [0.72, 0.42, 1, 0], // scorch

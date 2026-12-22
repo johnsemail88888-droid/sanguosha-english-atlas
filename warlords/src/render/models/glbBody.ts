@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { GlbAnimator, type GlbFrameInput, type GlbWeaponAttach } from '../anim/glbAnimator';
 import { clipSync } from '../anim/glbClips';
 import { interpolantOf, trackBone, type PreparedClip } from '../anim/glbRetarget';
-import { normalizeScale, releaseTemplate, retainTemplate, type CharTemplate } from './glb';
+import { GLB_HERO_HEIGHT, normalizeScale, releaseTemplate, retainTemplate, type CharTemplate } from './glb';
 import { buildWeapon, cloneKeepingDefines, hasWeaponArt, heldMaterialOf, weaponArtEpoch, type HoldStyle, type WeaponModel, type WeaponModelInfo } from './weapons';
 import { requestWeaponArt } from './weaponGlb';
 
@@ -73,6 +73,10 @@ const grips = new WeakMap<CharTemplate, Map<string, Grip>>();
 
 /** A one-handed pistol's support hand (weapon frame, m): cupping the grip from the left, below. */
 export const PISTOL_CUP = new THREE.Vector3(-0.035, -0.045, 0.01);
+/** Middle of the handle from the weapon's origin (weapon frame, m). */
+const HANDLE = { gun: new THREE.Vector3(0, -0.045, -0.03), bow: new THREE.Vector3() } as const;
+/** Height of the procedural guns' handguard over their `fore` point (m). */
+export const GUARD_RISE = 0.05;
 /** A bow's drawing wrist (weapon frame, m) from the nock: behind it (the fingers hook the string). */
 export const DRAW_WRIST = new THREE.Vector3(0.01, -0.02, 0.07);
 
@@ -81,7 +85,7 @@ export const DRAW_WRIST = new THREE.Vector3(0.01, -0.02, 0.07);
  * clip that holds it (aimed rifle / bow): barrel along the hands' line (bow:
  * along the extended bow arm), weapon up = world up, grip at the wrist.
  */
-function gripFor(tpl: CharTemplate, hold: HoldStyle, left: boolean): Grip {
+export function gripFor(tpl: CharTemplate, hold: HoldStyle, left: boolean): Grip {
   const bow = hold === 'bow';
   // every non-bow hold shares the aimed-rifle grip
   const key = `${bow ? 'bow' : 'gun'}${left ? 'L' : 'R'}`;
@@ -117,6 +121,12 @@ function gripFor(tpl: CharTemplate, hold: HoldStyle, left: boolean): Grip {
   const qW = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
   const qHand = hand === 'RightHand' ? qR : qL;
   const g: Grip = { hand, q: qHand.clone().invert().multiply(qW), p: new THREE.Vector3() };
+  // the handle lies in the closed palm, not against the wrist (the weapons' origin is the wrist of a hand without fingers)
+  const held = tpl.hands?.[hand === 'RightHand' ? 'Right' : 'Left'];
+  if (held) {
+    const unitM = tpl.unit * normalizeScale(tpl.landmarks, GLB_HERO_HEIGHT);
+    g.p.copy(held.hollow).sub(HANDLE[bow ? 'bow' : 'gun'].clone().divideScalar(unitM).applyQuaternion(g.q));
+  }
   m.set(key, g);
   return g;
 }
@@ -243,6 +253,8 @@ export class GlbBody {
     let fore: THREE.Vector3 | null = null;
     if (hold === 'bow') fore = main.mesh.userData.weaponArt && main.info.fore ? main.info.fore.clone().add(DRAW_WRIST) : null;
     else fore = main.info.fore?.clone() ?? (hold === 'pistol' ? PISTOL_CUP.clone() : null);
+    // (the procedural guns give the support WRIST's place, under the handguard; the closed hand goes round the guard itself)
+    if (fore && main.info.fore && hold !== 'bow' && hold !== 'pistol' && !main.mesh.userData.weaponArt && this.template.hands?.Left) fore.set(0, fore.y + GUARD_RISE, fore.z);
     const foreInHand = fore ? fore.divideScalar(this.unitM).applyQuaternion(g.q).add(g.p) : null;
     this.attach = { hand: g.hand, dirInHand, foreInHand, originInHand: g.p.clone(), grip: g.q.clone(), gripL: null, support: null };
     const lh = this.template.hands?.Left;

@@ -231,7 +231,7 @@ export const LEAF_PIGMENT = {
   /** 槐: jade to olive */
   scholar: ['#68935a', '#578a62', '#7d9850'],
   willow: ['#93ae66', '#86a868'],
-  maple: ['#c8623a', '#d6883c'],
+  maple: ['#96593c', '#a5763f'],
   ginkgo: ['#dcb548'],
   blossom: ['#f3bcc0', '#efaab6'],
   pine: ['#568a66', '#66935a', '#4f8272'],
