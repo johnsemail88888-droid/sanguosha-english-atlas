@@ -38,6 +38,7 @@ import { BTN_ADS, BTN_FIRE, BTN_FIRST_PERSON, DENY_CHAT, SIM_DT, emptyInput } fr
 import type { AccuseWhy, GameMode } from '../core/types';
 import { LORD_SQUAD_BONUS, ROLE_BY_ID, isPassiveAbility } from '../data';
 import { aimProfile, stepAdsT } from '../data/weaponFeel';
+import { strikeBlade } from './blade';
 import { adsMoveMul, raiseFromSprint } from './handling';
 import type { AbilityDef, HeroDef, WeaponDef } from '../data/types';
 import { NAV_MAIN, buildNavGrid, forkNav, locateNode, findPath as navFindPath, rebuildNavAreas } from './map/nav';
@@ -238,6 +239,8 @@ export interface HeroRuntime {
   bloom: number;
   /** sprint-to-fire: the gun comes up from a sprint until this time (no shot, adsT held at 0; sim/handling.ts) */
   sprintOutUntil: number;
+  /** the blade is still coming round until then (sim/blade.ts) */
+  bladeUntil: number;
   /** a semi-auto press waiting for the gun (fire buffer, sim/handling.ts FIRE_BUFFER): when it came, −1 none */
   fireQueuedAt: number;
   /** last 「需要桃！」 call made with F while downed (callForHelp) */
@@ -552,6 +555,7 @@ export class World implements SimExt, SimHost {
         adsWeapon: '',
         bloom: 0,
         sprintOutUntil: 0,
+        bladeUntil: 0,
         fireQueuedAt: -1,
         focusAt: -99,
         bountyKills: 0,
@@ -1209,6 +1213,9 @@ export class World implements SimExt, SimHost {
         break;
       case 'interact':
         inv.interact(this, e, rt);
+        break;
+      case 'melee':
+        if (!cs.disarmed && !cs.dancing) strikeBlade(this, e, rt);
         break;
       case 'weapon':
         this.switchWeapon(e, a.slot);

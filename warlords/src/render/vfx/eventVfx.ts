@@ -1,5 +1,6 @@
 // GameEvent → visuals. The renderer drains the ViewSource once per frame and
 // passes the batch here (then re-emits it to HUD / audio subscribers).
+import { BLADE_ARC, BLADE_REACH as BLADE_RANGE } from '../../sim/blade';
 import { hitDirection } from './hitDir';
 import * as THREE from 'three';
 import type { EntityId, GameEvent, RoleId } from '../../core/types';
@@ -71,6 +72,8 @@ export interface EventVfxDeps {
    * muzzle / tracer. Shots of other weapons / abilities never match.
    */
   consumePredictedShot: (weaponId: string) => boolean;
+  /** The same for a 'melee' of the local hero (his stroke was drawn when he pressed). */
+  consumePredictedSwing?: () => boolean;
   lang: Lang;
   time: number;
   camPos: THREE.Vector3;
@@ -145,6 +148,7 @@ export function handleEvents(evs: readonly GameEvent[], deps: EventVfxDeps): voi
           fx.explosion(_a.set(ev.pos.x, ev.pos.y, ev.pos.z), ev.radius, ev.kind);
           break;
         case 'melee': {
+          if (ev.src === deps.localId && ev.range === BLADE_RANGE && ev.arc === BLADE_ARC && deps.consumePredictedSwing?.()) break;
           const v = entities.character(ev.src);
           v?.onMelee();
           const yaw = Math.atan2(-ev.dir.x, -ev.dir.z);

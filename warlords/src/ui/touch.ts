@@ -146,7 +146,8 @@ export function leftFireShown(mode: 'always' | 'ads' | 'off', aiming: boolean): 
 export interface TouchControls {
   readonly el: HTMLElement;
   /** refresh cooldowns, items, weapons, lord button, order */
-  update(me: PrivateHeroView | null): void;
+  /** `blade`: the fire button would strike (empty magazine, somebody at arm's length) */
+  update(me: PrivateHeroView | null, blade?: boolean): void;
   setVisible(on: boolean): void;
   /** re-label the buttons after a language change */
   relabel(): void;
@@ -373,7 +374,10 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       fireLift(c);
     },
   });
+  let bladeShown = false;
   const fireL = btn('fire-l', { ctl: 'fireL', key: 'fire', icon: 'fire', title: tx('左手开火', 'Left fire'), down: firePress, up: fireLift });
+  // the small stroke in the corner: this press will be the blade
+  for (const b of [fire, fireL]) b.appendChild(h('div', { class: 'blade-tag' }, touchIcon('blade')));
 
   const syncLeftFire = (): void => setClass(fireL, 'sg-hidden', !opts.edit && !leftFireShown(settings.get().touchLeftFire, adsOn) && firing === 0);
   const setAds = (on: boolean): void => {
@@ -994,8 +998,12 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
 
   return {
     el,
-    update(me) {
+    update(me, blade = false) {
       if (!me) return;
+      if (blade !== bladeShown) {
+        bladeShown = blade;
+        for (const b of [fire, fireL]) setClass(b, 'blade', blade);
+      }
       if (!opts.edit) updateFight(me);
       // another gun in hand comes up lowered (the sights would slow the walk and bar the sprint)
       if (me.activeSlot !== activeSlot && adsOn && settings.get().touchAdsMode !== 'hold') setAds(false);

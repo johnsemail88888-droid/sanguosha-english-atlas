@@ -18,6 +18,8 @@ import { arrowSpeedMul, blockedAt, lockCandidates, predictImpact, type AimAidsVi
 import type { ViewSource } from './view';
 import { HERO_VIEW_RANGE, groundVariant, presetPixelRatio, qualityPreset, type CharacterArt, type QualityPreset } from './quality';
 import { AdaptiveResolution, adaptiveFloor } from './adaptiveRes';
+import { BLADE_ID } from '../sim/blade';
+import { bladeTarget, LocalBlade } from './localBlade';
 import { LocalFirePredictor, type LocalFireGate } from './localFire';
 import { sharedUniforms, disposeSharedMaterials } from './core/materials';
 import { SKY } from './palette';
@@ -205,6 +207,12 @@ export class GameRenderer {
   private readonly firePredictor = new LocalFirePredictor();
   private readonly fireGate: LocalFireGate = { canShoot: false, reloading: false, noReload: false };
   private readonly fireWeapon = { id: '', slot: 0, mag: 0 };
+  /** your own blade: drawn at once, and the hit stop (localBlade.ts) */
+  private readonly blade = new LocalBlade();
+  private bladeKey = false;
+  /** the trigger would strike now: empty magazine, somebody at arm's length (the touch button shows it) */
+  bladeReady = false;
+  private readonly bladeSquad = new Set<EntityId>();
   /** far plane actually in use (drawDistance, extended to keep far heroes on screen) */
   private farNow = 0;
   private ctx: EntityCtx | null = null;
@@ -377,7 +385,9 @@ export class GameRenderer {
     this.updateCamera(d, localEnt, local?.dead ?? false, local);
 
     // 2. entities
-    const ctx = this.entityCtx(d, localId, local);
+    // the blade landed: bodies and hands hold for a moment, the look and everybody's place go on
+    const pose = this.blade.stopped(this.time) ? 0 : d;
+    const ctx = this.entityCtx(pose, localId, local);
     ctx.focusPos = this.cameraFocus(localEnt);
     this.entities.sync(view.entities(), ctx);
     this.glints.update(view.entities(), localId, this.camera.position, this.time, this.zoomNow, ctx.blocked);
@@ -403,7 +413,7 @@ export class GameRenderer {
     const scoped = this.aim ? this.aim.scoped : this.look.ads && this.adsZoom >= 3 && this.zoomNow >= 1.8;
     const specEnt = this.rig.mode === 'spectateFirst' && this.spectateId !== null ? view.get(this.spectateId) : undefined;
     this.fp.sync(
-      d,
+      pose,
       localEnt,
       local,
       localEnt ? this.entities.character(localEnt.id) : undefined,
@@ -432,6 +442,7 @@ export class GameRenderer {
           return e?.kind === 'hero' ? e.sub : undefined;
         },
         consumePredictedShot: (weaponId) => this.firePredictor.confirmHostShot(this.time, weaponId),
+        consumePredictedSwing: () => this.blade.confirm(),
         lang: settings.get().lang,
         time: this.time,
         camPos: this.camera.position,
@@ -1555,12 +1566,39 @@ export class GameRenderer {
     if (falloff > 0) this.rig.shake.add(intensity * falloff);
   }
 
+  /** The blade key went down (mountGame hands over the input frame's actions). */
+  strike(): void {
+    this.bladeKey = true;
+  }
+
   private trackLocalDamage(evs: readonly GameEvent[], localId: EntityId | null): void {
     if (localId === null) return;
     for (const ev of evs) {
+      if (ev.t === 'hit' && ev.src === localId && ev.dtype === 'melee' && !ev.squad && !ev.blocked && ev.amount > 0) {
+        const knock = ev.full !== undefined || evs.some((k) => (k.t === 'downed' || k.t === 'death') && k.target === ev.target);
+        this.blade.landed(this.time, knock);
+        this.rig.shake.add(knock ? 0.3 : 0.18);
+      }
       if (ev.t === 'hit' && ev.target === localId && !ev.blocked && ev.amount > 0) {
         this.damagePulse = Math.min(1, this.damagePulse + Math.min(0.6, ev.amount / 120));
         this.rig.shake.add(Math.min(0.25, ev.amount / 300));
+      }
+    }
+  }
+
+  /** Your stroke, on the frame you pressed. */
+  private drawStroke(ent: ViewEntity): void {
+    const def = WEAPON_BY_ID[BLADE_ID];
+    const view = this.entities.character(ent.id);
+    view?.onMelee();
+    if (this.fp.active) this.fp.onShot(BLADE_ID);
+    const p = _v.set(ent.x, ent.y + 1.1, ent.z);
+    this.fx.slash(p, this.look.fresh ? this.look.yaw : ent.yaw, def?.melee?.range ?? 2.2, def?.melee?.arcDeg ?? 100, this.fx.kingdomColor(ent.kingdom, 1.8));
+    for (const cb of this.fireSubs) {
+      try {
+        cb(BLADE_ID);
+      } catch (err) {
+        console.error('[render] onLocalFire subscriber failed', err);
       }
     }
   }
@@ -1597,6 +1635,21 @@ export class GameRenderer {
       weapon.mag = w.mag;
     }
     const def = w ? WEAPON_BY_ID[w.id] : undefined;
+    const key = this.bladeKey;
+    this.bladeKey = false;
+    this.bladeReady = false;
+    if (ent && local) {
+      const empty = !!w && !!def && !def.melee && def.magSize > 0 && w.mag - this.firePredictor.outstanding(w.id) <= 0;
+      let auto = false;
+      if (empty && gate.canShoot) {
+        this.bladeSquad.clear();
+        for (const m of local.squad) this.bladeSquad.add(m.id);
+        auto = bladeTarget(ent, this.look.fresh ? this.look.yaw : ent.yaw, this.view.entities(), this.bladeSquad);
+        this.bladeReady = auto;
+        auto &&= held;
+      }
+      if (this.blade.update(this.time, auto, key, gate.canShoot)) this.drawStroke(ent);
+    }
     const shots = this.firePredictor.update(this.time, dt, held, weapon, def, gate);
     if (shots <= 0 || !ent || !w) return;
     const view = this.entities.character(ent.id);

@@ -22,6 +22,7 @@ import type { DamageRequest, DamageResult, ProjectileSpec, RayHit, SimApi } from
 import { BULLET_EVASION_CAP } from '../data';
 import { bloomAfterShot, decayBloom, drawDamageMul, drawSpeedMul, spreadDeg } from '../data/weaponFeel';
 import { isBulletDamage } from './damageKinds';
+import { strikeBlade, triggerStrikes } from './blade';
 import { semiTrigger } from './handling';
 import { armorDef, heroDef, mountDef, usesAmmo, warnOnce, weaponDef } from './defs';
 import type { HitscanOptions } from './ext';
@@ -1028,6 +1029,12 @@ export function heroFire(w: World, e: Entity, rt: HeroRuntime, input: InputFrame
   const def = inst ? weaponDef(inst.id) : undefined;
   // autos fire while held; a semi-auto fires once per press — a press up to FIRE_BUFFER before the
   // gun is ready (or while it comes up from a sprint) waits for it (sim/handling.ts semiTrigger)
+  // arm's length and nothing in the magazine: the trigger swings the blade (sim/blade.ts), however long it is held
+  if (held && canShoot && inst && inst.mag <= 0 && triggerStrikes(w, e)) {
+    if (h.reloadUntil <= w.time) startReload(w, e);
+    strikeBlade(w, e, rt);
+    return false;
+  }
   let trigger = held;
   if (def && !def.auto) {
     const t = semiTrigger(w.time, held && !wasHeld, rt.fireQueuedAt, h.nextFireAt, rt.sprintOutUntil);

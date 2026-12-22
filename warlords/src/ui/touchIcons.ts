@@ -1,7 +1,7 @@
 // The touch buttons' own line icons (24 × 24, drawn for this game — no other game's artwork).
 // Plain strokes in the button's colour, so they stay readable at 20 px over a bright map.
 
-export type TouchIcon = 'fire' | 'ads' | 'jump' | 'dodge' | 'reload' | 'eye' | 'view' | 'run' | 'cancel' | 'use';
+export type TouchIcon = 'fire' | 'ads' | 'jump' | 'dodge' | 'reload' | 'eye' | 'view' | 'run' | 'cancel' | 'use' | 'blade';
 
 const PATHS: Readonly<Record<TouchIcon, string>> = {
   // three rounds side by side
@@ -20,6 +20,8 @@ const PATHS: Readonly<Record<TouchIcon, string>> = {
   // chevrons: keep running
   run: '<path d="M6 13l6-6 6 6M6 19l6-6 6 6"/>',
   cancel: '<path d="M6 6l12 12M18 6 6 18"/>',
+  // one stroke, and the edge that made it
+  blade: '<path d="M4 19C11 18 17 12 20 4c1 8-4 15-16 15z"/><path d="M3.5 14.5 8 21"/>',
   // an open palm over a card
   use: '<path d="M7 12V6.5a1.5 1.5 0 0 1 3 0V11 4.5a1.5 1.5 0 0 1 3 0V11 5.5a1.5 1.5 0 0 1 3 0V13c0 4.5-1.8 7.5-5 7.5-2.7 0-4-1.6-5.2-4L4.3 13.5a1.4 1.4 0 0 1 2.3-1.6z"/>',
 };

@@ -330,6 +330,8 @@ export type InputAction =
   | { a: 'reload' }
   | { a: 'ability'; slot: AbilitySlot }
   | { a: 'interact' }
+  /** 白刃: strike with the gun's blade (sim/blade.ts) */
+  | { a: 'melee' }
   | { a: 'weapon'; slot: number }
   | { a: 'item'; slot: number }
   | { a: 'drop'; slot: number; what: 'item' | 'weapon' }

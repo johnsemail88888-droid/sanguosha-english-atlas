@@ -610,7 +610,7 @@ export class Hud {
     this.announcer.update(now);
     this.pickups.update(now);
     this.chat.update(now);
-    this.touch?.update(f.me);
+    this.touch?.update(f.me, this.handle.bladeReady?.() ?? false);
     // downed: the touch interact button calls for help (F)
     if (this.touch) {
       this.touch.setInteract?.(f.me?.downed && !f.me.dead ? 'selfRevive' : prompt?.kind ?? null);
