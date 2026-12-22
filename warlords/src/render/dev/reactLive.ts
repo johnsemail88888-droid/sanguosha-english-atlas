@@ -10,7 +10,9 @@ import type { ViewSource } from '../view';
 const ROLES: RoleId[] = ['lord', 'rebel', 'loyalist', 'traitor', 'rebel'];
 const HEROES = ['zhouyu', 'huanggai', 'guanyu', 'sunshangxiang', 'zhangfei'];
 /** where they stand (x, z, yaw): the shooter first */
-const AT: readonly (readonly [number, number, number])[] = [[-28, -30, 0], [-2, 27, 0], [2, 31, 0], [12, 34, 0.4], [6, 38, 0]];
+const AT: readonly (readonly [number, number, number])[] = [[-26, -33, 0], [-2, 27, 0], [2, 31, 0], [12, 34, 0.4], [6, 38, 0]];
+/** a fresh wind toward the river (+z), so that one lantern is enough for the whole chain */
+const WIND = { yaw: Math.PI, speed: 8 };
 /** the shot at the lantern (s), when nobody plays */
 const SHOT_AT = 2.5;
 
@@ -25,9 +27,11 @@ export class ReactLive {
   /** `play`: the local hero is yours (the page's input goes to him); otherwise he shoots the lantern down. */
   constructor(private readonly play: boolean) {
     const settings: MatchSettings = { ...defaultSettings(), playerCount: 5 };
+    const map = playground();
+    map.wind = { ...WIND };
     this.world = createWorld(
       { settings, seed: 7, seats: ROLES.map((role, i) => ({ seat: i, playerId: `p${i}`, name: HEROES[i], isBot: false, role, heroId: HEROES[i] })) },
-      { map: playground(), ambient: false, zone: false, airdrops: false, squads: false, nav: false, onWarn: () => {} },
+      { map, ambient: false, zone: false, airdrops: false, squads: false, nav: false, onWarn: () => {} },
     );
     for (const e of this.world.heroList()) {
       const [x, z, yaw] = AT[e.hero?.seat ?? 0] ?? AT[0];
