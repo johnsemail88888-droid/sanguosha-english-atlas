@@ -241,7 +241,7 @@ function hipRoofRaw(b: GeoBuilder, sb: GeoBuilder, cx: number, y0: number, cz: n
   const thatch = surface === SURF.thatch;
   const tone = (out: THREE.Color, i: number, v: number, lip: boolean): THREE.Color => {
     const wear = (thatch ? 0.98 : 0.94) + (thatch ? 0.04 : 0.12) * (((i * 7 + Math.round(v * 8) * 3) % 5) / 4);
-    const k = thatch ? (lip ? 1.1 : 0.78) * wear : stripes ? (0.86 + 0.26 * v) * wear : 0.86 + 0.2 * v;
+    const k = thatch ? (lip ? 1.05 : 0.86) * wear : stripes ? (0.86 + 0.26 * v) * wear : 0.86 + 0.2 * v;
     return out.copy(base).multiplyScalar(k);
   };
   const lip = o.fascia ? col(o.fascia) : shade(o.color, 0.5);
