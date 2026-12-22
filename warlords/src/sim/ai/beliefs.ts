@@ -335,7 +335,7 @@ export class Beliefs {
               ? -0.6
               : 0
           : // a stranger is worth a little; more (or nothing) as he stands out from the table's odds
-            Math.max(0, Math.min(0.8, 0.15 + this.lordSideness(sim, self, speaker) - this.baseLoyal - this.rebelness(sim, self, speaker) + this.baseRebel));
+            Math.max(0, Math.min(0.5, 0.08 + this.lordSideness(sim, self, speaker) - this.baseLoyal - this.rebelness(sim, self, speaker) + this.baseRebel));
       const e = this.evOf(target.id);
       const add = w * Math.abs(trust);
       if (blame === trust > 0) e.anti += add;

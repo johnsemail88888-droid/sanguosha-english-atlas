@@ -46,17 +46,20 @@ describe('hearsay', () => {
   });
 
   it('a stranger who keeps telling the truth is not turned against, nor does repeating it add up', () => {
+    // (the same minute without the repeats is the yardstick: the table's own doings move beliefs too)
+    const quiet = setup(1);
+    line(quiet.w, 2, ACCUSE_CHAT, 5);
+    stepN(quiet.w, 6 * (30 * 6 + 20));
     const { w, bot } = setup(1);
     const self = hero(w, 1);
     const [a0, s0] = [bot.beliefs.rebelness(w, self, hero(w, 5)), bot.beliefs.rebelness(w, self, hero(w, 2))];
     line(w, 2, ACCUSE_CHAT, 5);
-    const once = bot.beliefs.rebelness(w, self, hero(w, 5));
     for (let i = 0; i < 6; i++) {
       stepN(w, 30 * 6);
       line(w, 2, ACCUSE_CHAT, 5);
     }
     expect(bot.beliefs.rebelness(w, self, hero(w, 5))).toBeGreaterThan(a0 - 0.03);
-    expect(bot.beliefs.rebelness(w, self, hero(w, 5))).toBeLessThan(once + 0.06);
+    expect(bot.beliefs.rebelness(w, self, hero(w, 5))).toBeCloseTo(quiet.bot.beliefs.rebelness(quiet.w, hero(quiet.w, 1), hero(quiet.w, 5)), 1);
     expect(bot.beliefs.rebelness(w, self, hero(w, 2))).toBeLessThan(s0 + 0.06);
   });
 
