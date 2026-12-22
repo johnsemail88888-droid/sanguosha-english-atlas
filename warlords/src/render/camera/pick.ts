@@ -9,6 +9,7 @@ import type { EntityId, ViewEntity } from '../../core/types';
 import { VF_DEAD, VF_DOWNED, VF_MOUNTED } from '../../core/types';
 import { HERO_BY_ID, TROOP_BY_ID } from '../../data';
 import type { TroopTypeDef } from '../../data/types';
+import { thingIsOpen } from '../../sim/react/things';
 import { CHAR_HEIGHT, CHAR_RADIUS } from '../../sim/physics';
 import type { CameraOccluders } from './camOccluders';
 
@@ -146,6 +147,9 @@ export class PickWorld {
   private readonly stamp: Uint32Array;
   private stampId = 1;
   private readonly maxTerrain: number;
+  /** 1 for the volumes of things that are gone: sunken decks, a cut bridge, an open gate */
+  private readonly gone: Uint8Array;
+  private readonly openThings = new Set<string>();
   /** camera-only volumes (roof shells, under dock decks): see ./camOccluders.ts */
   private camOccluders: CameraOccluders | null = null;
 
@@ -165,6 +169,7 @@ export class PickWorld {
     });
     this.cells = lists.map((l) => Int32Array.from(l));
     this.stamp = new Uint32Array(this.colliders.length);
+    this.gone = new Uint8Array(this.colliders.length);
     let mx = -Infinity;
     for (let i = 0; i < map.heights.length; i++) if (map.heights[i] > mx) mx = map.heights[i];
     this.maxTerrain = Number.isFinite(mx) ? mx : 0;
@@ -172,6 +177,21 @@ export class PickWorld {
 
   private cellCoord(v: number): number {
     return Math.max(0, Math.min(this.gridN - 1, Math.floor((v - this.origin) / CELL)));
+  }
+
+  /** Follow what the view says of the map's things: what has sunk or stands open blocks neither eye nor aim. */
+  syncThings(ents: readonly ViewEntity[]): void {
+    const things = this.map.things;
+    if (!things?.length) return;
+    for (const e of ents) {
+      if (e.kind !== 'thing' || e.name === undefined) continue;
+      const open = thingIsOpen(e);
+      if (open === this.openThings.has(e.name)) continue;
+      if (open) this.openThings.add(e.name);
+      else this.openThings.delete(e.name);
+      const col = things.find((t) => t.id === e.name)?.col;
+      if (col) this.gone.fill(open ? 1 : 0, col[0], col[0] + col[1]);
+    }
   }
 
   /** Nearest hit along origin + dir*t for t in [minDist, maxDist]. dir must be normalised. */
@@ -275,6 +295,7 @@ export class PickWorld {
     if (ix < 0 || iz < 0 || ix >= this.gridN || iz >= this.gridN) return false;
     const list = this.cells[iz * this.gridN + ix];
     for (let k = 0; k < list.length; k++) {
+      if (this.gone[list[k]]) continue;
       const c = this.colliders[list[k]];
       if (c.kind === 'cyl') {
         if (y >= c.y0 - 0.2 && y <= c.y1 && (x - c.x) ** 2 + (z - c.z) ** 2 <= c.r * c.r) return true;
@@ -371,7 +392,7 @@ export class PickWorld {
         const list = this.cells[iz * this.gridN + ix];
         for (let k = 0; k < list.length; k++) {
           const ci = list[k];
-          if (this.stamp[ci] === this.stampId) continue;
+          if (this.gone[ci] || this.stamp[ci] === this.stampId) continue;
           this.stamp[ci] = this.stampId;
           const hit = rayCollider(o, d, this.colliders[ci]);
           if (hit && hit.t >= tMin && hit.t < bestT) {

@@ -17,6 +17,10 @@ import {
   SHIP_BULWARK_H,
   SHIP_BULWARK_T,
   SHIP_CABIN_H,
+  SHIP_CHAINED,
+  SHIP_END_GAP,
+  SHIP_GANG_GAP,
+  SHIP_PLANK,
   bridgePiers,
   stairSteps,
 } from '../../sim/map/props';
@@ -323,12 +327,15 @@ export function buildShip(c: PropCtx): void {
   const paint = p.color ?? (v === 2 ? '#6b5530' : '#8a2a22');
   // hull cross-sections along X (bow at −X)
   const N = 14;
+  // 连环船: bow and stern stand open and blunt, so that men run from deck to deck over the gangplanks
+  const open = v === SHIP_CHAINED;
   const halfW = (t: number): number => {
+    if (open) return Math.max(SHIP_END_GAP / 2 + SHIP_BULWARK_T, (sz / 2) * (0.7 + 0.3 * Math.sin((Math.PI / 2) * Math.min(1, t / 0.4, (1 - t) / 0.34))));
     const bow = Math.min(1, t / 0.22);
     const stern = Math.min(1, (1 - t) / 0.12);
     return (sz / 2) * (0.3 + 0.7 * Math.sqrt(Math.min(bow, 1))) * (0.6 + 0.4 * Math.sqrt(Math.min(stern, 1)));
   };
-  const sheer = (t: number): number => 0.9 * Math.pow(1 - t, 3) + 0.6 * Math.pow(t, 4);
+  const sheer = (t: number): number => (open ? 0.35 : 1) * 0.9 * Math.pow(1 - t, 3) + (open ? 0.2 : 0.6) * Math.pow(t, 4);
   const sec = (i: number): { x: number; w: number; top: number } => {
     const t = i / N;
     return { x: -hx + t * sx, w: halfW(t), top: sheer(t) };
@@ -339,12 +346,19 @@ export function buildShip(c: PropCtx): void {
   const timber = mixCol(hullCol, ARCH.woodLight, 0.35);
   const wet = mixCol(hullCol, '#1c2a26', 0.55);
   const trim = mixCol(ARCH.gold, hullCol, 0.15);
+  const gang = (x: number): boolean => Math.abs(x) < SHIP_GANG_GAP / 2;
   for (let i = 0; i < N; i++) {
     const a = sec(i);
     const e = sec(i + 1);
     surf(c, SURF.planks);
     for (const sgn of [-1, 1]) {
       const out = V(0, 0, sgn);
+      if (sgn < 0 && gang((a.x + e.x) / 2)) {
+        // the gangway: no bulwark where people come aboard, a worn sill
+        hullQuad(b, a.x, e.x, 0, 0, sgn * a.w, sgn * e.w, -sy, -sy, sgn * a.w * 0.35, sgn * e.w * 0.35, timber, wet, sgn);
+        b.boxAt((a.x + e.x) / 2, 0.01, sgn * (a.w - 0.12), e.x - a.x, 0.04, 0.3, ARCH.wood);
+        continue;
+      }
       // upper strake (painted band) and lower hull
       // (paint faded by spray towards the waterline, a gilt rubbing strake, the wet hull below)
       hullQuad(b, a.x, e.x, a.top + SHIP_BULWARK_H, e.top + SHIP_BULWARK_H, sgn * a.w, sgn * e.w, 0.3, 0.3, sgn * a.w, sgn * e.w, wash, paintLo, sgn);
@@ -368,6 +382,32 @@ export function buildShip(c: PropCtx): void {
     [N, 1],
   ] as const) {
     const s = sec(i);
+    if (open) {
+      const g = SHIP_END_GAP / 2;
+      const t = s.top + SHIP_BULWARK_H;
+      // the stem below the deck, a cheek of bulwark on either side of the gap with a carved post at its edge
+      face(b, V(s.x, 0, -s.w), V(s.x, 0, s.w), V(s.x, -sy, s.w * 0.35), V(s.x, -sy, -s.w * 0.35), shade(timber, 0.85), V(sgn, 0, 0));
+      for (const q of [-1, 1]) {
+        if (s.w > g + 0.05) {
+          const xo = s.x - sgn * SHIP_BULWARK_T;
+          b.boxAt((s.x + xo) / 2, t / 2, q * ((g + s.w) / 2), SHIP_BULWARK_T, t, s.w - g, wash);
+          b.boxAt((s.x + xo) / 2, t + 0.03, q * ((g + s.w) / 2), SHIP_BULWARK_T + 0.06, 0.06, s.w - g + 0.06, trim);
+        }
+        surf(c, SURF.lacquer);
+        b.cylAt(s.x - sgn * SHIP_BULWARK_T * 0.5, 0, q * g, 0.13, t + 0.22, ARCH.lacquerDeep, 8);
+        surf(c, SURF.bronze);
+        b.add(PRIM.cyl(9, 1.3), trs(s.x - sgn * SHIP_BULWARK_T * 0.5, t + 0.25, q * g, 0, 0, 0, 0.15, 0.07, 0.15), ARCH.goldDark);
+        b.add(PRIM.sphere(12, 8), trs(s.x - sgn * SHIP_BULWARK_T * 0.5, t + 0.37, q * g, 0, 0, 0, 0.115, 0.15, 0.115), ARCH.gold);
+        surf(c, SURF.planks);
+      }
+      // the gangplank: three boards on two bearers, worn pale down the middle, cleats across
+      for (const q of [-1, 0, 1]) b.boxAt(s.x + sgn * (SHIP_PLANK / 2 - 0.12), -0.05, q * 0.57, SHIP_PLANK + 0.3, 0.09, 0.53, q ? ARCH.wood : ARCH.woodLight);
+      surf(c, SURF.plain);
+      for (const q of [-1, 1]) b.boxAt(s.x + sgn * (SHIP_PLANK / 2 - 0.12), -0.14, q * 0.5, SHIP_PLANK + 0.3, 0.1, 0.12, ARCH.woodDark);
+      for (const k of [0.12, 0.42]) b.boxAt(s.x + sgn * k, 0.012, 0, 0.07, 0.035, 1.5, ARCH.woodDark);
+      surf(c, SURF.planks);
+      continue;
+    }
     face(b, V(s.x, s.top + SHIP_BULWARK_H, -s.w), V(s.x, s.top + SHIP_BULWARK_H, s.w), V(s.x, -sy, s.w * 0.35), V(s.x, -sy, -s.w * 0.35), sgn < 0 ? paint : hullCol, V(sgn, 0, 0));
   }
   // round shields hung along the bulwark, inside its height
@@ -379,6 +419,7 @@ export function buildShip(c: PropCtx): void {
       const x = (s0.x + s1.x) / 2;
       const w = (s0.w + s1.w) / 2;
       for (const sgn of [-1, 1]) {
+        if (sgn < 0 && gang(x)) continue;
         b.add(PRIM.coneOpen(9), trs(x, 0.64, sgn * (w + 0.05), sgn * (Math.PI / 2), 0, 0, 0.31, 0.1, 0.31), i % 2 ? ARCH.lacquer : ARCH.lacquerDeep);
         b.add(PRIM.coneOpen(6), trs(x, 0.64, sgn * (w + 0.1), sgn * (Math.PI / 2), 0, 0, 0.11, 0.1, 0.11), ARCH.gold);
       }
@@ -386,13 +427,23 @@ export function buildShip(c: PropCtx): void {
   }
   // bow dragon head / ram
   surf(c, SURF.plain);
-  b.add(PRIM.cone(6), trs(-hx - 0.8, 0.6, 0, 0, 0, Math.PI / 2, 0.35, 1.8, 0.35), v === 1 ? '#6a6a6a' : ARCH.gold);
+  if (!open) b.add(PRIM.cone(6), trs(-hx - 0.8, 0.6, 0, 0, 0, Math.PI / 2, 0.35, 1.8, 0.35), v === 1 ? '#6a6a6a' : ARCH.gold);
   // eyes on the bow
-  for (const sgn of [-1, 1]) b.add(PRIM.cyl(10), trs(-hx + 0.8, 0.2, sgn * (halfW(0.8 / sx) - 0.04), Math.PI / 2, 0, 0, 0.3, 0.04, 0.3), '#f0e8d0');
+  for (const sgn of [-1, 1]) {
+    // (flat on the planking, whichever way it runs there)
+    const ex = 0.95;
+    const slope = Math.atan2(halfW((ex + 0.3) / sx) - halfW((ex - 0.3) / sx), 0.6);
+    inFrame(c, trs(-hx + ex, 0.36, sgn * (halfW(ex / sx) + 0.02), 0, -sgn * slope, 0), () => {
+      b.add(PRIM.cyl(14), trs(0, 0, 0, Math.PI / 2, 0, 0, 0.3, 0.07, 0.21), '#e8dcbc');
+      b.add(PRIM.cyl(10), trs(-0.06, 0, sgn * 0.012, Math.PI / 2, 0, 0, 0.13, 0.07, 0.13), '#17120f');
+      b.boxAt(0.02, 0.25, 0, 0.72, 0.07, 0.07, ARCH.gold);
+    });
+  }
   // oars
   surf(c, SURF.woodV);
   for (let x = -hx * 0.6; x < hx * 0.7; x += 1.6) {
     for (const sgn of [-1, 1]) {
+      if (open || (sgn < 0 && gang(x))) continue; // (chained ships do not row)
       const w = halfW((x + hx) / sx);
       b.rod(V(x, 0.8, sgn * (w - 0.3)), V(x - 0.4, -sy * 0.8, sgn * (w + 2.2)), 0.05, ARCH.wood, 4);
     }
@@ -448,28 +499,63 @@ export function buildShip(c: PropCtx): void {
     const y0 = mh * 0.3;
     // weathered canvas in battened panels, each bellied (lit above, shaded below), the top one in the fleet's colour
     const canvas = v === 2 ? col('#a08a60') : col('#c9b48a');
-    const verts = (x: number, y: number): THREE.Vector3 => V(mx + x, y0 + y, 0.35);
-    c.cloth.extra = packSurf(SURF.cloth);
+    // the wind stands in it: every panel bellies between its battens, the leech is scalloped
+    const NC = lowBuildDetail() ? 3 : 6;
+    const NR = lowBuildDetail() ? 1 : 2;
+    const belly = 0.085 * sw;
+    const at = (f: number, u: number): THREE.Vector3 => {
+      const l = -sw * (0.35 - 0.05 * f);
+      const r = sw * (0.65 - 0.1 * f);
+      const panel = (f * 7) % 1;
+      const pocket = Math.sin(Math.PI * Math.min(1, Math.max(0, panel)));
+      const x = l + (r - l) * u;
+      return V(mx + x + pocket * 0.1 * (u > 0.5 ? -1 : 1) * Math.abs(2 * u - 1), y0 + f * sh, 0.35 + Math.sin(Math.PI * Math.min(1, u * 1.08)) * belly * (0.65 + 0.35 * Math.sin(Math.PI * f)) + pocket * 0.13 * Math.sin(Math.PI * u));
+    };
+    const cloth = packSurf(SURF.cloth);
     for (let k = 0; k < 7; k++) {
-      const f0 = k / 7;
-      const f1 = (k + 1) / 7;
-      const L = (f: number): number => -sw * (0.35 - 0.05 * f);
-      const Rr = (f: number): number => sw * (0.65 - 0.1 * f);
-      const base = k === 6 || k === 0 ? mixCol(paint, canvas, 0.2) : canvas.clone().multiplyScalar(0.92 + 0.16 * wearNoise(k, 1.3, sw));
-      const lo = shade(base, 0.62);
-      const pa = verts(L(f0), f0 * sh);
-      const pb = verts(Rr(f0), f0 * sh);
-      const pc = verts(Rr(f1), f1 * sh);
-      const pd = verts(L(f1), f1 * sh);
-      c.cloth.quadC(pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, pc.x, pc.y, pc.z, pd.x, pd.y, pd.z, lo, lo, base, base);
+      const base = k === 6 || k === 0 ? mixCol(paint, canvas, 0.25) : canvas.clone().multiplyScalar(0.92 + 0.16 * wearNoise(k, 1.3, sw));
+      for (let j = 0; j < NR; j++)
+        for (let i = 0; i < NC; i++) {
+          const f0 = (k + j / NR + (j ? 0 : 1e-4)) / 7;
+          const f1 = (k + (j + 1) / NR - (j === NR - 1 ? 1e-4 : 0)) / 7;
+          const [pa, pb, pc, pd] = [at(f0, i / NC), at(f0, (i + 1) / NC), at(f1, (i + 1) / NC), at(f1, i / NC)];
+          // darker under each batten and toward the luff
+          const tone = (f: number, u: number): THREE.Color => shade(base, 0.66 + 0.34 * Math.pow((f * 7) % 1, 0.7) - 0.1 * Math.abs(2 * u - 1) + 0.05 * wearNoise(k * 3 + i, 2.1, sx));
+          c.cloth.extra = cloth;
+          c.cloth.quadC(pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, pc.x, pc.y, pc.z, pd.x, pd.y, pd.z, tone(f0, i / NC), tone(f0, (i + 1) / NC), tone(f1, (i + 1) / NC), tone(f1, i / NC));
+        }
     }
     c.cloth.extra = SURF.plain;
-    for (let k = 1; k < 7; k++) {
-      const y = (k / 7) * sh;
-      b.boxAt(mx + sw * 0.15, y0 + y, 0.4, sw * 0.95, 0.08, 0.08, ARCH.woodDark);
+    surf(c, SURF.woodV);
+    // the battens bend with it, the yards at head and foot are heavier; lashings hold them to the mast
+    for (let k = 0; k <= 7; k++) {
+      const f = Math.min(0.9999, Math.max(0.0001, k / 7));
+      const r = k === 0 || k === 7 ? 0.075 : 0.038;
+      for (let i = 0; i < NC; i++) {
+        const p0 = at(f, i / NC);
+        const p1 = at(f, (i + 1) / NC);
+        b.rod(p0.setZ(p0.z + 0.05), p1.setZ(p1.z + 0.05), r, ARCH.woodDark, 5);
+      }
+      b.boxAt(mx, y0 + f * sh, 0.2, 0.62, 0.09, 0.42, ARCH.rope);
     }
-    // pennant at the masthead
-    c.cloth.quad(V(mx, mh, 0), V(mx + 2.4, mh - 0.3, 0), V(mx + 2.4, mh - 0.6, 0), V(mx, mh - 0.9, 0), paint, true);
+    surf(c, SURF.plain);
+    // sheets from the leech down to the rail
+    for (const k of [1, 3, 5]) b.rod(at(k / 7, 1), V(mx + sw * 0.75, SHIP_BULWARK_H, 0.6), 0.016, ARCH.rope, 3);
+    // a swallow-tailed pennant streams from the masthead
+    const PN = lowBuildDetail() ? 3 : 7;
+    const pen = (u: number, edge: number): THREE.Vector3 => V(mx + 0.2 + u * 2.7, mh - 0.42 + edge * (0.34 - 0.12 * u) - 0.16 * u * u, 0.2 * Math.sin(u * 5.2) * u);
+    c.cloth.extra = cloth;
+    for (let i = 0; i < PN; i++) {
+      const u0 = i / PN;
+      const u1 = (i + 1) / PN;
+      const [p1, p2, p3, p4] = [pen(u0, -1), pen(u1, -1), pen(u1, 1), pen(u0, 1)];
+      const m0 = p1.clone().lerp(p4, 0.5);
+      const m1 = i === PN - 1 ? m0.clone().lerp(p2, 0.12) : p2.clone().lerp(p3, 0.5);
+      const t = shade(col(paint), 0.95 + 0.2 * Math.sin(u0 * 5.2));
+      c.cloth.quad(p1, p2, m1, m0, t, true);
+      c.cloth.quad(m0, m1, p3, p4, t, true);
+    }
+    c.cloth.extra = SURF.plain;
   }
 }
 

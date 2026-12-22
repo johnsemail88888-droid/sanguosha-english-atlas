@@ -112,7 +112,7 @@ interface Kit {
 function propOf(t: MapThing): MapProp {
   const p = thingAsProp(t);
   // (a war boat shows its open deck and the deck house that is there to hide behind)
-  if (p && t.type === 'boat') return { ...p, variant: 0, color: t.color ?? '#8a2a22' };
+  if (p && t.type === 'boat') return { ...p, color: t.color ?? '#8a2a22' };
   if (p && t.type !== 'ropeBridge') return p;
   return { type: 'crateStack', variant: 9, x: t.x, y: t.y, z: t.z, rot: t.rot, sx: t.sx, sy: t.sy, sz: t.sz, color: t.color };
 }
@@ -161,10 +161,11 @@ function boat({ c, part }: Kit): void {
   part(PART.body, () => {
     // iron rings and a coil where the chain is made fast, at bow and stern
     surf(c, SURF.bronze);
-    for (const s of [-1, 1]) {
-      c.b.add(PRIM.torus(0.24, 5, 9), trs(s * (sx / 2 - 0.35), 0.98, 0, 0, Math.PI / 2, 0, 0.24), '#4a4642');
-      c.b.cylAt(s * (sx / 2 - 0.35), 0.0, 0, 0.14, 0.82, '#3c342c', 7);
-    }
+    for (const s of [-1, 1])
+      for (const q of [-1, 1]) {
+        c.b.add(PRIM.torus(0.24, 5, 9), trs(s * (sx / 2 + 0.03), 0.86, q * 1.3, 0, 0, 0, 0.17), '#4a4642');
+        c.b.boxAt(s * (sx / 2 + 0.01), 1.0, q * 1.3, 0.1, 0.24, 0.2, '#3c342c');
+      }
     surf(c, SURF.plain);
     c.b.add(PRIM.torus(0.3, 5, 12), trs(-sx / 2 + 1.7, 0.07, sz * 0.2, Math.PI / 2, 0, 0, 0.42), ARCH.rope);
     c.b.add(PRIM.torus(0.36, 5, 12), trs(-sx / 2 + 1.7, 0.18, sz * 0.2, Math.PI / 2, 0, 0, 0.33), shade(ARCH.rope, 0.9));
@@ -184,10 +185,26 @@ function strawBoat({ c, part }: Kit): void {
           const x = -sx / 2 + 1.3 + (i * (sx - 2.6)) / (n - 1);
           const z = s * (sz / 2 - 0.42);
           if (s < 0 && Math.abs(x) < 0.9) continue; // (the gangway)
-          sheaf(c, V(x, 0, z), V(x, 1.35 + 0.12 * c.rand(), z), 0.27);
+          // a man of straw: a flared skirt, a bound waist, a broad chest, arms on a cross pole, a hat of plaited rush
+          const tall = 1.32 + 0.12 * c.rand();
+          const lean = (c.rand() - 0.5) * 0.12;
+          c.b.push(trs(x, 0, z, lean, (c.rand() - 0.5) * 0.7, lean));
           surf(c, SURF.thatch);
-          c.b.add(PRIM.sphere(7, 5), trs(x, 1.62, z, 0, 0, 0, 0.17, 0.2, 0.17), jitter(c, STRAW, 0.08));
-          wisps(c, 7, x, 1.1, z, 0.27, 0.4, 0.27, 0.22);
+          const tone = jitter(c, STRAW, 0.12);
+          c.b.add(PRIM.cyl(11, 0.55, true), trs(0, 0.33, 0, 0, 0, 0, 0.36, 0.68, 0.34), shade(tone, 0.82));
+          c.b.add(PRIM.cyl(11, 1.32, true), trs(0, 0.64 + (tall - 0.62) / 2, 0, 0, 0, 0, 0.21, tall - 0.6, 0.19), tone);
+          c.b.add(PRIM.sphere(11, 7), trs(0, tall, 0, 0, 0, 0, 0.27, 0.12, 0.24), shade(tone, 1.05));
+          c.b.add(PRIM.sphere(11, 8), trs(0, tall + 0.24, 0, 0, 0, 0, 0.15, 0.18, 0.15), shade(tone, 1.1));
+          surf(c, SURF.plain);
+          for (const y of [0.64, 0.7]) c.b.add(PRIM.torus(0.13, 4, 12), trs(0, y, 0, Math.PI / 2, 0, 0, 0.215), STRAW_DARK);
+          c.b.add(PRIM.torus(0.13, 4, 10), trs(0, tall + 0.09, 0, Math.PI / 2, 0, 0, 0.11), '#8f2a1c');
+          surf(c, SURF.thatch);
+          for (const q of [-1, 1]) c.b.rod(V(q * 0.14, tall - 0.08, 0), V(q * 0.5, tall - 0.2, s * 0.06), 0.075, shade(tone, 0.95), 7, 0.7);
+          c.b.add(PRIM.cone(12), trs(0, tall + 0.4, 0, 0.06, 0, 0.05, 0.31, 0.17, 0.31), shade(STRAW_DARK, 1.25));
+          c.b.pop();
+          wisps(c, 10, x, 0.12, z, 0.33, 0.1, 0.31, 0.2);
+          wisps(c, 10, x, 1.0, z, 0.24, 0.35, 0.22, 0.2);
+          for (const q of [-1, 1]) wisps(c, 4, x + q * 0.5, tall - 0.2, z, 0.04, 0.05, 0.05, 0.2);
         }
       const hx = 0.13 * sx;
       const hz = (sz - 2.4) / 2;

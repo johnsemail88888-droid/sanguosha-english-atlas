@@ -200,7 +200,7 @@ export function useCharacterLook(mat: THREE.Material, key: string, edge = CHARAC
   };
   mat.customProgramCacheKey = function (this: THREE.Material) {
     const d = this.userData as { wear?: Wear; relief?: boolean };
-    return `${key}3${d.wear ? (d.relief ? '_wearR' : '_wear') : ''}${skyArtFogKey()}`;
+    return `${key}4${d.wear ? (d.relief ? '_wearR' : '_wear') : ''}${skyArtFogKey()}`;
   };
 }
 
@@ -221,7 +221,7 @@ export function characterMaterial(): THREE.MeshStandardMaterial {
     applyInkEdge(shader, CHARACTER_INK_EDGE);
     applyCharacterLook(shader);
   };
-  m.customProgramCacheKey = () => `characterInk3${skyArtFogKey()}`;
+  m.customProgramCacheKey = () => `characterInk4${skyArtFogKey()}`;
   return m;
 }
 

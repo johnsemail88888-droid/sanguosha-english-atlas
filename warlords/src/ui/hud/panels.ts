@@ -1,7 +1,8 @@
 // Persistent HUD panels: vitals (HP/shield/勾玉/dodges/gear/statuses), weapon
 // & ammo, abilities + item slots, squad, top bar (role chip / zone / clock).
 // Every update() diffs against cached values so a frame costs a few compares.
-import type { AbilitySlot, PrivateHeroView, SquadOrderKind, StatusId } from '../../core/types';
+import type { AbilitySlot, PrivateHeroView, RoleId, SquadOrderKind, StatusId } from '../../core/types';
+import { sideOf } from './openBattle';
 import { ARMOR_BY_ID, HERO_BY_ID, ITEM_BY_ID, MOUNT_BY_ID, ROLE_BY_ID, WEAPON_BY_ID } from '../../data';
 import type { AbilityDef } from '../../data/types';
 import { h, setClass, setText } from '../dom';
@@ -589,6 +590,8 @@ export class SquadPanel {
 
 // ── Top bar: role chip, clock, alive count, zone timer ───────────────────────
 
+const openSideName = (role: RoleId): string => (sideOf(role) === 'wu' ? tx('吴军', 'Wu') : tx('魏军', 'Wei'));
+
 export class TopBar {
   readonly el: HTMLElement;
   private readonly roleChip: HTMLElement;
@@ -688,7 +691,7 @@ export class TopBar {
   update(f: HudFrame): void {
     const me = f.me;
     const role = me?.role;
-    const rk = `${role ?? ''}|${me?.bountyTargetId ?? ''}|${f.lang}`;
+    const rk = `${f.open ? 'o' : ''}${role ?? ''}|${me?.bountyTargetId ?? ''}|${f.lang}`;
     if (rk !== this.roleKey) {
       this.roleKey = rk;
       if (role) {
@@ -698,14 +701,18 @@ export class TopBar {
         this.roleChip.replaceChildren(
           badge,
           h('div', { class: 'rc-text' },
-            h('b', null, roleName(role)),
-            h('span', { class: 'goal' }, def ? tx(def.goalZh, def.goalEn) : ''),
+            h('b', null, f.open ? openSideName(role) : roleName(role)),
+            h('span', { class: 'goal' }, f.open ? tx('击倒魏军，守住这条江', 'Knock out Wei and hold the river') : def ? tx(def.goalZh, def.goalEn) : ''),
             me?.bountyTargetId !== undefined ? h('span', { class: 'bounty' }, t('hud.bountyTarget', { name: this.bountyName(me.bountyTargetId) })) : null,
             this.now,
           ),
         );
         this.roleChip.style.setProperty('--rc', roleColor(role));
       } else this.roleChip.replaceChildren();
+    }
+    if (f.open) {
+      this.updateOpen(f, f.open);
+      return;
     }
     const secs = Math.floor(f.elapsed);
     if (secs !== this.clockSecs) {
@@ -728,6 +735,35 @@ export class TopBar {
       setText(this.alive, t('hud.alive', { n: `${n}/${f.players.length}` }));
     }
   }
+
+  /** 明阵营: 吴 12 : 9 魏 and the countdown in place of the zone and the head count */
+  private updateOpen(f: HudFrame, o: NonNullable<HudFrame['open']>): void {
+    const k = `open|${o.wu}|${o.wei}|${o.left}|${f.lang}`;
+    if (k === this.zoneKey) return;
+    this.zoneKey = k;
+    if (!this.score) {
+      const side = (cls: string, zh: string): { el: HTMLElement; n: HTMLElement } => {
+        const n = h('b', null, '0');
+        return { el: h('span', { class: `os-side ${cls}` }, h('span', { class: 'os-k' }, zh), n), n };
+      };
+      const wu = side('wu', '吴');
+      const wei = side('wei', '魏');
+      const time = h('span', { class: 'os-time' });
+      this.score = { el: h('div', { class: 'open-score' }, wu.el, time, wei.el), wu: wu.n, wei: wei.n, time };
+      this.zoneBox.replaceWith(this.score.el);
+      this.matchInfo.classList.add('sg-hidden');
+    }
+    const bump = (el: HTMLElement, v: number): void => {
+      if (el.textContent === String(v)) return;
+      setText(el, String(v));
+      if (typeof el.animate === 'function') el.animate([{ transform: 'scale(1.7)' }, { transform: 'scale(1)' }], { duration: 320, easing: 'ease-out' });
+    };
+    bump(this.score.wu, o.wu);
+    bump(this.score.wei, o.wei);
+    setText(this.score.time, o.left === null ? '∞' : fmtTime(o.left));
+    setClass(this.score.el, 'last', o.left !== null && o.left <= 30);
+  }
+  private score: { el: HTMLElement; wu: HTMLElement; wei: HTMLElement; time: HTMLElement } | null = null;
 
   relabel(): void {
     this.roleKey = '';

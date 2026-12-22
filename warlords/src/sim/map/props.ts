@@ -50,6 +50,11 @@ export const DOCK_DECK_T = 0.5;
 export const SHIP_BULWARK_H = 1.0;
 export const SHIP_BULWARK_T = 0.3;
 export const SHIP_GANG_GAP = 3.2; // opening in the front (-Z) bulwark, centred at local x = 0
+/** ship variant: chained war boats, crossed from bow to stern */
+export const SHIP_CHAINED = 3;
+export const SHIP_END_GAP = 2.2;
+/** how far its gangplanks stand out (m) */
+export const SHIP_PLANK = 0.7;
 export const SHIP_CABIN_H = 2.8;
 
 /** Prop types that never block movement or bullets. */
@@ -357,8 +362,17 @@ export function propColliders(p: MapProp): Collider[] {
       const seg = (sx - SHIP_GANG_GAP) / 2;
       k.box(-(sx / 2 - seg / 2), -(sz / 2 - bt / 2), seg, bt, y, y + bh);
       k.box(sx / 2 - seg / 2, -(sz / 2 - bt / 2), seg, bt, y, y + bh);
-      k.box(-(sx / 2 - bt / 2), 0, bt, sz - 2 * bt, y, y + bh);
-      k.box(sx / 2 - bt / 2, 0, bt, sz - 2 * bt, y, y + bh);
+      if (p.variant === SHIP_CHAINED) {
+        // 连环船: open at bow and stern, with a gangplank from one to the next
+        const side = (sz - SHIP_END_GAP) / 2 - bt;
+        for (const s of [-1, 1]) {
+          for (const q of [-1, 1]) k.box(s * (sx / 2 - bt / 2), q * (SHIP_END_GAP / 2 + side / 2), bt, side, y, y + bh);
+          k.box(s * (sx / 2 + SHIP_PLANK / 2 - 0.1), 0, SHIP_PLANK + 0.2, 1.7, y - 0.14, y);
+        }
+      } else {
+        k.box(-(sx / 2 - bt / 2), 0, bt, sz - 2 * bt, y, y + bh);
+        k.box(sx / 2 - bt / 2, 0, bt, sz - 2 * bt, y, y + bh);
+      }
       k.box(0.31 * sx, 0, 0.26 * sx, sz - 2.4, y, y + SHIP_CABIN_H);
       k.cyl(-0.1 * sx, 0, 0.28, y, y + 0.55 * sx);
       break;

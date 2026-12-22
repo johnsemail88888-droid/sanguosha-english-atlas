@@ -54,6 +54,8 @@ export interface UiCtx {
   playerName(): string;
   /** create the local session, apply settings and start */
   startSingle(patch: Partial<MatchSettings>): void;
+  /** 演武场·水战 (`practice`: alone with the fire, the boats and the bridge) */
+  startRiver?(practice?: boolean): void;
   hostOnline(mode: 'peer' | 'ws'): Promise<void>;
   joinOnline(code: string, mode: 'peer' | 'ws'): Promise<void>;
   /**

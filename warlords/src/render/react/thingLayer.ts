@@ -3,10 +3,11 @@
 // open or broken; how that looks over time — char creeping up, a boat listing and going down over two and
 // a half seconds, a lantern dropping, a gong ringing on — lives here.
 import * as THREE from 'three';
-import type { MapData, MapThing } from '../../core/map';
+import type { MapData, MapProp, MapThing } from '../../core/map';
 import { terrainHeight } from '../../core/map';
 import type { ViewEntity } from '../../core/types';
 import { VF_BURNING, VF_DEAD, VF_OPENED, VF_WET } from '../../core/types';
+import { BANNER_GLYPHS } from '../../sim/map/regions';
 import { THINGS } from '../../sim/react/materials';
 import { withBuildDetail } from '../core/geo';
 import { makeRand } from '../core/noise';
@@ -17,7 +18,7 @@ import { buildBanners, type BannerMesh } from '../world/banners';
 import { thingAsProp } from '../../sim/react/things';
 import { THING_STRIDE, THING_TEXELS, T, ThingMaterials, type ThingLook, type ThingUniforms } from './thingMaterial';
 import { PART, ThingBuild, type PartRange } from './thingModels';
-import { ARROWS_PER_THING, ArrowField, ChainField, arrowsShown } from './thingExtras';
+import { ARROWS_PER_THING, ArrowField, ChainField, arrowsShown, type ChainEnds } from './thingExtras';
 import type { WindSample } from './wind';
 
 const CHUNK = 64;
@@ -25,6 +26,10 @@ const CHUNK = 64;
 export const SINK_TIME = 2.5;
 /** seconds a cut bridge takes to fall */
 export const BRIDGE_FALL = 1.15;
+/** …after it has hung still for this long: the breath before it goes */
+export const BRIDGE_HOLD = 0.25;
+/** how deep one side of the deck hangs (m) after the first and the second rope */
+export const BRIDGE_DROP = [0, 0.3, 0.62] as const;
 /** points a burning thing's flames stand on */
 export const FIRE_POINTS = 28;
 
@@ -59,8 +64,9 @@ export interface ThingRow {
   away: number;
   wet: number;
   open: number;
-  /** kept rounds shown as arrows */
+  /** kept rounds shown as arrows, and the colour of their feathers */
   arrows: number;
+  feather: number;
   /** pendulum */
   swing: number;
   swingV: number;
@@ -68,6 +74,9 @@ export interface ThingRow {
   side: number;
   /** ropes cut so far (0..2) */
   cuts: number;
+  /** how deep one side of its deck hangs now (m), and how fast that changes */
+  drop: number;
+  dropV: number;
   /** seconds of burning so far */
   burnt: number;
   /** points on its surface (local x y z, at rest) for flames; empty when it cannot burn */
@@ -163,7 +172,10 @@ export class ThingLayer {
     });
     this.triangles = tris;
     for (const r of this.rows) if (r.t.type === 'banner') this.bannerRows.push(r);
-    this.banners = buildBanners(this.bannerRows.map((r) => ({ ...(thingAsProp(r.t) as NonNullable<ReturnType<typeof thingAsProp>>) })));
+    this.banners = buildBanners([
+      ...this.bannerRows.map((r) => ({ ...(thingAsProp(r.t) as NonNullable<ReturnType<typeof thingAsProp>>) })),
+      ...this.rows.filter((r) => r.t.type === 'altar').flatMap((r) => altarFlags(r.t)),
+    ]);
     if (this.banners.mesh) this.group.add(this.banners.mesh);
     this.arrows = new ArrowField(this.uniforms);
     this.group.add(this.arrows.mesh);
@@ -182,24 +194,25 @@ export class ThingLayer {
   private makeRow(t: MapThing, i: number, map: MapData): ThingRow {
     const h = Math.sin((i + 1) * 127.1) * 43758.5;
     return {
-      t, i, id: -1, look: { burning: false, wet: false, open: false, broken: false }, brokenFor: -1, burn: 0, char: 0, away: 0, wet: 0, open: 0, arrows: 0,
-      swing: 0, swingV: 0, side: h - Math.floor(h) > 0.5 ? 1 : -1, cuts: 0, burnt: 0, fire: EMPTY, pins: null, ground: terrainHeight(map, t.x, t.z),
+      t, i, id: -1, look: { burning: false, wet: false, open: false, broken: false }, brokenFor: -1, burn: 0, char: 0, away: 0, wet: 0, open: 0, arrows: 0, feather: 0xe4dcc8,
+      swing: 0, swingV: 0, side: h - Math.floor(h) > 0.5 ? 1 : -1, cuts: 0, drop: 0, dropV: 0, burnt: 0, fire: EMPTY, pins: null, ground: terrainHeight(map, t.x, t.z),
     };
   }
 
-  /** The two chains between linked boats: from the end of one that faces the other. */
-  private links(): { a: number; b: number; la: THREE.Vector3; lb: THREE.Vector3 }[] {
-    const out: { a: number; b: number; la: THREE.Vector3; lb: THREE.Vector3 }[] = [];
-    const seen = new Set<string>();
-    for (const r of this.rows)
-      for (const id of r.t.links ?? []) {
-        const o = this.rows.find((x) => x.t.id === id);
-        if (!o || !/boat/i.test(r.t.type) || !/boat/i.test(o.t.type)) continue;
-        const key = [r.i, o.i].sort((x, y) => x - y).join();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        for (const s of [-1, 1]) out.push({ a: r.i, b: o.i, la: cleat(r.t, o.t, s), lb: cleat(o.t, r.t, s) });
+  /** Two strands for every 'chain' of the map: from the end of one boat that faces the other, on either side of the gangplanks. */
+  private links(): ChainEnds[] {
+    const out: ChainEnds[] = [];
+    for (const r of this.rows) {
+      if (r.t.type !== 'chain') continue;
+      const [a, b] = (r.t.links ?? []).map((id) => this.rows.find((x) => x.t.id === id));
+      if (!a || !b) continue;
+      for (const s of [-1, 1]) {
+        // (one boat may lie the other way round: the strand stays on its side)
+        const la = cleat(a.t, b.t, s);
+        const turned = Math.cos(a.t.rot - b.t.rot) < 0 ? -1 : 1;
+        out.push({ a: a.i, b: b.i, row: r.i, la, lb: cleat(b.t, a.t, s * turned) });
       }
+    }
     return out;
   }
 
@@ -280,15 +293,27 @@ export class ThingLayer {
         r.char = /Jar|gong|lantern/.test(r.t.type) ? 0 : 1;
         r.away = AWAY_TIME[r.t.type] ? 1 : 0;
       } else this.events.broke(r);
+      if (r.t.type === 'chain') this.chains.cut(r.i, undefined, undefined, first);
     } else if (!now.broken) r.brokenFor = -1;
     if (now.burning && !was.burning && !first) this.events.caught(r);
     r.look = now;
     const keeps = THINGS[r.t.type].keeps;
     if (keeps) {
       const a = arrowsShown(e.shield ?? 0, keeps);
-      if (a !== r.arrows) {
+      const f = this.featherOf(e.owner);
+      if (a !== r.arrows || f !== r.feather) {
         r.arrows = a;
+        r.feather = f;
         this.arrowsDirty = true;
+      }
+    }
+    // (the ropes that are gone, for whoever did not hear them go)
+    if (r.t.type === 'ropeBridge' && e.maxHp > 0) {
+      const gone = e.hp <= e.maxHp / 3 ? 2 : e.hp <= (e.maxHp * 2) / 3 ? 1 : 0;
+      if (gone > r.cuts) {
+        r.cuts = gone;
+        this.creaked.set(r.i, this.time);
+        if (first) r.drop = BRIDGE_DROP[gone];
       }
     }
     // (a thing the rules have moved is drawn where they say)
@@ -297,6 +322,8 @@ export class ThingLayer {
     this.moved[r.i * 3 + 1] = e.y - this.state[o + T.y];
     this.moved[r.i * 3 + 2] = e.z - this.state[o + T.z];
   }
+  /** feather colour (0xrrggbb) of the hero whose arrows lead in a thing; set by the layer, which knows the heroes */
+  featherOf: (owner: number | undefined) => number = () => 0xe4dcc8;
   private readonly met = new Set<number>();
   private readonly moved: Float32Array;
 
@@ -316,15 +343,16 @@ export class ThingLayer {
     return best;
   }
 
-  /** A rope of a bridge was cut at `x, z` / a gong or drum was struck. */
-  cut(r: ThingRow, x: number, z: number): void {
-    const c = Math.cos(r.t.rot);
-    const s = Math.sin(r.t.rot);
-    const along = (x - r.t.x) * c - (z - r.t.z) * s;
-    if (Math.abs(along) > 1) r.side = along > 0 ? 1 : -1;
-    r.cuts = Math.min(2, r.cuts + 1);
+  /** A rope of a bridge has gone. (The entity's hp says so too, a snapshot later: whichever comes first.) */
+  creak(r: ThingRow): void {
+    const e = Math.max(0, Math.min(2, r.cuts + 1));
+    if (this.time - (this.creaked.get(r.i) ?? -9) < 1) return;
+    this.creaked.set(r.i, this.time);
+    r.cuts = e;
     r.swingV += 2.2;
   }
+  private readonly creaked = new Map<number, number>();
+  /** A gong or drum was struck. */
   strike(r: ThingRow, power = 1): void {
     if (r.t.type === 'gong' || r.t.type === 'altar' || r.t.type === 'lantern') r.swingV += (r.t.type === 'altar' ? 1.2 : 3.4) * power;
   }
@@ -337,7 +365,7 @@ export class ThingLayer {
     if (this.arrowsDirty) {
       this.arrowsDirty = false;
       this.arrows.begin();
-      for (const r of this.rows) if (r.arrows && r.pins?.length) this.arrows.add(r.i, r.pins, r.arrows);
+      for (const r of this.rows) if (r.arrows && r.pins?.length) this.arrows.add(r.i, r.pins, r.arrows, r.feather);
       this.arrows.end();
     }
     this.bannerRows.forEach((r, i) => this.banners.setBurn(i, r.away, r.burn));
@@ -371,6 +399,17 @@ export class ThingLayer {
         r.swingV += (-stiff * (r.swing - push) - (t.type === 'gong' ? 0.9 : 1.5) * r.swingV) * h;
         r.swing += r.swingV * h;
       }
+    }
+    if (t.type === 'ropeBridge') {
+      // a rope goes: the deck drops on that side, overshoots and settles; it hangs dead still before it falls
+      const to = BRIDGE_DROP[r.brokenFor >= 0 ? 2 : r.cuts];
+      if (r.brokenFor >= 0) r.dropV = 0;
+      else
+        for (let left = Math.min(dt, 0.1); left > 1e-5; left -= 1 / 120) {
+          const h = Math.min(left, 1 / 120);
+          r.dropV += (150 * (to - r.drop) - 9 * r.dropV) * h;
+          r.drop += r.dropV * h;
+        }
     }
     this.write(r, w);
   }
@@ -471,9 +510,11 @@ export class ThingLayer {
       case 'ropeBridge': {
         param = Math.max(this.water - t.y, r.ground - t.y) + 0.12;
         height = 1.2;
-        const p = Math.min(1, b / BRIDGE_FALL);
-        bend = broken ? r.side * Math.max(0.02, p) : 0;
-        rx = (r.swing * 0.12 + r.side * 0.05 * r.cuts) * (1 - p);
+        const p = Math.min(1, Math.max(0, b - BRIDGE_HOLD) / BRIDGE_FALL);
+        bend = broken && b > BRIDGE_HOLD ? r.side * Math.max(0.02, p) : 0;
+        // it turns about the ropes of the side that still holds
+        rx = ((broken ? 0 : r.swing * 0.12) + r.side * Math.asin(Math.min(0.9, r.drop / t.sz))) * (1 - p);
+        dy -= (r.drop / 2) * (1 - p);
         break;
       }
       case 'hay':
@@ -532,6 +573,28 @@ export class ThingLayer {
     return out.set(r.t.x + s[b + T.dx] + x, r.t.y + s[b + T.dy] + out.y, r.t.z + s[b + T.dz] + z);
   }
 
+  /** How far the deck under somebody standing at (x, y, z) has left its place (m): a bridge that hangs on one
+   *  side, a boat that lists and settles. The rules keep the deck level until it goes. */
+  deckShift(x: number, y: number, z: number): number {
+    for (const r of this.rows) {
+      const { t } = r;
+      const bridge = t.type === 'ropeBridge';
+      if (!bridge && t.type !== 'boat' && t.type !== 'strawBoat') continue;
+      if ((bridge ? r.drop < 0.01 : r.char < 0.02) || r.brokenFor > (bridge ? BRIDGE_HOLD : 0)) continue;
+      const dx = x - t.x;
+      const dz = z - t.z;
+      if (Math.abs(y - t.y) > 0.35 || Math.abs(dx) + Math.abs(dz) > t.sx + t.sz) continue;
+      const o = r.i * THING_STRIDE;
+      const s = this.state;
+      const lx = dx * s[o + T.cos] - dz * s[o + T.sin];
+      const lz = dx * s[o + T.sin] + dz * s[o + T.cos];
+      if (Math.abs(lx) > t.sx / 2 || Math.abs(lz) > t.sz / 2) continue;
+      _q.set(s[o + T.qx], s[o + T.qy], s[o + T.qz], s[o + T.qw]);
+      return s[o + T.dy] + _v.set(lx, 0, lz).applyQuaternion(_q).y;
+    }
+    return 0;
+  }
+
   /** How big its flames are now (m). */
   flameSize(r: ThingRow): number {
     const k = FLAME[r.t.type];
@@ -556,10 +619,25 @@ export class ThingLayer {
   }
 }
 
+/** 四风旗: a flag on each of the altar's four poles; they say what the wind does, and hang when it holds its breath. */
+function altarFlags(t: MapThing): MapProp[] {
+  const c = Math.cos(t.rot);
+  const s = Math.sin(t.rot);
+  return [-1, 1].flatMap((a) =>
+    [-1, 1].map((b): MapProp => {
+      const lx = a * t.sx * 0.47;
+      const lz = b * t.sz * 0.47;
+      return { type: 'banner', x: t.x + lx * c + lz * s, y: t.y, z: t.z - lx * s + lz * c, rot: t.rot, sx: 0.85, sy: t.sy + 2.6, sz: 0.1, variant: 1 + BANNER_GLYPHS.indexOf('令'), color: '#8a6d3a' };
+    }),
+  );
+}
+
 const EMPTY = new Float32Array(0);
 const W: WindSample = { dx: 0, dz: 1, k: 0, g: 0 };
 const ease = (v: number, to: number, step: number): number => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
 
+/** (beside the open bow and stern: the chains are the hand rails of the gangplanks) */
+const CLEAT_Z = 1.3;
 /** Where a chain is made fast on boat `t` toward boat `o`, on side `s` (local). */
 function cleat(t: MapThing, o: MapThing, s: number): THREE.Vector3 {
   const c = Math.cos(t.rot);
@@ -569,7 +647,7 @@ function cleat(t: MapThing, o: MapThing, s: number): THREE.Vector3 {
   const lx = dx * c - dz * n;
   const lz = dx * n + dz * c;
   // off the bow / stern, or off the side when they lie abreast
-  if (Math.abs(lx) / t.sx > Math.abs(lz) / t.sz) return new THREE.Vector3(Math.sign(lx) * (t.sx / 2 - 0.35), 0.86, s * t.sz * 0.17);
+  if (Math.abs(lx) / t.sx > Math.abs(lz) / t.sz) return new THREE.Vector3(Math.sign(lx) * (t.sx / 2 - 0.1), 0.92, s * CLEAT_Z);
   return new THREE.Vector3(s * t.sx * 0.22, 0.95, Math.sign(lz) * (t.sz / 2 - 0.1));
 }
 

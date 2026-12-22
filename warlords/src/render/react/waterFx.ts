@@ -32,15 +32,19 @@ for (int i = 0; i < ${WATER_RIPPLES}; i++) {
   vec4 R = uRipples[i];
   if (R.z < 0.0) continue;
   vec2 d = p - R.xy;
-  float l = length(d);
+  // (never a drawn circle: the front wanders with the ripples it runs over)
+  float l = length(d) + (n1.x - 0.5) * 0.9 + (n2.x - 0.5) * 0.7 + 0.25 * sin(atan(d.y, d.x) * 3.0 + R.x);
   float front = 0.6 + R.z * 3.4;
   float env = smoothstep(front + 0.7, front - 0.2, l) * smoothstep(front - 6.5, front - 0.5, l) * exp(-R.z * 0.75) * R.w / (0.7 + l * 0.12);
   if (env < 0.003) continue;
   float ph = (l - R.z * 3.4) * 4.6;
   slope += d / max(l, 0.1) * cos(ph) * env * 0.30;
-  fxFoam += smoothstep(0.55, 1.0, sin(ph) * 0.6 + (n2.x - 0.5) * 0.9 + 0.35) * env * 1.4;
   // churned white where it went in
-  fxFoam += (1.0 - smoothstep(0.0, 1.5 + R.w, l)) * exp(-R.z * 1.1) * step(0.35, n2.x * 0.6 + n1.x * 0.5) * min(R.w, 1.0);
+  float churn = wNoiseD(p * 2.7 + vec2(R.z * 0.5, -R.z * 0.3)).x * 0.42 + wNoiseD(p * 7.3 - vec2(R.z * 0.6)).x * 0.33 + wNoiseD(p.yx * 19.0 + vec2(R.z)).x * 0.25;
+  // the crests: thin, torn into lace
+  fxFoam += smoothstep(0.55, 1.0, sin(ph)) * smoothstep(0.46, 0.64, churn) * env * 0.6;
+  float held = (1.0 - smoothstep(0.2, 1.6 + R.w + R.z * 0.7, l)) * exp(-R.z * 0.9);
+  fxFoam += smoothstep(0.72 - 0.42 * held, 0.86 - 0.3 * held, churn) * smoothstep(0.0, 0.25, held) * min(R.w, 1.0) * 0.6;
 }
 #endif`;
 

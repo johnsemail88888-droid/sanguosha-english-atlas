@@ -172,7 +172,7 @@ vec3 pN;
   float q = iMisc.y;
   float live = smoothstep(uReach.x - 2.0 + 4.0 * q, uReach.x + 1.0 + 4.0 * q, dist + 0.001)
     * (1.0 - smoothstep(uReach.z + (uReach.w - uReach.z) * q * 0.8, uReach.z + (uReach.w - uReach.z) * (0.2 + q * 0.8), dist));
-  live *= smoothstep(0.5, 1.25, length(toCam.xz) + max(-toCam.y - 1.0, 0.0));
+  live *= smoothstep(0.9, 2.4, length(toCam.xz) + max(-toCam.y - 1.0, 0.0));
   vec4 fx = groundFx(iPos.xz);
   // each clump goes at its own moment of the cell's fire
   float burnt = smoothstep(0.30 + 0.3 * q, 0.62 + 0.3 * q, fx.b);

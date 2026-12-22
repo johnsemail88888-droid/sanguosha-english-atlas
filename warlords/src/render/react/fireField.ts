@@ -7,9 +7,7 @@
 //
 // Fixed buffers: what does not fit is not drawn, and nothing is allocated after construction.
 import * as THREE from 'three';
-import { ATLAS_COLS, ATLAS_ROWS } from '../core/inkAtlas';
 import { sharedUniforms } from '../core/materials';
-import { PT, particleAtlas } from '../core/textures';
 import { WIND_GLSL, windUniforms } from './wind';
 
 /** Most tongues, sheets and embers drawn at once, and most puffs of smoke. */
@@ -95,6 +93,10 @@ void main() {
     // a strong wind lays the flames down and stretches them
     float tall = s * mix(1.95, 1.15, sheet) * flick * (0.35 + 0.65 * heat) * (1.0 - 0.24 * min(blow, 1.6));
     float wide = s * mix(1.25, 2.9, sheet);
+    // beside you it stays below the chest: the crosshair is never behind a wall of fire
+    float low = max(0.22, cameraPosition.y - 0.62 - iA.y);
+    tall = mix(min(tall, low), tall, smoothstep(3.4, 6.5, dist));
+    vSeen *= mix(step(iA.y, cameraPosition.y - 0.5), 1.0, smoothstep(2.4, 3.6, dist));
     float y = position.y + 0.5;
     p = iA.xyz + right * position.x * wide + vec3(0.0, y * tall, 0.0);
     p.xz += w.xy * blow * y * (0.35 + 0.65 * y) * s * mix(1.25, 0.85, sheet);
@@ -180,6 +182,7 @@ ${WIND_GLSL}
 varying vec2 vUv;
 varying vec4 vS;  // density, paleness, erosion, glow from the fire below
 varying vec3 vUp; // the sun's side of the puff in its own plane
+varying float vSeed;
 #include <fog_pars_vertex>
 const vec3 S_SUN = vec3(0.42, 0.72, 0.55);
 void main() {
@@ -229,32 +232,42 @@ void main() {
   vec3 sun = (viewMatrix * vec4(S_SUN, 0.0)).xyz;
   vUp = vec3(sun.xy * R, sun.z);
   vS = vec4(a, iB.w, f, glow);
+  vSeed = seed * 9.13;
   mvPosition.xy += q * size;
   gl_Position = a < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mvPosition;
   #include <fog_vertex>
 }`;
 
 const SMOKE_FRAG = /* glsl */ `
-uniform sampler2D uAtlas;
+uniform sampler2D uBrush;
+uniform float uTime;
 varying vec2 vUv;
 varying vec4 vS;
 varying vec3 vUp;
+varying float vSeed;
 #include <fog_pars_fragment>
 void main() {
-  vec4 t = texture2D(uAtlas, (vec2(${(PT.smoke % ATLAS_COLS).toFixed(1)}, ${Math.floor(PT.smoke / ATLAS_COLS).toFixed(1)}) + vUv) * vec2(${(1 / ATLAS_COLS).toFixed(5)}, ${(1 / ATLAS_ROWS).toFixed(5)}));
   vec2 q = vUv * 2.0 - 1.0;
-  float body = clamp((t.a - 0.18 * vS.z) * 2.2, 0.0, 1.0);
-  // (steam has no edge; soot is painted with one)
-  body = mix(body * (0.35 + 0.65 * t.a) * smoothstep(1.0, 0.30, dot(q, q)) * 1.15, body * t.a * 1.5 * (1.0 - smoothstep(0.10, 0.95, dot(q, q))), vS.y);
+  float r2 = dot(q, q);
+  if (r2 > 1.0) discard;
+  // billows: a round body whose rim is pushed out and eaten in by two sizes of curl, never the same twice
+  vec2 o = vec2(vSeed * 7.13, vSeed * 3.71);
+  vec3 big = texture2D(uBrush, q * 0.17 + o + vec2(0.0, uTime * 0.012)).rgb;
+  vec3 fine = texture2D(uBrush, q * 0.41 + o.yx + (big.rg - 0.5) * 0.10 - vec2(0.0, uTime * 0.02)).rgb;
+  float r = sqrt(r2);
+  float puff = big.r * 0.62 + fine.g * 0.38;
+  float d = 1.0 - r + (puff - 0.5) * 1.05 - 0.22 * vS.z;
+  float body = smoothstep(0.10, mix(0.42, 0.75, vS.y), d) * smoothstep(1.0, 0.80, r);
   float a = body * vS.x;
   if (a < 0.004) discard;
-  // a ball of smoke lit by the low sun: pale on its side, blue in the shade, red underneath where the fire is
-  vec3 n = vec3(q, sqrt(max(0.05, 1.0 - dot(q, q))));
-  float lit = clamp(dot(normalize(n + vec3((t.r - 0.6) * 0.8)), vUp) * 0.5 + 0.5, 0.0, 1.0);
-  vec3 dark = mix(vec3(0.010, 0.009, 0.011), vec3(0.27, 0.32, 0.37), vS.y);
-  vec3 pale = mix(vec3(0.085, 0.070, 0.058), vec3(0.60, 0.59, 0.55), vS.y);
-  vec3 c = mix(dark, pale, lit * lit) * (0.72 + 0.45 * t.r);
-  c += vec3(0.42, 0.10, 0.015) * vS.w * (0.25 + 0.75 * (1.0 - vUv.y));
+  // each curl is a ball of its own: pale on the sun's side, blue in the shade, red underneath where the fire is
+  vec3 n = vec3(q * 0.8 + (vec2(big.g, fine.r) - 0.5) * 1.5, 0.75);
+  float lit = clamp(dot(normalize(n), vUp) * 0.55 + 0.5, 0.0, 1.0);
+  lit = mix(lit, smoothstep(0.25, 0.8, lit), 0.6) * (0.72 + 0.56 * smoothstep(0.3, 0.75, puff));
+  vec3 dark = mix(vec3(0.012, 0.011, 0.014), vec3(0.30, 0.36, 0.41), vS.y);
+  vec3 pale = mix(vec3(0.115, 0.095, 0.080), vec3(0.74, 0.72, 0.66), vS.y);
+  vec3 c = mix(dark, pale, clamp(lit, 0.0, 1.0));
+  c += vec3(0.46, 0.11, 0.016) * vS.w * (0.25 + 0.75 * (1.0 - vUv.y)) * (0.5 + fine.b);
   #ifdef USE_FOG
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth) * 0.6;
     c = mix(c, fogSkyColor(), fogFactor);
@@ -390,7 +403,7 @@ export class SmokeField extends Field {
           uTime: sharedUniforms.uTime,
           uWindA: windUniforms.uWindA,
           uWindB: windUniforms.uWindB,
-          uAtlas: { value: particleAtlas() },
+          uBrush: { value: fireNoise() },
         },
         transparent: true,
         depthWrite: false,

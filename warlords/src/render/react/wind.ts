@@ -83,6 +83,8 @@ export class WindField {
   private hit = 0;
   live = false;
   private readonly d = { x: 0, z: 0 };
+  /** the air holds its breath: every flag hangs until the new wind comes */
+  still = false;
 
   /** how far the map reaches along the new wind (m) */
   private reach = 0;
@@ -124,6 +126,7 @@ export class WindField {
     this.reach = this.half * (Math.abs(this.d.x) + Math.abs(this.d.z));
     this.front = -this.reach - 8;
     this.hit = 1;
+    this.still = false;
   }
 
   /** Is a front on its way over the map? */
@@ -155,9 +158,10 @@ export class WindField {
         this.front = 1e6;
       }
     } else {
-      const e = 1 - Math.exp(-dt * 1.6);
-      this.bx += (this.d.x * k - this.bx) * e;
-      this.bz += (this.d.z * k - this.bz) * e;
+      const e = 1 - Math.exp(-dt * (this.still ? 6 : 1.6));
+      const c = this.still ? k * 0.02 : k;
+      this.bx += (this.d.x * c - this.bx) * e;
+      this.bz += (this.d.z * c - this.bz) * e;
       this.ax = this.bx;
       this.az = this.bz;
     }

@@ -15,8 +15,7 @@ import { propColliders } from '../map/props';
 import { dsin } from '../map/noise';
 import { addThings, makeGround } from './things';
 
-/** generateMap(PLAYGROUND_SEED) is this ground: host and clients agree on it through settings.mapSeed alone */
-export const PLAYGROUND_SEED = 0xb0a75;
+export { PLAYGROUND_SEED } from '../../core/map';
 export const PLAY_SIZE = 120;
 export const PLAY_WATER = 0;
 export const RIVER_Z = 14;
@@ -27,6 +26,8 @@ export const ALTAR = { x: 33, z: -12 };
 export const BOATS = [-24, -11, 2, 15, 28];
 /** where a deck's lantern hangs, from the boat's middle */
 const LAMP = { x: -4.4, z: 1.5 };
+/** one of them lies the other way round */
+const TURNED = (i: number): boolean => i === 3;
 /** toward (0.77, 0.64) */
 const WIND_YAW = Math.PI + 0.88;
 
@@ -70,10 +71,10 @@ export function playground(): MapData {
     return x > 22 ? 'grass' : 'dryGrass';
   });
   const t = (id: string, type: MapThing['type'], x: number, z: number, s: [number, number, number], o: Partial<MapThing> = {}): MapThing => ({ id, type, x, y: g(x, z), z, rot: 0, sx: s[0], sy: s[1], sz: s[2], ...o });
-  const boats = BOATS.map((x, i) => t(`boat-${i + 1}`, 'boat', x, RIVER_Z, [12, 2.2, 5.2], { y: 1.15, links: i < 4 ? [`boat-${i + 2}`] : [] }));
+  const boats = BOATS.map((x, i) => t(`boat-${i + 1}`, 'boat', x, RIVER_Z, [12, 2.2, 5.2], { y: 1.15, rot: TURNED(i) ? Math.PI : 0, links: i < 4 ? [`boat-${i + 2}`] : [] }));
   addThings(map, [
     ...boats,
-    ...BOATS.map((x, i) => t(`lamp-${i + 1}`, 'lantern', x + LAMP.x, RIVER_Z + LAMP.z, [0.6, 0.8, 0.6], { y: 1.15 + 2.4 })),
+    ...BOATS.map((x, i) => t(`lamp-${i + 1}`, 'lantern', x + LAMP.x * (TURNED(i) ? -1 : 1), RIVER_Z + LAMP.z * (TURNED(i) ? -1 : 1), [0.6, 0.8, 0.6], { y: 1.15 + 2.4 })),
     t('straw-boat', 'strawBoat', -38.5, RIVER_Z + 1, [10, 2.2, 4.4], { y: 1.05 }),
     t('hay-1', 'hay', -14, -18, [2.6, 1.7, 2.2]),
     t('hay-2', 'hay', 4, -26, [2.6, 1.7, 2.2], { rot: 0.5 }),

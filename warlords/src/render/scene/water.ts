@@ -92,6 +92,16 @@ void main() {
   vec3 n1 = wNoiseD(p * S1 + vec2(t * 0.10, t * 0.07));
   vec3 n2 = wNoiseD((R2 * p) * S2 + vec2(-t * 0.26, t * 0.13) + n1.x * 0.8);
   vec2 slope = n1.yz * S1 * 0.15 + (n2.yz * S2) * R2 * 0.075 * (1.0 - smoothstep(12.0, 110.0, dist) * 0.8);
+#ifndef FOG_VERTEX_COLOR
+  // wading, the eye is a metre above it: small ripples of its own near the camera, or the long strokes smear
+  float close = 1.0 - smoothstep(3.0, 17.0, dist);
+  if (close > 0.0) {
+    const vec2 S3 = vec2(1.7, 5.4);
+    vec3 n3 = wNoiseD((R2 * p) * S3 + vec2(t * 0.55, -t * 0.34) + n2.x * 1.1);
+    slope += (n3.yz * S3) * R2 * 0.026 * close;
+    n2.x = mix(n2.x, n2.x * 0.45 + n3.x * 0.55, close);
+  }
+#endif
   float shoal = smoothstep(0.0, 2.2, vShore);
   slope *= 0.35 + 0.65 * shoal;
 ${WATER_FX_SLOPE}

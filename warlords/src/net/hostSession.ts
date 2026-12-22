@@ -50,6 +50,8 @@ import {
   botPickHero,
   clampPlayerCount,
   crownSeats,
+  dealOpen,
+  openKingdom,
   dealRoles,
   generalPhaseOptions,
   lordPhaseOptions,
@@ -363,7 +365,7 @@ function cleanSettingsPatch(raw: unknown): Partial<MatchSettings> | null {
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
   };
   if (typeof p.playerCount === 'number' && Number.isFinite(p.playerCount)) out.playerCount = clampPlayerCount(p.playerCount);
-  const bool = (k: 'freePick' | 'friendlyFire'): void => {
+  const bool = (k: 'freePick' | 'friendlyFire' | 'open' | 'passive'): void => {
     const v = p[k];
     if (typeof v === 'boolean') out[k] = v;
   };
@@ -372,6 +374,8 @@ function cleanSettingsPatch(raw: unknown): Partial<MatchSettings> | null {
   num('troopsPerHero');
   bool('freePick');
   bool('friendlyFire');
+  bool('open');
+  bool('passive');
   if (p.mode === 'standard' || p.mode === 'chaos') out.mode = p.mode;
   if (p.botDifficulty === 'easy' || p.botDifficulty === 'normal' || p.botDifficulty === 'hard') out.botDifficulty = p.botDifficulty;
   return Object.keys(out).length > 0 ? out : null;
@@ -667,7 +671,7 @@ export class HostSession implements GameSession {
     for (let s = 0; s < count; s++) if (!this.seats.has(s)) this.seats.set(s, this.botRec(s, false));
 
     this.flowToken++;
-    this.deal = dealRoles(this.settings.mode, count, this.rng);
+    this.deal = this.settings.open ? dealOpen(count, this.humanSeats()) : dealRoles(this.settings.mode, count, this.rng);
     this.resultValue = null;
     this.setPhase('roles');
     this.broadcast({ t: 'start' });
@@ -676,6 +680,11 @@ export class HostSession implements GameSession {
     for (const rec of this.seats.values()) this.sendRoles(rec);
     const roles = this.roles;
     if (roles) this.emitter.emit('roles', roles);
+    if (this.settings.open) {
+      // nothing to turn over: straight to the heroes of the two sides
+      this.beginOpenPick();
+      return;
+    }
     const token = this.flowToken;
     this.after(this.timings.roleReveal, () => {
       if (token === this.flowToken) this.beginLordPick();
@@ -1673,6 +1682,34 @@ export class HostSession implements GameSession {
     this.runPickPhase(this.pickSeconds(true));
   }
 
+  /** 明阵营: everybody picks at once, each from his own kingdom (吴 / 魏). */
+  private beginOpenPick(): void {
+    const deal = this.deal;
+    if (!deal) return;
+    const seats = [...this.seats.keys()].sort((a, b) => a - b);
+    const all = this.pool.map((h) => h.id);
+    const of = (seat: number): string[] => {
+      const own = all.filter((id) => this.heroById[id]?.kingdom === openKingdom(deal.roles[seat]));
+      return own.length > 0 ? own : all;
+    };
+    const seconds = this.pickSeconds(false);
+    this.pick = {
+      lordPhase: false,
+      pickers: new Set(seats),
+      options: new Map(seats.map((s) => [s, of(s)])),
+      picks: new Map(),
+      hints: new Map(),
+      deadlineAt: now() + seconds * 1000,
+      completing: false,
+    };
+    this.setPhase('heroSelect');
+    this.runPickPhase(seconds);
+  }
+
+  private humanSeats(): number[] {
+    return [...this.seats.values()].filter((r) => r.human && (r.isHost || r.connected)).map((r) => r.seat);
+  }
+
   private beginGeneralPick(): void {
     const deal = this.deal;
     const prev = this.pick;
@@ -1737,7 +1774,7 @@ export class HostSession implements GameSession {
   private botPicks(force = false): void {
     const pick = this.pick;
     if (!pick) return;
-    if (this.settings.freePick && !force && [...pick.pickers].some((s) => !pick.picks.has(s) && !this.seatBotControlled(s))) return;
+    if ((this.settings.freePick || this.settings.open) && !force && [...pick.pickers].some((s) => !pick.picks.has(s) && !this.seatBotControlled(s))) return;
     // real lord first so a bot double never steals from a bot lord's best choice
     const order = [...pick.pickers].sort((a, b) => (a === this.deal?.lordSeat ? -1 : b === this.deal?.lordSeat ? 1 : a - b));
     for (const seat of order) if (!pick.picks.has(seat) && this.seatBotControlled(seat)) this.autoPick(seat);
@@ -2380,5 +2417,8 @@ function sanitizeSettings(s: MatchSettings, minPlayers: number): MatchSettings {
     mapSeed: num(s.mapSeed, 0, 0xffffffff, d.mapSeed),
     friendlyFire: s.friendlyFire !== false,
     troopsPerHero: num(s.troopsPerHero, 0, 12, d.troopsPerHero),
+    // (absent unless on: older clients' settings stay as they were)
+    ...(s.open === true ? { open: true } : null),
+    ...(s.passive === true ? { passive: true } : null),
   };
 }

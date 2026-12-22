@@ -12,11 +12,12 @@ import { VF_DEAD, VF_WET } from '../../core/types';
 import { PT } from '../core/textures';
 import type { QualityPreset } from '../quality';
 import type { Effects } from '../vfx/effects';
+import { featherColor } from '../../data/feathers';
 import { HEAT_SPOTS } from '../scene/post';
 import { FlameField, MAX_FLAMES, MAX_PUFFS, SmokeField, columnSeed } from './fireField';
 import { GroundState } from './groundState';
 import { PARTERS, Plants } from './plants';
-import { ThingLayer, type ThingRow } from './thingLayer';
+import { BRIDGE_HOLD, ThingLayer, type ThingRow } from './thingLayer';
 import { WaterFx } from './waterFx';
 import { WindField, type WindSample, yawDir } from './wind';
 import { WindLines } from './windLines';
@@ -43,8 +44,12 @@ const BURNS: Record<string, { h: number; smoke: number }> = {
 /** burnt cells that still smoke, and for how long (s) */
 const ASHES = 20;
 const ASH_TIME = 9;
+const PLAIN_FEATHER = 0xe4dcc8;
+/** the pool of water a bolt runs through (m; sim/react poolAt) */
+const SHOCK_RADIUS = 8;
 const MAX_CLOUD_VIEWS = 12;
 const PUFFS_PER_CLOUD = 13;
+const CHEAP_PUFFS = 8;
 
 const C = (r: number, g: number, b: number): THREE.Color => new THREE.Color(r, g, b);
 const COL = {
@@ -56,12 +61,15 @@ const COL = {
   foam: C(0.95, 0.97, 0.94),
   soot: C(0.07, 0.065, 0.065),
   dust: C(0.42, 0.34, 0.22),
+  sand: C(1, 0.93, 0.74),
   straw: C(0.86, 0.66, 0.32),
   rope: C(0.62, 0.5, 0.32),
   wood: C(0.34, 0.23, 0.14),
   leaf: C(0.5, 0.42, 0.14),
   oil: C(0.05, 0.035, 0.02),
   bolt: C(0.8, 1.2, 2.8),
+  charge: C(0.22, 0.5, 1.5),
+  danger: C(1.7, 0.1, 0.04),
   lamp: C(1, 0.5, 0.16),
   ringGold: C(1.6, 1.05, 0.35),
 } as const;
@@ -123,7 +131,17 @@ export class ReactLayer {
   private time = 0;
   private lastTime = 0;
   private dripIn = 0;
-  private warnUntil = -1;
+  /** when the wind will turn (s; −1: nobody drums), where to, and which altar said so */
+  private turnAt = -1;
+  private turnYaw = 0;
+  private turnFrom: ThingRow | null = null;
+  /** lightning about to strike: x, y, z, when, on the water? */
+  private readonly bolts: { x: number; y: number; z: number; at: number; wet: boolean; next: number }[] = [];
+  /** splashes to come */
+  private readonly later: { at: number; x: number; z: number; power: number }[] = [];
+  /** the sound of a gong running over the ground */
+  private readonly gongs: { x: number; z: number; r: number }[] = [];
+  private readonly heroOf = new Map<number, number>();
   private readonly partD = new Float32Array(PARTERS);
 
   constructor(
@@ -142,6 +160,7 @@ export class ReactLayer {
     this.plants = new Plants(map);
     this.flames = new FlameField();
     this.smoke = new SmokeField();
+    this.things.featherOf = (id) => (id === undefined ? PLAIN_FEATHER : (this.heroOf.get(id) ?? PLAIN_FEATHER));
     this.lines = new WindLines();
     this.group.add(this.things.group, this.plants.group, this.flames.mesh, this.smoke.mesh, this.lines.group);
   }
@@ -198,6 +217,9 @@ export class ReactLayer {
           } else if (CLOUDS.has(e.sub)) this.cloud(e);
           break;
         case 'hero':
+          if (!this.heroOf.has(e.id)) this.heroOf.set(e.id, parseInt(featherColor(e.sub).slice(1), 16));
+          this.person(e, cam, drip);
+          break;
         case 'troop':
         case 'npc':
           this.person(e, cam, drip);
@@ -207,6 +229,7 @@ export class ReactLayer {
       }
     }
     ground.end(dt);
+    this.drum(dt);
     wind.update(dt);
     this.things.update(dt, time, this.sampleWind);
     this.water?.begin();
@@ -219,13 +242,16 @@ export class ReactLayer {
     // (boats and tents first: the field takes what is left of the buffers)
     this.burnThings(cam);
     this.burnGround(cam, dt);
+    this.omen(cam);
     this.flames.end();
+    this.charge();
+    this.run(dt);
     this.smoke.sort(cam);
     this.smoke.end();
     this.water?.update(dt);
     this.glow(dt);
     if (camera) this.projectHeat(camera);
-    if (wind.turning || time < this.warnUntil) this.gust(cam);
+    if (wind.turning || (this.turnAt > time && !wind.still)) this.gust(cam);
     this.lines.update();
     this.plants.update(cam, camera);
   }
@@ -430,7 +456,9 @@ export class ReactLayer {
 
   private drawClouds(): void {
     const c = this.clouds;
-    const n = this.low ? 9 : PUFFS_PER_CLOUD;
+    // (fewer puffs on the cheap tiers, but as wide and as thick together: smoke hides the same for everybody)
+    const n = this.low ? CHEAP_PUFFS : PUFFS_PER_CLOUD;
+    const wide = Math.sqrt(PUFFS_PER_CLOUD / n);
     for (let k = 0; k < this.cloudN; k++) {
       const o = k * 7;
       const r = c[o + 3];
@@ -439,7 +467,7 @@ export class ReactLayer {
         const a = q * 2.399963 + id;
         const d = r * 0.72 * Math.sqrt((q + 0.5) / n);
         const up = r * (0.28 + 0.62 * hash(id, q)) * (1 - 0.45 * (d / r) ** 2);
-        this.smoke.cloud(c[o] + Math.cos(a) * d, c[o + 1] + up * 0.8, c[o + 2] + Math.sin(a) * d, r * (0.95 + 0.4 * hash(id, q + 20)), hash(id, q + 40), (c[o + 5] > 0.9 ? 0.5 : 0.8) * c[o + 4], c[o + 5]);
+        this.smoke.cloud(c[o] + Math.cos(a) * d, c[o + 1] + up * 0.8, c[o + 2] + Math.sin(a) * d, r * (0.95 + 0.4 * hash(id, q + 20)) * (1 + (wide - 1) * 0.6), hash(id, q + 40), (c[o + 5] > 0.9 ? 0.62 : 0.86) * c[o + 4], c[o + 5]);
       }
     }
   }
@@ -539,7 +567,7 @@ export class ReactLayer {
           this.douse(p);
           break;
         case 'snap':
-          if (r && type === 'ropeBridge') this.things.cut(r, ev.pos.x, ev.pos.z);
+          if (r && (type === 'ropeBridge' || type === 'chain')) p.y = r.t.y + 0.5;
           else if (type && type !== 'lantern' && type !== 'boat') break; // (a crate or a straw man giving way: broke() has it)
           else if (r) p.y = r.t.y + r.t.sy;
           this.fx.burst(p, { count: 14, tex: PT.splinter, color: COL.rope, speed: [2, 6], up: 0.6, life: [0.4, 0.8], size: [0.12, 0.1], additive: false, alpha: 1, gravity: 9, spin: 14 });
@@ -548,28 +576,33 @@ export class ReactLayer {
           break;
         case 'creak':
           // (a rope of the bridge has gone: she hangs lower on that side)
-          if (r && type === 'ropeBridge') this.things.cut(r, ev.pos.x, ev.pos.z);
-          this.fx.burst(p, { count: 4, tex: PT.splinter, color: COL.wood, speed: [0.5, 2], up: 0.4, life: [0.4, 0.7], size: [0.08, 0.07], additive: false, alpha: 1, gravity: 9, spin: 10 });
+          if (r && type === 'ropeBridge') this.creak(r);
+          else this.fx.burst(p, { count: 4, tex: PT.splinter, color: COL.wood, speed: [0.5, 2], up: 0.4, life: [0.4, 0.7], size: [0.08, 0.07], additive: false, alpha: 1, gravity: 9, spin: 10 });
           break;
         case 'collapse':
           this.fx.shakeAt(p, 0.55, 40);
           break;
         case 'shock':
-          this.shock(p);
+          if (ev.delay) this.warnShock(p, ev.delay, ev.id !== undefined);
+          else this.shock(p);
           break;
         case 'ring':
           if (r) this.things.strike(r);
           if (r) p.y = r.t.y + r.t.sy * 0.5;
           this.fx.fx.ring(_b.set(p.x, p.y + 0.1, p.z), { color: COL.ringGold, radius0: 0.4, radius1: 9, life: 1.1, inner: 0.93, alpha: 0.45 });
           this.fx.fx.ring(_b.set(p.x, p.y + 0.1, p.z), { color: COL.ringGold, radius0: 0.2, radius1: 6, life: 1.4, inner: 0.95, alpha: 0.25 });
+          // the sound runs over the ground: a ring of dust and light, as far as an eye follows it
+          if (this.gongs.length < 4) this.gongs.push({ x: p.x, z: p.z, r: 0.8 });
           break;
         case 'spill':
           if (type !== undefined && type !== 'oilJar') break;
           this.fx.burst(p, { count: 16, tex: PT.splat, color: COL.oil, speed: [2, 5], up: 0.7, life: [0.4, 0.7], size: [0.16, 0.3], additive: false, alpha: 0.95, gravity: 11 });
           break;
         case 'windWarn':
-          this.warnUntil = this.lastTime + 4;
-          if (r) this.things.strike(r, 1.6);
+          this.turnAt = this.lastTime + (ev.delay ?? 4);
+          this.turnYaw = ev.yaw ?? 0;
+          this.turnFrom = r;
+          this.drumIn = 0;
           break;
         case 'windTurn':
           break; // (the wind itself says so: WindField.aim)
@@ -588,6 +621,134 @@ export class ReactLayer {
         default:
           break;
       }
+    }
+  }
+
+  private creak(r: ThingRow): void {
+    this.things.creak(r);
+    // splinters and dust along the side that has dropped
+    const c = Math.cos(r.t.rot);
+    const s = Math.sin(r.t.rot);
+    for (let i = 0; i < 5; i++) {
+      const l = ((i + 0.5) / 5 - 0.5) * r.t.sx;
+      const q = (r.side * r.t.sz) / 2;
+      _a.set(r.t.x + l * c + q * s, r.t.y, r.t.z - l * s + q * c);
+      this.fx.burst(_a, { count: 3, tex: PT.splinter, color: i & 1 ? COL.rope : COL.wood, speed: [0.6, 2.6], up: 0.3, life: [0.5, 0.9], size: [0.12, 0.1], additive: false, alpha: 1, gravity: 9, spin: 12 });
+      this.fx.burst(_a, { count: 1, tex: PT.dust, color: COL.dust, speed: [0.2, 0.8], life: [0.5, 0.9], size: [0.3, 1.1], additive: false, alpha: 0.4, gravity: 1, drag: 2 });
+    }
+    this.fx.shakeAt(_a.set(r.t.x, r.t.y, r.t.z), 0.3, 14);
+  }
+
+  // ── the drum on the altar ───────────────────────────────────────────────────
+  private drumIn = 0;
+  /** It beats until the wind turns; for the last second nothing moves at all. */
+  private drum(dt: number): void {
+    const left = this.turnAt - this.lastTime;
+    this.wind.still = this.turnAt > 0 && left < 1.05 && !this.wind.turning;
+    if (this.turnAt < 0) return;
+    if (left < -1.5) {
+      this.turnAt = -1;
+      this.turnFrom = null;
+      this.wind.still = false;
+      return;
+    }
+    this.drumIn -= dt;
+    if (this.drumIn > 0 || left < 0.9 || !this.turnFrom) return;
+    this.drumIn = 0.55;
+    this.things.strike(this.turnFrom, 1.6);
+  }
+
+  /** An arrow of lamps on the ground before the altar says where the wind will go: lit one after the other, over and over. */
+  private omen(cam: THREE.Vector3): void {
+    const a = this.turnFrom;
+    const left = this.turnAt - this.lastTime;
+    if (!a || left < -0.3) return;
+    yawDir(this.turnYaw, _dir);
+    const { x: dx, z: dz } = _dir;
+    const start = Math.max(a.t.sx, a.t.sz) / 2 + 1.6;
+    const grow = Math.min(1, (this.lastTime - (this.turnAt - 6)) / 0.9 + 0.2);
+    for (let k = 0; k < 14; k++) {
+      // eight along the shaft, three back along either barb
+      const barb = k >= 8;
+      const q = barb ? ((k - 8) % 3) + 1 : 0;
+      const along = barb ? 7 - q * 0.85 : k;
+      const across = barb ? (k < 11 ? 1 : -1) * q * 0.85 : 0;
+      if (along / 7 > grow) continue;
+      const x = a.t.x + dx * (start + along) - dz * across;
+      const z = a.t.z + dz * (start + along) + dx * across;
+      const y = this.surface(x, z);
+      const run = (((this.lastTime * 1.5 - along / 7) % 1) + 1) % 1;
+      const s = 0.5 + 0.5 * Math.max(0, 1 - run * 3);
+      this.flames.tongue(x, y + 0.02, z, s, hash(k, 3), 1);
+      this.flames.sheet(x, y, z, s * 0.42, hash(k, 6), 1);
+      if (!this.low) this.flames.ember(x, y, z, 0.5, hash(k, 4), 1, hash(k, 5));
+      if (k === 3) this.shine(x, y + 0.4, z, 0.5, cam);
+    }
+  }
+
+  // ── lightning in the water ──────────────────────────────────────────────────
+  /** It is about to strike: a red band on the edge, blue light running over everything inside it. */
+  private warnShock(p: THREE.Vector3, delay: number, iron: boolean): void {
+    const wet = !iron && this.overWater(p.x, p.z);
+    const y = wet ? this.map.waterLevel + 0.07 : p.y + 0.12;
+    if (this.bolts.length < 8) this.bolts.push({ x: p.x, y, z: p.z, at: this.lastTime + delay, wet, next: 0 });
+    if (iron) return;
+    this.fx.fx.ring(_b.set(p.x, y, p.z), { color: COL.danger, radius0: SHOCK_RADIUS, radius1: SHOCK_RADIUS, life: delay * 1.6, inner: 0.9, alpha: 1, alphaEnd: 0.7, additive: false });
+    this.fx.fx.ring(_b.set(p.x, y + 0.02, p.z), { color: COL.danger, radius0: SHOCK_RADIUS, radius1: 0.6, life: delay, inner: 0.95, alpha: 0.7, alphaEnd: 0.9 });
+    this.fx.fx.ring(_b.set(p.x, y + 0.01, p.z), { color: COL.charge, radius0: 0.5, radius1: SHOCK_RADIUS * 0.98, life: delay + 0.1, inner: 0, alpha: 0.25, alphaEnd: 0.75, soft: 0.5 });
+  }
+
+  /** What happens a little later, and the rings of the gongs. */
+  private run(dt: number): void {
+    for (let i = this.later.length - 1; i >= 0; i--) {
+      const l = this.later[i];
+      if (this.lastTime < l.at) continue;
+      this.later.splice(i, 1);
+      this.splash(l.x, l.z, l.power);
+    }
+    for (let i = this.gongs.length - 1; i >= 0; i--) {
+      const g = this.gongs[i];
+      g.r += dt * 17;
+      if (g.r > 24) {
+        this.gongs.splice(i, 1);
+        continue;
+      }
+      const n = Math.min(this.low ? 5 : 12, Math.ceil(g.r * dt * 60 * (this.low ? 0.5 : 1)));
+      const k = 1 - g.r / 26;
+      for (let q = 0; q < n; q++) {
+        const a = Math.random() * 6.283;
+        const x = g.x + Math.cos(a) * g.r;
+        const z = g.z + Math.sin(a) * g.r;
+        const wet = this.overWater(x, z);
+        _b.set(Math.cos(a), 0.12, Math.sin(a));
+        this.fx.burst(_a.set(x, this.surface(x, z) + 0.12, z), { count: 1, tex: PT.glow, color: COL.ringGold, dir: _b, spread: 0.05, speed: [7, 9], life: [0.22, 0.4], size: [0.7, 1.3], alpha: 0.55 * k, drag: 2 });
+        if (q % 3 === 1) this.fx.burst(_a, { count: 1, tex: PT.dust, color: wet ? COL.spray : COL.sand, dir: _b, spread: 0.1, speed: [4, 6], life: [0.3, 0.6], size: [0.25, 0.8], additive: false, alpha: 0.45 * k, drag: 2 });
+        if (q % 3 === 0) this.fx.burst(_a, { count: 1, tex: PT.spark, color: COL.ringGold, dir: _b, spread: 0.2, speed: [6, 10], life: [0.3, 0.6], size: [0.06, 0.02], stretch: 0.05 });
+      }
+    }
+  }
+
+  /** The light that runs over the water while it gathers. */
+  private charge(): void {
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      const b = this.bolts[i];
+      if (this.lastTime >= b.at) {
+        this.bolts.splice(i, 1);
+        continue;
+      }
+      if (this.lastTime < b.next) continue;
+      const near = 1 - (b.at - this.lastTime) / 0.6;
+      b.next = this.lastTime + (this.low ? 0.08 : 0.045);
+      const reach = b.wet ? SHOCK_RADIUS : 2.6;
+      const a = Math.random() * 6.283;
+      const d = Math.sqrt(Math.random()) * reach * 0.9;
+      const c = a + (Math.random() - 0.5) * 1.6;
+      const l = (1.2 + 2 * Math.random()) * (0.6 + 0.6 * near);
+      const x = b.x + Math.cos(a) * d;
+      const z = b.z + Math.sin(a) * d;
+      this.fx.beams.lightning(new THREE.Vector3(x, b.y + 0.04, z), new THREE.Vector3(x + Math.cos(c) * l, b.y + 0.05 + (b.wet ? 0 : 0.5 * Math.random()), z + Math.sin(c) * l), COL.bolt, 0.05 + 0.04 * near, 0.12);
+      this.fx.burst(_b.set(x, b.y + 0.1, z), { count: 1, tex: PT.spark, color: COL.bolt, speed: [0.6, 1.8], up: 1, life: [0.25, 0.5], size: [0.05, 0.02], stretch: 0.04, gravity: -1.5 });
+      this.fx.lights.flash(_b.set(b.x, b.y + 1, b.z), COL.bolt, 5 + 9 * near, 14, 0.12);
     }
   }
 
@@ -640,7 +801,8 @@ export class ReactLayer {
           const l = ((i + 0.5) / n - 0.5) * t.sx * 0.9;
           const x = t.x + l * c;
           const z = t.z - l * s;
-          if (this.overWater(x, z)) this.splash(x, z, t.type === 'ropeBridge' ? 0.8 : 1.25);
+          // (a bridge hangs still for a moment and goes from the end where the rope went)
+          if (this.overWater(x, z)) this.later.push({ at: this.lastTime + (t.type === 'ropeBridge' ? BRIDGE_HOLD + 0.35 + 0.35 * (r.side > 0 ? n - 1 - i : i) * 0.45 : 0.12 * i), x, z, power: t.type === 'ropeBridge' ? 0.8 : 1.25 });
         }
         this.fx.burst(p.setY(p.y + 0.6), { count: this.low ? 14 : 30, tex: PT.splinter, color: r.char > 0.4 ? COL.soot : COL.wood, speed: [2, 8], up: 0.9, life: [0.8, 1.6], size: [0.28, 0.24], additive: false, alpha: 1, gravity: 9, spin: 11, radius: t.sx * 0.3, flat: true });
         if (r.char > 0.3) {
@@ -659,6 +821,12 @@ export class ReactLayer {
         this.fx.decal(_b.set(t.x, r.ground, t.z), PT.splat, oil ? COL.oil : C(0.08, 0.09, 0.09), oil ? 7 : 6.4, oil ? 60 : 22, oil ? 0.8 : 0.5);
         break;
       }
+      case 'chain':
+        // iron on iron: a shower of sparks where it parts
+        this.fx.burst(p.setY(p.y + 0.3), { count: this.low ? 16 : 34, tex: PT.spark, color: COL.spark, speed: [3, 9], up: 0.5, life: [0.3, 0.8], size: [0.06, 0.02], gravity: 9, stretch: 0.03 });
+        this.fx.burst(p, { count: 5, tex: PT.shard, color: C(0.2, 0.19, 0.18), speed: [2, 5], up: 0.6, life: [0.5, 0.9], size: [0.12, 0.1], additive: false, alpha: 1, gravity: 11, spin: 14 });
+        this.fx.shakeAt(p, 0.2, 14);
+        break;
       case 'lantern':
         break; // (it falls first; what it lights is the ground's business)
       case 'brazier':

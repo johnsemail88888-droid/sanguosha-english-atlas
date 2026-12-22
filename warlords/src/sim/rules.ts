@@ -4,6 +4,7 @@ import type { Entity, EntityId, Faction, GameResult, RoleId } from '../core/type
 import { ROLE_BY_ID } from '../data';
 import { buildRecap } from './recap';
 import { clearStatuses } from './status';
+import { OPEN_BLEED } from './openTimes';
 import type { Blow, World } from './world';
 
 /**
@@ -73,7 +74,7 @@ export function downHero(w: World, e: Entity, creditId: EntityId | undefined, so
   }
   const rt = w.heroRt(e.id);
   // every knock in one life bleeds out faster (30 → 20 → 12 s)
-  const total = bleedOutTime(rt?.knocks ?? 0);
+  const total = w.settings.open ? OPEN_BLEED : bleedOutTime(rt?.knocks ?? 0);
   if (rt) rt.knocks = (rt.knocks ?? 0) + 1;
   h.downed = true;
   h.downedTotal = total;
@@ -357,7 +358,12 @@ export function killHero(w: World, e: Entity, creditId: EntityId | undefined, so
     const krt = how?.cause ? w.heroRt(killer.id) : undefined;
     if (krt) krt.quietKills = (krt.quietKills ?? 0) + 1;
     if (direct) w.hooks.onKill(killer, e);
-    applyRewards(w, killer, e, direct, how?.cause !== undefined);
+    if (!w.settings.open) applyRewards(w, killer, e, direct, how?.cause !== undefined);
+  }
+  // 明阵营: he comes back with what he carried (openBattle.ts)
+  if (w.settings.open) {
+    disbandSquad(w, e);
+    return;
   }
   processBounties(w, e, killer, direct);
   // PUBG death box: his cards, armor, mount and sidearm lie at the body for anyone to take
