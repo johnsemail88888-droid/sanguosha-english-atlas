@@ -9,8 +9,7 @@ import * as THREE from 'three';
 import type { WeaponDef, WeaponModelSpec } from '../../data/types';
 import { WEAPON_BY_ID } from '../../data';
 import { GeoBuilder, PRIM, col, mixCol, shade, trs, type ColorLike } from '../core/geo';
-import { CHARACTER_FOG_MAX } from '../core/materials';
-import { useSkyArtFog } from '../core/skyArtFog';
+import { CHARACTER_FOG_MAX, useCharacterLook } from '../core/materials';
 
 export type HoldStyle = 'rifle' | 'pistol' | 'akimbo' | 'bow' | 'launcher' | 'hip' | 'pole' | 'sword' | 'none';
 
@@ -63,7 +62,7 @@ export function heldWeaponMaterial(): THREE.MeshStandardMaterial {
     heldMat = cloneKeepingDefines(weaponMaterial());
     heldMat.name = 'weaponHeld';
     heldMat.defines = { ...heldMat.defines, FOG_MAX: CHARACTER_FOG_MAX.toFixed(2) };
-    useSkyArtFog(heldMat, 'weaponHeld');
+    useCharacterLook(heldMat, 'weaponHeld');
   }
   return heldMat;
 }

@@ -16,7 +16,8 @@
 import * as THREE from 'three';
 import { assetList, assetListSync } from '../../game/assets';
 import { MOUNT_BY_ID } from '../../data';
-import { CHARACTER_FOG_MAX } from '../core/materials';
+import { CHARACTER_FOG_MAX, CHARACTER_INK_EDGE } from '../core/materials';
+import { applyCharacterLook, applyInkEdge } from '../core/characterLook';
 import { applySkyArtFog, skyArtFogKey } from '../core/skyArtFog';
 import { capTexture, floatAttribute, sharedGltfLoader, type GltfLoaderLike } from '../core/gltfLoader';
 import { texSizesFor, worldArtQuality } from '../core/worldArt';
@@ -467,7 +468,9 @@ export function mountMaterial(tpl: MountTemplate, variant: CoatVariant): THREE.M
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${PARS_FRAGMENT}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${FRAGMENT}`);
+    applyInkEdge(shader, CHARACTER_INK_EDGE);
+    applyCharacterLook(shader, 0.7);
   };
-  m.customProgramCacheKey = () => `mountGlb_v2${skyArtFogKey()}`;
+  m.customProgramCacheKey = () => `mountGlb_v3${skyArtFogKey()}`;
   return m;
 }
