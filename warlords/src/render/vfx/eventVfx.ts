@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { EntityId, GameEvent, RoleId } from '../../core/types';
 import { ITEM_BY_ID, ROLE_BY_ID, WEAPON_BY_ID } from '../../data';
 import type { Lang } from '../../game/settings';
-import { PT } from '../core/textures';
+import { PT, type ParticleTex } from '../core/textures';
 import type { EntityManager } from '../entities/manager';
 import { FX_COLORS, type Effects, type ShotClass } from './effects';
 import { genericAbilityVfx, getAbilityVfx, type AbilityVfxContext } from './abilities';
@@ -15,6 +15,9 @@ import type { StatusId } from '../../core/types';
 
 /** Statuses without a snapshot flag that the nameplate badges follow from 'status' events. */
 const PLATE_EVENT_STATUSES: ReadonlySet<StatusId> = new Set<StatusId>(['silence', 'disarm', 'chained', 'dmgTakenUp']);
+
+/** The seal struck at a caster's feet. */
+const KINGDOM_SEAL: Partial<Record<string, ParticleTex>> = { wei: PT.sealWei, shu: PT.sealShu, wu: PT.sealWu, qun: PT.sealQun };
 
 const C = (r: number, g: number, b: number): THREE.Color => new THREE.Color(r, g, b);
 
@@ -179,6 +182,7 @@ export function handleEvents(evs: readonly GameEvent[], deps: EventVfxDeps): voi
             localId: deps.localId,
           };
           (getAbilityVfx(ev.ability) ?? genericAbilityVfx)(ctx, ev);
+          if (!ev.proc && src && srcPos) fx.seal(_b.set(srcPos.x, src.last.y + 0.05, srcPos.z), KINGDOM_SEAL[src.last.kingdom ?? 'qun'] ?? PT.sealQun, FX_COLORS.sealGold, src.last.yaw);
           break;
         }
         case 'status': {

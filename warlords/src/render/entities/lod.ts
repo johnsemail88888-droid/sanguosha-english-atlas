@@ -15,10 +15,19 @@ export const LOD_DIST = {
   /** GLB bodies switch to the decimated mesh beyond these (m) */
   heroBody: 35,
   troopBody: 24,
+  /** … and drop the finer close-up mesh beyond these (m) */
+  heroClose: 16,
+  troopClose: 9,
   /** the animation stride grows by one beyond each of these (m): every 2nd, 3rd, 4th frame */
   heroAnim: [35, 90, 200] as readonly number[],
   troopAnim: [25, 55, 110] as readonly number[],
 };
+
+/** Should a character at `dist` (m) show its close-up mesh? `wasClose`: what it showed last frame. */
+export function closeBody(hero: boolean, dist: number, lodScale: number, wasClose: boolean): boolean {
+  const d = (hero ? LOD_DIST.heroClose : LOD_DIST.troopClose) * lodScale;
+  return dist < d * (1 - LOD_HYSTERESIS) || (wasClose && dist < d * (1 + LOD_HYSTERESIS));
+}
 
 /** Relative hysteresis of the body switch (no flicker at the threshold). */
 export const LOD_HYSTERESIS = 0.05;

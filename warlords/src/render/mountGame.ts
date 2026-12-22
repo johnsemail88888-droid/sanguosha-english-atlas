@@ -13,6 +13,7 @@ import type { EntityId, GameEvent } from '../core/types';
 import { InputController } from '../game/input';
 import { GameRenderer } from './renderer';
 import { FrameLimiter } from './frameCap';
+import { ATLAS_STEPS } from './core/textures';
 import type { ViewSource } from './view';
 
 export type LoadStage = 'scene' | 'models' | 'shaders' | 'warmup' | 'ready' | 'failed';
@@ -59,6 +60,28 @@ function afterPaint(fn: () => void): void {
     setTimeout(fn, 0);
   }
 }
+
+/**
+ * Paint the shared atlases while the player is still on the menus (once per page, one per idle
+ * moment), so the first match does not wait for them. A match that starts earlier paints the rest.
+ */
+function prepaintWhenIdle(): void {
+  let i = 0;
+  const later = (): void => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(step, { timeout: 4000 });
+    else setTimeout(step, 400);
+  };
+  const step = (): void => {
+    try {
+      ATLAS_STEPS[i++]?.();
+    } catch {
+      return; // the match load tries again and reports it
+    }
+    if (i < ATLAS_STEPS.length) later();
+  };
+  setTimeout(later, 2500);
+}
+if (typeof document !== 'undefined') prepaintWhenIdle();
 
 export function mountGameView(container: HTMLElement, viewSource: ViewSource, opts: MountGameOptions = {}): GameViewHandle {
   // Everything the returned handle's closures can reach is dropped on dispose()
@@ -177,8 +200,20 @@ export function mountGameView(container: HTMLElement, viewSource: ViewSource, op
     if (build()) primeFrames();
     start();
   } else {
-    afterPaint(() => {
-      if (disposed) return;
+    // the painted atlases first, one per turn: the loading bar and the network keep breathing
+    const paintThen = (i: number, then: () => void): void =>
+      afterPaint(() => {
+        if (disposed) return;
+        const step = ATLAS_STEPS[i];
+        if (!step) return then();
+        try {
+          step();
+        } catch (err) {
+          console.error('[render] atlas failed', err);
+        }
+        paintThen(i + 1, then);
+      });
+    paintThen(0, () => {
       if (!build()) return;
       setProgress({ progress: 0.62, stage: 'models' });
       afterPaint(() => {

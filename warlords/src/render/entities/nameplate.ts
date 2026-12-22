@@ -91,6 +91,21 @@ const H = 136 + TOP;
 /** plate height as a fraction of the screen height (the plate itself stays 0.085 of it; the badge row is on top) */
 export const PLATE_SCREEN_FRAC = (0.085 * H) / (H - TOP);
 
+/** How far a plate stands aside, 0 (near, or looked at) … 1 (far and off the crosshair). */
+export function plateAside(head: THREE.Vector3, cam: THREE.Vector3, dir: THREE.Vector3 | null | undefined, dist: number): number {
+  if (!dir || dist < 14) return 0;
+  const x = head.x - cam.x;
+  const y = head.y - cam.y;
+  const z = head.z - cam.z;
+  // sine of the angle off the view axis (~4° … 9°)
+  const cx = y * dir.z - z * dir.y;
+  const cy = z * dir.x - x * dir.z;
+  const cz = x * dir.y - y * dir.x;
+  const off = Math.hypot(cx, cy, cz) / Math.max(1e-3, Math.hypot(x, y, z));
+  const t = Math.min(1, Math.max(0, (off - 0.07) / 0.09));
+  return t * t * (3 - 2 * t) * Math.min(1, (dist - 14) / 10);
+}
+
 export class Nameplate {
   readonly sprite: THREE.Sprite;
   private readonly tex: THREE.CanvasTexture | null;
@@ -185,8 +200,8 @@ export class Nameplate {
   }
 
   /** Scale for the current fov + distance, and apply opacity. */
-  layout(fovDeg: number, dist: number, aspectFix = 1): void {
-    const h = PLATE_SCREEN_FRAC * 2 * Math.tan(((fovDeg * Math.PI) / 180) / 2);
+  layout(fovDeg: number, dist: number, aspectFix = 1, size = 1): void {
+    const h = size * PLATE_SCREEN_FRAC * 2 * Math.tan(((fovDeg * Math.PI) / 180) / 2);
     const k = Math.max(0.55, Math.min(1, 1 - (dist - 12) / 140));
     this.sprite.scale.set(((h * W) / H) * k * aspectFix, h * k, 1);
     (this.sprite.material as THREE.SpriteMaterial).opacity = this.opacity;
