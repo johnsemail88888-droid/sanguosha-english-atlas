@@ -1,8 +1,11 @@
 // Shared materials. Static world geometry uses ONE vertex-coloured standard
 // material (so merged chunks batch well); vegetation adds a cheap wind sway.
+import { releaseParticleTextures } from './textures';
 import * as THREE from 'three';
 import { disposeWorldArt } from './worldArt';
 import { disposeStructureMaterial } from './structureMaterial';
+import { disposeFoliageMaterials } from './foliageMaterial';
+import { applyCharacterLook, applyInkEdge } from './characterLook';
 import { applySkyArtFog, skyArtFogKey } from './skyArtFog';
 
 /** Uniforms shared by every animated shader (updated once per frame by the renderer). */
@@ -170,6 +173,20 @@ export const CHARACTER_FOG_MAX = 0.45;
  */
 export const CHARACTER_INK_EDGE = 0.3;
 
+/**
+ * The painted light (core/characterLook.ts) + ink edge + painted-sky fog on an
+ * AI-art character part (body, held weapon). The hooks read `this`, so clones
+ * that carry them over register themselves (like useSkyArtFog).
+ */
+export function useCharacterLook(mat: THREE.Material, key: string, edge = CHARACTER_INK_EDGE): void {
+  mat.onBeforeCompile = function (this: THREE.Material, shader) {
+    applySkyArtFog(shader, this);
+    applyInkEdge(shader, edge);
+    applyCharacterLook(shader);
+  };
+  mat.customProgramCacheKey = () => `${key}${skyArtFogKey()}`;
+}
+
 export function characterMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -184,10 +201,8 @@ export function characterMaterial(): THREE.MeshStandardMaterial {
   // painted-sky fog colour like the AI-art bodies and the world around them, plus the ink edge
   m.onBeforeCompile = function (this: THREE.Material, shader) {
     applySkyArtFog(shader, this);
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `outgoingLight *= 1.0 - ${CHARACTER_INK_EDGE.toFixed(2)} * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.5);\n#include <opaque_fragment>`,
-    );
+    applyInkEdge(shader, CHARACTER_INK_EDGE);
+    applyCharacterLook(shader);
   };
   m.customProgramCacheKey = () => `characterInk${skyArtFogKey()}`;
   return m;
@@ -206,5 +221,7 @@ export function disposeSharedMaterials(): void {
   worldLite = worldLiteDouble = foliageLite = null;
   glowMat = null;
   disposeStructureMaterial();
+  disposeFoliageMaterials();
   disposeWorldArt();
+  releaseParticleTextures();
 }

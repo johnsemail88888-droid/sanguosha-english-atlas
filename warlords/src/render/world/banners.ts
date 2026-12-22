@@ -75,6 +75,17 @@ function bannerAtlas(): THREE.Texture {
     sh.addColorStop(1, 'rgba(0,0,0,0.22)');
     g.fillStyle = sh;
     g.fillRect(x, 0, W, H);
+    // weave, sun-bleached top, rain and dust gathered at the hem
+    for (let y = 0; y < H; y += 3) {
+      g.fillStyle = `rgba(${y % 2 ? '255,240,210' : '20,14,30'},${0.03 + 0.05 * (((y * 37) % 11) / 11)})`;
+      g.fillRect(x, y, W, 1);
+    }
+    const hem = g.createLinearGradient(0, 0, 0, H);
+    hem.addColorStop(0, 'rgba(255,236,190,0.16)');
+    hem.addColorStop(0.45, 'rgba(0,0,0,0)');
+    hem.addColorStop(1, 'rgba(36,24,40,0.34)');
+    g.fillStyle = hem;
+    g.fillRect(x, 0, W, H);
     // flame-tooth border on the free edge and bottom
     g.fillStyle = '#1d1712';
     for (let y = 0; y < H; y += 16) {
@@ -94,6 +105,10 @@ function bannerAtlas(): THREE.Texture {
     g.fillRect(x, 0, 10, H);
     g.fillStyle = '#d8ac4c';
     g.fillRect(x + 10, 0, 3, H);
+    // gilt rule inside the teeth
+    g.strokeStyle = 'rgba(216,172,76,0.85)';
+    g.lineWidth = 2;
+    g.strokeRect(x + 20, 10, W - 40, H - 32);
     g.fillStyle = '#f1e8d2';
     g.beginPath();
     g.arc(x + W / 2, H * 0.4, 40, 0, Math.PI * 2);
@@ -175,6 +190,20 @@ export function buildBanners(props: readonly MapProp[]): BannerMesh {
     shader.uniforms.uTime = sharedUniforms.uTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uTime;\nattribute vec2 aWave;')
+      // the folds of the wave turn the light (slope of the displacement along the cloth)
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+{
+  float u = aWave.x;
+  float a = uTime * 3.1 - u * 5.0 + aWave.y;
+  float b = uTime * 5.3 - u * 9.0 + aWave.y * 1.7;
+  float w = sin(a) * 0.28 + sin(b) * 0.08;
+  float dw = w - u * (cos(a) * 1.4 + cos(b) * 0.72);
+  vec3 along = vec3(normal.z, 0.0, -normal.x);
+  objectNormal = normalize(normal - along * dw * 0.8);
+}`,
+      )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -186,7 +215,7 @@ export function buildBanners(props: readonly MapProp[]): BannerMesh {
 }`,
       );
   };
-  mat.customProgramCacheKey = () => `banner_wave${skyArtFogKey()}`;
+  mat.customProgramCacheKey = () => `banner_wave_v2${skyArtFogKey()}`;
   const mesh = new THREE.Mesh(g, mat);
   mesh.name = 'banners';
   mesh.castShadow = true;

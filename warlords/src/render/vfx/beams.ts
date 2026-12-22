@@ -1,7 +1,8 @@
 // Pooled camera-facing ribbons between two points: bullet tracers (a short
 // bright segment travelling from muzzle to impact), lightning bolt segments,
-// laser-ish beams. ONE instanced draw call, additive.
+// skill strokes. Drawn with the shared dry-brush texture, ONE instanced draw call.
 import * as THREE from 'three';
+import { brushTexture } from '../core/inkAtlas';
 
 const VERT = /* glsl */ `
 attribute vec4 iA;     // start xyz, width
@@ -10,10 +11,16 @@ attribute vec4 iColor; // rgb, alpha
 varying vec2 vUv;
 varying vec4 vColor;
 varying float vTaper;
+varying float vRow;    // the bristle row this stroke is drawn with, and its length on the brush
+varying float vLen;
 void main() {
   vUv = uv;
   vColor = iColor;
+  float top = max(vColor.r, max(vColor.g, vColor.b));
+  vColor.rgb *= (1.2 - 0.5 * min(vColor.r, min(vColor.g, vColor.b)) / max(top, 1e-3)) / (1.0 + 0.6 * top); // (as in particles.ts: keep the hue, no glare; white is steel, not a lamp)
   vTaper = iB.w;
+  vRow = fract(iA.x * 0.37 + iB.z * 0.61);
+  vLen = clamp(length(iB.xyz - iA.xyz) * 0.12, 0.35, 3.0);
   vec4 a = viewMatrix * vec4(iA.xyz, 1.0);
   vec4 b = viewMatrix * vec4(iB.xyz, 1.0);
   // keep both ends in front of the near plane
@@ -21,22 +28,33 @@ void main() {
   if (b.z > -0.12) b.xyz = mix(b.xyz, a.xyz, clamp((b.z + 0.12) / (b.z - a.z + 1e-4), 0.0, 1.0));
   vec3 dir = b.xyz - a.xyz;
   vec3 side = normalize(cross(dir, vec3(0.0, 0.0, 1.0)) + vec3(1e-5, 0.0, 0.0));
-  vec3 p = mix(a.xyz, b.xyz, uv.x) + side * position.y * iA.w;
+  // a tracer is a needle: full width at the head, a hair at the tail
+  float w = iA.w * mix(1.0, 0.25 + 0.75 * uv.x, iB.w);
+  // leaving your own muzzle or chest it starts as a hair, not as a bar across the view
+  w *= clamp(-mix(a.z, b.z, uv.x) * 0.2, 0.06, 1.0);
+  vec3 p = mix(a.xyz, b.xyz, uv.x) + side * position.y * w;
   gl_Position = projectionMatrix * vec4(p, 1.0);
 }`;
 
 const FRAG = /* glsl */ `
+uniform sampler2D uBrush;
 varying vec2 vUv;
 varying vec4 vColor;
 varying float vTaper;
+varying float vRow;
+varying float vLen;
 void main() {
   float across = 1.0 - abs(vUv.y - 0.5) * 2.0;
-  float core = smoothstep(0.0, 1.0, across);
-  float along = mix(1.0, vUv.x, vTaper);
-  float a = vColor.a * core * along;
+  float core = smoothstep(0.0, 0.7, across);
+  float b = texture2D(uBrush, vec2(vUv.x * vLen + vRow, 0.05 + 0.9 * fract(vUv.y * 0.55 + vRow))).r;
+  // the stroke runs dry as it fades (a tracer: towards its tail)
+  float wet = mix(clamp(vColor.a, 0.0, 1.0), vUv.x, vTaper);
+  float along = mix(1.0, vUv.x * vUv.x, vTaper);
+  float ends = mix(smoothstep(0.0, 0.05, vUv.x) * smoothstep(0.0, 0.05, 1.0 - vUv.x), 1.0, vTaper);
+  float a = vColor.a * core * along * ends * smoothstep(0.0, 0.3, b - 0.62 + wet * 0.72 + across * 0.12);
   if (a < 0.003) discard;
-  vec3 c = vColor.rgb * (1.0 + core * core * 1.5);
-  gl_FragColor = vec4(c * a, a);
+  vec3 c = vColor.rgb * (0.7 + core * core * core * 0.5);
+  gl_FragColor = vec4(c * a, min(1.0, a) * 0.35);
 }`;
 
 interface Beam {
@@ -107,9 +125,13 @@ export class BeamSystem {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
+      uniforms: { uBrush: { value: brushTexture() } },
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      // (the ribbon's winding depends on the view: single-sided, every beam and tracer was culled)
+      side: THREE.DoubleSide,
+      blending: THREE.NormalBlending,
+      premultipliedAlpha: true,
     });
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.frustumCulled = false;
