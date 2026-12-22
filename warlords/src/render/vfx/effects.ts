@@ -205,18 +205,18 @@ export class Effects {
   }
 
   /** Contact shadow under someone standing at `pos` this frame (characters the shadow map does not cover). */
-  contactShadow(x: number, y: number, z: number, size: number, alpha: number): void {
+  contactShadow(x: number, y: number, z: number, size: number, alpha: number, airborne = false): void {
     const gy = this.groundY(x, z);
     const h = y - gy;
-    if (h > 0.7) {
-      this.alpha.stamp(x, y + 0.03, z, 0, 1, 0, size, alpha); // on a deck, a wall walk
+    if (!airborne && h > 0.12) {
+      this.alpha.stamp(x, y + 0.03, z, 0, 1, 0, size, alpha); // on a floor, a stair, a wall walk
       return;
     }
     const e = 0.45;
     const nx = this.groundY(x - e, z) - this.groundY(x + e, z);
     const nz = this.groundY(x, z - e) - this.groundY(x, z + e);
     const l = 1 / Math.hypot(nx, 2 * e, nz);
-    this.alpha.stamp(x, gy + 0.03, z, nx * l, 2 * e * l, nz * l, size, alpha * (1 - Math.max(0, h) * 0.8));
+    this.alpha.stamp(x, gy + 0.03, z, nx * l, 2 * e * l, nz * l, size, alpha * Math.max(0, 1 - Math.max(0, h) * 0.55));
   }
 
   /** The caster's seal struck in gold on the ground at their feet (never in the air: it hides nobody). */

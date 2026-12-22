@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import type { Kingdom } from '../../core/types';
 import { KINGDOM_COLORS, KINGDOM_GLYPHS } from '../palette';
-import { buildInkAtlas } from './inkAtlas';
+import { foliageAtlasLevels } from './foliageAtlas';
+import { brushTexture, buildInkAtlas, releaseBrushTexture } from './inkAtlas';
 import { makeRand } from './noise';
 
 export const CALLIGRAPHY_FONT = '"STKaiti","KaiTi","Kaiti SC","楷体","Noto Serif CJK SC","Source Han Serif SC",serif';
@@ -134,6 +135,15 @@ export function particleAtlas(): THREE.Texture {
   if (!atlas) atlas = buildInkAtlas(glyphCoverage);
   return atlas;
 }
+
+/** Renderer teardown: free the GPU copies; the painted pixels stay for the next match. */
+export function releaseParticleTextures(): void {
+  atlas?.dispose();
+  releaseBrushTexture();
+}
+
+/** The page's painted atlases, one step per call site turn: painted during loading, before the renderer needs them all at once. */
+export const ATLAS_STEPS: readonly (() => void)[] = [() => void particleAtlas(), () => void brushTexture(), () => void foliageAtlasLevels()];
 
 // ── Banner cloth with a kingdom glyph ───────────────────────────────────────
 const bannerCache = new Map<string, THREE.Texture>();

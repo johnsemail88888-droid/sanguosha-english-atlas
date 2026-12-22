@@ -117,7 +117,7 @@ void main() {
   float path = smoothstep(0.955, 0.999, dot(rh, sh));
   // the mirror keeps the water's own jade: warm sky is a glaze on it, not brass
   refl = mix(refl, refl * vec3(0.62, 0.92, 1.0), 0.75 * (1.0 - path));
-  float facing = max(dot(n, V), 0.0);
+  float facing = clamp(dot(n, V), 0.0, 1.0);
   float fres = 0.05 + 0.72 * pow(1.0 - facing, 3.4);
   vec3 c = mix(body, refl, fres);
   // hulls, piers and bridge decks: their dark reflection

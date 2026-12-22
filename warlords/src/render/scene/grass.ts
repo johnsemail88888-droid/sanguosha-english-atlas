@@ -186,6 +186,11 @@ vec3 gN;
 }
 vec3 objectNormal = gN;`;
 
+/** Half the diagonal field of view (radians); everything around without a camera. */
+function viewHalfAngle(camera?: THREE.PerspectiveCamera): number {
+  return camera ? Math.atan(Math.tan((camera.fov * Math.PI) / 360) * Math.hypot(1, camera.aspect)) : Math.PI;
+}
+
 export class GrassField {
   readonly mesh: THREE.Mesh;
   private readonly map: MapData;
@@ -206,6 +211,7 @@ export class GrassField {
   private capacity = 0;
   private readonly packedAt = new THREE.Vector3(1e9, 0, 0);
   private readonly packedDir = new THREE.Vector3();
+  private packedHalf = 0;
   private readonly dir = new THREE.Vector3();
   private dirty = true;
 
@@ -291,7 +297,9 @@ export class GrassField {
     // re-pack when new tiles arrived or the view moved out of the margins of the last packing
     const moved = this.packedAt.distanceToSquared(cam) > 1.5 * 1.5;
     const turned = this.packedDir.dot(this.dir) < 0.992;
-    if (!this.dirty && !grown && !moved && !turned) return;
+    // (leaving a scope or widening the window opens the view without moving it)
+    const wider = viewHalfAngle(camera) > this.packedHalf + 0.02;
+    if (!this.dirty && !grown && !moved && !turned && !wider) return;
     this.pack(cam, camera);
   }
 
@@ -424,8 +432,8 @@ export class GrassField {
     this.packedAt.copy(cam);
     this.packedDir.copy(this.dir);
     // half the diagonal field of view plus the turn margin (≈ 7°) and the tile's own size
-    const t = camera ? Math.tan((camera.fov * Math.PI) / 360) : 1;
-    const half = camera ? Math.atan(t * Math.hypot(1, camera.aspect)) + 0.16 : Math.PI;
+    this.packedHalf = viewHalfAngle(camera);
+    const half = camera ? this.packedHalf + 0.16 : Math.PI;
     const r0 = TILE * 0.71 + 2;
     let n = 0;
     for (const tile of this.tiles.values()) {

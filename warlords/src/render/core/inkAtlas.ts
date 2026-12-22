@@ -476,3 +476,8 @@ export function brushTexture(): THREE.DataTexture {
   brush.needsUpdate = true;
   return brush;
 }
+
+/** Renderer teardown: free the GPU copy (and the old context with it); the painted pixels stay for the next match. */
+export function releaseBrushTexture(): void {
+  brush?.dispose();
+}
