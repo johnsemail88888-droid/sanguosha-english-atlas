@@ -477,6 +477,8 @@ export interface GlbWeaponAttach {
   grip: THREE.Quaternion;
   /** akimbo: the left gun's rotation in the left hand's frame; else null */
   gripL: THREE.Quaternion | null;
+  /** the support hand's shape (LeftHand bone's frame, refine.ts HandFrame) and rest rotation; `cup`: a pistol's, round the other hand. Null = only the wrist is placed */
+  support?: { axis: THREE.Vector3; palm: THREE.Vector3; hollow: THREE.Vector3; rest: THREE.Quaternion; cup: boolean } | null;
 }
 
 /**
@@ -1126,8 +1128,40 @@ export class GlbAnimator {
     this.chainPos('LeftForeArm', _pB);
     this.chainPos('LeftHand', _pC);
     const reach = _pA.distanceTo(_pB) + _pB.distanceTo(_pC);
-    slideToReach(_pA, _gW, _pT, reach * LEFT_REACH, _pT);
-    this.handReach('Left', _pT, w);
+    const sup = attach.support;
+    if (!sup) {
+      slideToReach(_pA, _gW, _pT, reach * LEFT_REACH, _pT);
+      this.handReach('Left', _pT, w);
+      return;
+    }
+    // the closed hand is laid round the handguard: palm up from below (a pistol: against the
+    // other hand from the left), fingers across and a little forward, and the wrist goes to
+    // where that puts it — not the wrist onto the gun with the hand sticking out past it
+    _zW.copy(attach.dirInHand).applyQuaternion(_qb).normalize();
+    _yW.set(0, 1, 0).applyQuaternion(attach.grip).applyQuaternion(_qb).normalize();
+    _xW.crossVectors(_zW, _yW); // the shooter's right
+    const h = sup.cup ? SUPPORT_CUP : SUPPORT_HOLD;
+    _nA.copy(_yW).multiplyScalar(h.palm[1]).addScaledVector(_xW, h.palm[0]).normalize();
+    _dA.copy(_xW).multiplyScalar(h.fingers[0]).addScaledVector(_yW, h.fingers[1]).addScaledVector(_zW, h.fingers[2]);
+    _dA.addScaledVector(_nA, -_dA.dot(_nA)).normalize();
+    alignFrames(sup.axis, sup.palm, _dA, _nA, _qSup);
+    // wrist = held point − hollow; the reach is measured to the wrist
+    _v3.copy(sup.hollow).applyQuaternion(_qSup);
+    _pT.addScaledVector(_nA, -h.drop / this.unitM);
+    _pO.copy(_pA).add(_v3);
+    slideToReach(_pO, _gW, _pT, reach * LEFT_REACH, _pT);
+    this.handReach('Left', _pT.sub(_v3), w);
+    // half of the hand's twist is taken by the forearm (a wrist alone would wring like a cloth)
+    const hand = this.bones.LeftHand!;
+    const fore = this.bones.LeftForeArm!;
+    this.chainQuat('LeftForeArm', _qp);
+    _qW.copy(_qp).invert().multiply(_qSup);
+    _q2.copy(sup.rest).invert().premultiply(_qW);
+    _v.copy(hand.position).normalize();
+    const t = 2 * Math.atan2(_q2.x * _v.x + _q2.y * _v.y + _q2.z * _v.z, _q2.w);
+    _q2.setFromAxisAngle(_v, wrapAngle(t) * 0.5 * w);
+    fore.quaternion.multiply(_q2);
+    hand.quaternion.slerp(_qW.premultiply(_q2.invert()), w);
   }
 
   /** Two-bone reach of one arm to an armature-space target, bending in its current elbow plane. */
@@ -1248,6 +1282,13 @@ export const SPINE_PITCH_UP = 0.7;
 export const SPINE_PITCH_DOWN = 0.25;
 /** Weapon pitch (rad) of the low-ready carry while sprinting. */
 export const LOW_READY_PITCH = -0.62;
+const _qSup = new THREE.Quaternion();
+/**
+ * How the support hand lies on a gun (shooter's right, gun's up, forward): where the palm
+ * faces, where the fingers point, and how far under the foregrip point its hollow sits (m).
+ */
+export const SUPPORT_HOLD = { palm: [-0.3, 1], fingers: [1, 0.3, 0.7], drop: 0.02 } as const;
+export const SUPPORT_CUP = { palm: [1, 0.25], fingers: [0, -0.25, 1], drop: 0.02 } as const;
 /** Share of the support arm's full length it reaches out to (a straight elbow reads as locked). */
 export const LEFT_REACH = 0.97;
 /** Clip time (s) of the jump clip's airborne tuck (held while VF_AIRBORNE). */
