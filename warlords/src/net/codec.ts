@@ -70,6 +70,9 @@ const COMMON_KINDS = [
   'bullet', 'rocket', 'grenade', 'arrow', 'fireball', 'bolt', 'fire', 'lightningCloud', 'trapDance', 'trapRoot',
   'smoke', 'healZone', 'arrowRain', 'napalm', 'frost', 'fireShip', 'formation', 'banner', 'gas', 'storm',
   'turret', 'muniu', 'supply', 'airdrop', '1', '2', '3',
+  // the map's things and the elements (sim/react)
+  'boat', 'strawBoat', 'strawMan', 'hay', 'lantern', 'brazier', 'waterJar', 'oilJar', 'crate', 'tent', 'ropeBridge',
+  'gong', 'altar', 'qin', 'gate', 'dam', 'wind', 'kindle', 'blaze', 'steam',
 ];
 
 // ── string table ─────────────────────────────────────────────────────────────

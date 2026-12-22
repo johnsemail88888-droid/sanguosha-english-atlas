@@ -4,6 +4,7 @@ import type { Entity } from '../../core/types';
 import type { SimApi } from '../api';
 import { ext } from '../ext';
 import { fireEscape } from './elements';
+import type { Escape } from './elements';
 
 export const UNIT_KINDS: Entity['kind'][] = ['hero', 'troop', 'npc', 'turret'];
 
@@ -73,7 +74,7 @@ export function harmfulHazard(h: Entity): boolean {
  * Direction (unit x/z) out of the harmful hazard `self` stands in, or null.
  * Own side's hazards are ignored (they never hurt their owner's side).
  */
-export function hazardEscape(sim: SimApi, self: Entity): { x: number; z: number } | null {
+export function hazardEscape(sim: SimApi, self: Entity): Escape | null {
   const out = fireEscape(sim, self);
   if (out) return out;
   let ex = 0;
@@ -83,7 +84,7 @@ export function hazardEscape(sim: SimApi, self: Entity): { x: number; z: number 
     const hz = h.hazard;
     // (fire on the ground: fireEscape)
     if (!hz || !harmfulHazard(h) || hz.kind === 'blaze') continue;
-    if (sim.isOwnSide(self, h)) continue;
+    if (sim.isOwnSide(self, h) && !hz.params.everyone) continue;
     const dx = self.pos.x - h.pos.x;
     const dz = self.pos.z - h.pos.z;
     const d = Math.hypot(dx, dz);

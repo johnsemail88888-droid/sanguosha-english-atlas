@@ -15,8 +15,6 @@ import type { ThingRt } from './thingRt';
 const LINK_HEAT = { down: 0.45, side: 0.25, up: 0.15 };
 /** a fresh fire in straw, oil or cloth carries at least this far (m) */
 const SPARK_REACH = 12;
-/** things in the way of a blast take this share of its damage */
-const BLAST_SHARE = 1;
 const JAR_RADIUS = 4;
 export const GONG_RANGE = 40;
 const GONG_EVERY = 3;
@@ -48,7 +46,7 @@ export class ThingRules {
   dread: Noise | null = null;
   anyBurning = false;
   private readonly byEnt = new Map<EntityId, ThingRt>();
-  /** map collider index → thing index + 1 */
+  /** by MapData.colliders index */
   private readonly byCol = new Map<number, ThingRt>();
   private readonly byCell = new Map<number, ThingRt[]>();
   private readonly hanging: ThingRt[] = [];
@@ -344,7 +342,7 @@ export class ThingRules {
       }
       this.heat(t, heat, src);
       const l = Math.hypot(t.map.x - at.x, t.map.z - at.z) || 1;
-      this.strike(t, damage * BLAST_SHARE * (1 - 0.5 * (d / radius)), 'explosive', src, { x: (t.map.x - at.x) / l, y: 0, z: (t.map.z - at.z) / l }, false);
+      this.strike(t, damage * (1 - 0.5 * (d / radius)), 'explosive', src, { x: (t.map.x - at.x) / l, y: 0, z: (t.map.z - at.z) / l }, false);
     }
   }
 
@@ -448,7 +446,7 @@ export class ThingRules {
     const { w } = this.r;
     setRange(w.cw, col[0], col[1], on);
     const h = halfExtent(t.map);
-    w.navChanged(col[0], col[1], on, t.map.x - h.x, t.map.z - h.z, t.map.x + h.x, t.map.z + h.z);
+    w.navChanged(col[0], col[1], on, { minX: t.map.x - h.x, minZ: t.map.z - h.z, maxX: t.map.x + h.x, maxZ: t.map.z + h.z });
   }
 
   private setOpened(t: ThingRt, on: boolean): void {
@@ -534,7 +532,7 @@ export class ThingRules {
         this.setOpened(t, true);
         this.pendingWind = { at: w.time + ALTAR_DELAY, yaw: e.yaw, from: t };
         r.cue('windWarn', t.ent.pos, t.ent.id, e.id, e.yaw);
-        w.announce('有人登坛擂鼓，二十息后风向将变', 'Drums on the altar: the wind turns in 20 seconds', 'warn');
+        w.announce('有人登坛擂鼓，20 秒后风向会变', 'Drums on the altar: the wind turns in 20 seconds', 'warn');
         return;
       case 'qin': {
         t.readyAt = w.time + QIN_TIME;

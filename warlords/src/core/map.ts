@@ -142,7 +142,7 @@ export interface MapData {
   /** ground that burns, hides or rustles (absent: bare) */
   ground?: GroundGrid;
   things?: MapThing[];
-  /** wind at the start: blows TOWARD yaw, m/s (0–12) */
+  /** wind at the start: blows TOWARD yaw (as every yaw: forward = −sin, −cos, so π/2 = toward −x), m/s (0–12) */
   wind?: { yaw: number; speed: number };
 }
 

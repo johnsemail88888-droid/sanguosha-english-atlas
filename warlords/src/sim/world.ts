@@ -40,9 +40,9 @@ import { LORD_SQUAD_BONUS, ROLE_BY_ID, isPassiveAbility } from '../data';
 import { aimProfile, stepAdsT } from '../data/weaponFeel';
 import { adsMoveMul, raiseFromSprint } from './handling';
 import type { AbilityDef, HeroDef, WeaponDef } from '../data/types';
-import { NAV_MAIN, buildNavGrid, forkNav, locateNode, findPath as navFindPath, rebuildNavArea } from './map/nav';
+import { NAV_MAIN, buildNavGrid, forkNav, locateNode, findPath as navFindPath, rebuildNavAreas } from './map/nav';
 import { Reactions } from './react/reactions';
-import type { NavGrid } from './map/nav';
+import type { NavGrid, NavRect } from './map/nav';
 import { generateMap } from './map/generate';
 import type {
   AbilityCtx,
@@ -399,6 +399,8 @@ export class World implements SimExt, SimHost {
   private nav: NavGrid | null = null;
   /** `nav` is this world's own copy (something solid came or went) */
   private navOwn = false;
+  /** where it is out of date (put right when somebody next looks: several at once cost no more than one) */
+  private navStale: NavRect[] = [];
   private navFailed = false;
   private pathBudget = PATH_BUDGET_PER_TICK;
   private pathDebt = 0;
@@ -1862,18 +1864,22 @@ export class World implements SimExt, SimHost {
 
   /** This world's nav grid as it is now (null: none; steering falls back to feelers). */
   navGrid(): NavGrid | null {
+    if (this.nav && this.navStale.length > 0) {
+      this.nav = rebuildNavAreas(this.nav, this.navStale);
+      this.navStale = [];
+    }
     return this.nav;
   }
 
   /** The volumes [first, first + count) inside the rectangle came or went: paths follow. */
-  navChanged(first: number, count: number, on: boolean, minX: number, minZ: number, maxX: number, maxZ: number): void {
+  navChanged(first: number, count: number, on: boolean, area: NavRect): void {
     if (!this.nav) return;
     if (!this.navOwn) {
       this.navOwn = true;
       this.nav = forkNav(this.nav);
     }
     this.nav.colliders.off.fill(on ? 0 : 1, first, first + count);
-    this.nav = rebuildNavArea(this.nav, minX, minZ, maxX, maxZ);
+    this.navStale.push(area);
     this.pathCache.clear();
   }
 
@@ -2529,7 +2535,7 @@ export class World implements SimExt, SimHost {
     this.pathBudget--;
     let path: Vec3[] | null = null;
     try {
-      path = navFindPath(this.nav, from, to, PATH_MAX_ITER);
+      path = navFindPath(this.navGrid()!, from, to, PATH_MAX_ITER);
     } catch (err) {
       warnOnce('nav-find', `findPath threw: ${String(err)}`);
       path = null;

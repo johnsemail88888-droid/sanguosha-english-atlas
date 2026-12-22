@@ -41,6 +41,7 @@ import type { ObsEvent } from './observer';
 import { registerMind } from './registry';
 import { Sight } from './sight';
 import { ElementTricks, curious, heedElements } from './elements';
+import type { Escape } from './elements';
 import { UNIT_KINDS, aimPointOf, dist2d, hasLineOfSight, hazardEscape, isTargetable } from './perception';
 import { RoleStrategy, clampIntoZone, pressure } from './strategy';
 import { Witness } from './witness';
@@ -198,7 +199,7 @@ export class HeroBot implements BotBrain, BotView {
   private readonly hstMemo = new Map<EntityId, number>();
   private readonly allyMemo = new Map<EntityId, number>();
   private readonly attackersCache = new Set<EntityId>();
-  private hazardDir: { x: number; z: number } | null = null;
+  private hazardDir: Escape | null = null;
   private dodgeQueued = false;
   private cast: CastState | null = null;
   private idleSince = -1;
@@ -1038,6 +1039,7 @@ export class HeroBot implements BotBrain, BotView {
       mv = { x: mv.x * 0.3 + this.hazardDir.x, z: mv.z * 0.3 + this.hazardDir.z };
       const l = Math.hypot(mv.x, mv.z) || 1;
       mv = { x: mv.x / l, z: mv.z / l };
+      if (this.hazardDir.jump) jump = true;
     }
     // the elements: a lantern to shoot, straw to rob, a blaze not to walk into
     let tricking = false;

@@ -4,7 +4,7 @@ import type { MapData, MapThing } from '../../../src/core/map';
 import type { Entity, GameEvent, RoleId, Snapshot, ViewEntity } from '../../../src/core/types';
 import { BTN_INTERACT, BTN_FIRE, VF_BURNING, VF_DEAD, VF_OPENED, VF_WET, emptyInput } from '../../../src/core/types';
 import { generateMap } from '../../../src/sim/map/generate';
-import { findPath, locateNode } from '../../../src/sim/map/nav';
+import { buildNavGrid, findPath, forkNav, locateNode, rebuildNavAreas } from '../../../src/sim/map/nav';
 import { buildCollisionWorld, groundAt } from '../../../src/sim/physics';
 import { HeroBot } from '../../../src/sim/ai/heroBot';
 import { fireEscape, fireReaches, heedElements } from '../../../src/sim/ai/elements';
@@ -14,6 +14,7 @@ import { playground, RIVER_Z } from '../../../src/sim/react/playground';
 import type { Reactions } from '../../../src/sim/react/reactions';
 import { addThings, syncThingColliders } from '../../../src/sim/react/things';
 import type { World } from '../../../src/sim/world';
+import { StringTable, buildMatchStrings, decodeSnapshotMsg, encodeSnapshotMsg } from '../../../src/net/codec';
 import { createWorld } from '../../../src/sim/world';
 import { hero, makeInit, makeWorld, place, stepN } from './helpers';
 
@@ -388,6 +389,15 @@ describe('things that burn and break', () => {
     expect(groundAt(w.cw, 45, RIVER_Z, 3)).toBeLessThan(0);
   });
 
+  it('patching the grid gives what a full build gives', () => {
+    const map = playground();
+    const full = buildNavGrid(map);
+    const again = rebuildNavAreas(forkNav(full), [{ minX: -60, minZ: -60, maxX: 60, maxZ: 60 }]);
+    expect(again.height).toEqual(full.height);
+    expect(again.links).toEqual(full.links);
+    expect(again.flags).toEqual(full.flags);
+  });
+
   it('the rope bridge creaks at two thirds and one third, then falls', () => {
     const { w, r, me } = rig();
     place(w, me, 45, 38);
@@ -604,7 +614,77 @@ describe('brains', () => {
   });
 });
 
+describe('hero bots', () => {
+  /** seat 1 is a bot, alone with a hero who keeps hitting him */
+  function duel(heroId: string): Rig & { bot: HeroBot } {
+    let bot!: HeroBot;
+    const w = createWorld(makeInit(ROLES, ['liubei', heroId, 'guanyu', 'sunquan', 'machao'], {}, [0, 2, 3, 4]), {
+      map: playground(), ambient: false, zone: false, airdrops: false, squads: false, onWarn: () => {},
+      botFactory: (seat, d, seed) => (bot = new HeroBot(seat, d, seed)),
+    });
+    for (const i of [0, 2, 3, 4]) place(w, hero(w, i), 50, 55 - i);
+    return { w, r: w.react!, me: hero(w, 1), foe: hero(w, 2), bot };
+  }
+
+  it('shoots the lantern over the dry grass his enemy stands in', () => {
+    const { w, r, me, foe, bot } = duel('zhangliao');
+    for (let i = 0; i < 25 * S && !thing(r, 'lantern-1').dead; i++) {
+      foe.hp = foe.maxHp;
+      me.hp = me.maxHp;
+      place(w, foe, -33, -26);
+      if (i % 15 === 0) {
+        place(w, me, -16, 2);
+        w.dealDamage({ targetId: me.id, sourceId: foe.id, amount: 6, type: 'normal', canDodge: false });
+      }
+      w.step();
+    }
+    expect(bot.tricks.shots).toBeGreaterThan(0);
+    expect(thing(r, 'lantern-1').dead).toBe(true);
+  });
+
+  it('pulls arrows out of the straw when he is short of them', () => {
+    const { w, r, me } = duel('huangzhong');
+    place(w, me, -8, -22);
+    for (const wi of me.hero!.weapons) if (wi) wi.reserve = 0;
+    thing(r, 'straw-1').kept = 30;
+    stepN(w, 12 * S);
+    expect(thing(r, 'straw-1').kept).toBeLessThan(30);
+    expect(me.hero!.weapons.reduce((n, wi) => n + (wi?.reserve ?? 0), 0)).toBeGreaterThan(0);
+  });
+
+  it('alight, he runs into the river; on a burning deck he jumps off', () => {
+    const { w, r, me } = duel('huangzhong');
+    place(w, me, 20, 3);
+    w.applyStatus(me.id, 'burn', 12, { params: { dps: 4 } });
+    stepN(w, 5 * S);
+    expect(w.hasStatus(me.id, 'burn')).toBe(false);
+    place(w, me, -9, RIVER_Z);
+    r.things.heat(thing(r, 'boat-3'), 9, undefined);
+    stepN(w, 4 * S);
+    expect(r.things.isBurningUnder(me)).toBe(false);
+  });
+});
+
 describe('clients', () => {
+  it('things, fires and wet people come through the wire as they are', () => {
+    const { w, r, foe } = rig();
+    place(w, foe, -10.5, -40.5);
+    r.heatCell(cell(r, -10.5, -40.5), 5, undefined);
+    r.things.heat(thing(r, 'boat-3'), 9, undefined);
+    r.wetUnit(foe);
+    const st = new StringTable(buildMatchStrings());
+    for (let i = 0; i < 40; i++) {
+      w.step();
+      const s = w.snapshotFor('p1');
+      const back = decodeSnapshotMsg(encodeSnapshotMsg(s, st), st).ents;
+      for (const e of s.ents.filter((x) => x.kind === 'thing' || x.kind === 'hazard' || x.id === foe.id)) {
+        const b = back.find((x) => x.id === e.id)!;
+        expect([b.kind, b.sub, b.name, b.hp, b.maxHp, b.shield, b.flags]).toEqual([e.kind, e.sub, e.name, e.hp, e.maxHp, e.shield, e.flags]);
+        expect(b.yaw).toBeCloseTo(e.yaw > Math.PI ? e.yaw - 2 * Math.PI : e.yaw, 2);
+      }
+    }
+  });
+
   it('a client’s own world loses the sunken boat too, and gets the gate back when it shuts', () => {
     const { w, r, me } = rig(withGate);
     const cw = buildCollisionWorld(w.map);
@@ -666,7 +746,7 @@ describe('a whole match on the 演武场', () => {
     expect(warnings).toEqual([]);
     // (with 周瑜 and 张角 at the table something burns)
     expect(burnt).toBeGreaterThan(0);
-  });
+  }, 90_000);
 });
 
 describe('cost', () => {

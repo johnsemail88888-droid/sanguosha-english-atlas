@@ -33,16 +33,26 @@ export function inFire(r: Reactions, u: Entity): boolean {
 
 const groundOf = (r: Reactions, i: number): number => Math.max(r.map.waterLevel, r.w.groundHeight(r.cx(i), r.cz(i)));
 
+export interface Escape {
+  x: number;
+  z: number;
+  /** over the bulwark */
+  jump?: boolean;
+}
+
 /**
  * The way out of a fire on the ground, a burning thing or a burning deck (unit x / z), or null when there
  * is none here. Bare, burnt or wet ground and water are safe; dry grass downwind is where it goes next.
  */
-export function fireEscape(sim: SimApi, self: Entity): { x: number; z: number } | null {
+export function fireEscape(sim: SimApi, self: Entity): Escape | null {
   const r = ext(sim).react;
-  if (!r || (r.burningCells === 0 && !r.things.anyBurning)) return null;
-  const alight = self.statuses.some((s) => s.id === 'burn' && s.until > sim.time);
-  if (!inFire(r, self) && !(alight && nearWater(r, self.pos, 10))) return null;
-  const from = { x: self.pos.x, y: self.pos.y + 0.8, z: self.pos.z };
+  if (!r) return null;
+  const alight = self.statuses.some((s) => s.id === 'burn' && s.until > sim.time + 1);
+  if (r.burningCells === 0 && !r.things.anyBurning && !alight) return null;
+  if (!inFire(r, self) && !(alight && nearWater(r, self.pos, 9))) return null;
+  // off a burning deck the way is over the rail
+  const jump = r.things.isBurningUnder(self);
+  const from = { x: self.pos.x, y: self.pos.y + (jump ? 1.5 : 0.8), z: self.pos.z };
   const spots: { x: number; z: number; cost: number; d: number }[] = [];
   for (const d of DIRS) {
     let through = 0;
@@ -57,15 +67,14 @@ export function fireEscape(sim: SimApi, self: Entity): { x: number; z: number } 
         continue;
       }
       let cost = len + through;
-      if (r.isWaterCell(i)) cost += alight ? -5 : 3;
+      if (r.isWaterCell(i)) cost += alight ? -8 : jump ? 0 : 3;
       else if (r.fuelAt(i) && !r.isWetCell(i)) cost += 5 + 3 * (d.x * -Math.sin(r.wind.yaw) + d.z * -Math.cos(r.wind.yaw));
       spots.push({ x: d.x, z: d.z, cost, d: len });
-      break;
     }
   }
   spots.sort((a, b) => a.cost - b.cost);
-  for (const s of spots.slice(0, 5)) if (sim.lineOfSight(from, { x: from.x + s.x * Math.min(3, s.d), y: from.y, z: from.z + s.z * Math.min(3, s.d) })) return { x: s.x, z: s.z };
-  return spots.length > 0 ? { x: spots[0].x, z: spots[0].z } : null;
+  for (const s of spots.slice(0, 5)) if (sim.lineOfSight(from, { x: from.x + s.x * Math.min(3, s.d), y: from.y, z: from.z + s.z * Math.min(3, s.d) })) return { x: s.x, z: s.z, jump };
+  return spots.length > 0 ? { x: spots[0].x, z: spots[0].z, jump } : null;
 }
 
 function nearWater(r: Reactions, p: Vec3, range: number): boolean {

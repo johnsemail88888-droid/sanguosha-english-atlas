@@ -34,6 +34,7 @@ export class BasicNpcBrain implements NpcBrain {
       ai.hazX = esc ? esc.x : 0;
       ai.hazZ = esc ? esc.z : 0;
       ai.hazUntil = esc ? now + 0.6 : 0;
+      ai.hazJump = esc?.jump ? 1 : 0;
     }
     const inHazard = (ai.hazUntil ?? 0) > now;
 
@@ -103,6 +104,7 @@ export class BasicNpcBrain implements NpcBrain {
     if (inHazard) {
       out.moveX = ai.hazX ?? 0;
       out.moveZ = ai.hazZ ?? 0;
+      out.jump = (ai.hazJump ?? 0) > 0;
       out.speedMul = 1.2;
       if (target) {
         out.targetId = target.id;

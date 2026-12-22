@@ -231,29 +231,43 @@ export function forkNav(nav: NavGrid): NavGrid {
   return { ...nav, height: nav.height.slice(), flags: nav.flags.slice(), links: nav.links.slice(), colliders: nav.colliders.fork() };
 }
 
+export interface NavRect {
+  minX: number;
+  minZ: number;
+  maxX: number;
+  maxZ: number;
+}
+
 /**
- * Volumes inside the rectangle came or went (`nav.colliders.off`): work the surfaces and links there out
- * again. Only on a fork. Returns a new handle on the same grid, so that whoever keeps one can tell.
+ * Volumes inside the rectangles came or went (`nav.colliders.off`): work the surfaces and links there out
+ * again, exactly as the full build would. Only on a fork. Returns a new handle on the same grid, so that
+ * whoever keeps one can tell.
  */
-export function rebuildNavArea(nav: NavGrid, minX: number, minZ: number, maxX: number, maxZ: number): NavGrid {
+export function rebuildNavAreas(nav: NavGrid, rects: readonly NavRect[]): NavGrid {
   const { cellSize: cs, cols, rows, origin, layers: L, height, flags, links } = nav;
   const clampTo = (v: number, n: number): number => Math.max(0, Math.min(n - 1, v));
-  const c0 = clampTo(Math.floor((minX - origin) / cs) - 1, cols);
-  const c1 = clampTo(Math.floor((maxX - origin) / cs) + 1, cols);
-  const r0 = clampTo(Math.floor((minZ - origin) / cs) - 1, rows);
-  const r1 = clampTo(Math.floor((maxZ - origin) / cs) + 1, rows);
-  for (let r = r0; r <= r1; r++) {
-    height.fill(NaN, (r * cols + c0) * L, (r * cols + c1 + 1) * L);
-    flags.fill(0, (r * cols + c0) * L, (r * cols + c1 + 1) * L);
+  const areas = rects.map((q) => ({
+    c0: clampTo(Math.floor((q.minX - origin) / cs) - 1, cols),
+    c1: clampTo(Math.floor((q.maxX - origin) / cs) + 1, cols),
+    r0: clampTo(Math.floor((q.minZ - origin) / cs) - 1, rows),
+    r1: clampTo(Math.floor((q.maxZ - origin) / cs) + 1, rows),
+  }));
+  for (const { c0, c1, r0, r1 } of areas) {
+    for (let r = r0; r <= r1; r++) {
+      height.fill(NaN, (r * cols + c0) * L, (r * cols + c1 + 1) * L);
+      flags.fill(0, (r * cols + c0) * L, (r * cols + c1 + 1) * L);
+    }
+    fillNodes(nav, c0, r0, c1, r1);
   }
-  fillNodes(nav, c0, r0, c1, r1);
   const walker = walkerOf(nav);
-  for (let row = Math.max(0, r0 - 1); row <= Math.min(rows - 1, r1 + 1); row++) {
-    for (let col = Math.max(0, c0 - 1); col <= Math.min(cols - 1, c1 + 1); col++) {
-      const base = (row * cols + col) * L;
-      const x = origin + (col + 0.5) * cs;
-      const z = origin + (row + 0.5) * cs;
-      for (let l = 0; l < L; l++) links[base + l] = Number.isNaN(height[base + l]) ? 0 : linkBits(nav, walker, col, row, x, z, height[base + l]);
+  for (const { c0, c1, r0, r1 } of areas) {
+    for (let row = Math.max(0, r0 - 1); row <= Math.min(rows - 1, r1 + 1); row++) {
+      for (let col = Math.max(0, c0 - 1); col <= Math.min(cols - 1, c1 + 1); col++) {
+        const base = (row * cols + col) * L;
+        const x = origin + (col + 0.5) * cs;
+        const z = origin + (row + 0.5) * cs;
+        for (let l = 0; l < L; l++) links[base + l] = Number.isNaN(height[base + l]) ? 0 : linkBits(nav, walker, col, row, x, z, height[base + l]);
+      }
     }
   }
   for (let i = 0; i < flags.length; i++) flags[i] &= ~NAV_MAIN;

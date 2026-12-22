@@ -193,10 +193,12 @@ export class BasicTroopBrain implements TroopBrain {
       ai.hazX = esc ? esc.x : 0;
       ai.hazZ = esc ? esc.z : 0;
       ai.hazUntil = esc ? now + 0.6 : 0;
+      ai.hazJump = esc?.jump ? 1 : 0;
     }
     if ((ai.hazUntil ?? 0) > now) {
       out.moveX = ai.hazX ?? 0;
       out.moveZ = ai.hazZ ?? 0;
+      out.jump = (ai.hazJump ?? 0) > 0;
       out.speedMul = 1.25;
       if (target) {
         out.targetId = target.id;
