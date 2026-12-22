@@ -2,12 +2,13 @@
 // matches (counted in localStorage) with the keys that are easy to miss (Tab,
 // M, T, Shift, Ctrl, F) and what claiming a role (自称忠臣) means. Touch players
 // get the matching on-screen buttons instead of keys.
-import { h, onTap } from '../dom';
+import { h } from '../dom';
 import { t, tx } from '../i18n';
 import { touchLabel, type TouchKey } from '../short';
 import { keyCap } from '../widgets';
 import { isMac } from '../perfcheck';
 import { getLang } from '../i18n';
+import { onTap } from '../dom';
 
 export const GUIDE_KEY = 'sgwl.guide.v1';
 /** matches the card is shown in */
