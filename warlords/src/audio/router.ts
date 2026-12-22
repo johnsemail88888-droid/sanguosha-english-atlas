@@ -33,6 +33,7 @@ import { closestOnSegment, distance } from './spatial';
 import { surfaceIndexFor } from './surfaces';
 import type { Surface, SurfaceIndex } from './surfaces';
 import { ReactSounds } from './react';
+import { pickSteps, rankWalker, type Walker } from './steps';
 
 export interface SoundSink {
   now(): number;
@@ -231,6 +232,7 @@ export class EventRouter {
   private flags = new Map<EntityId, number>();
   private reloads = new Map<EntityId, SfxHandle[]>();
   private steps = new Map<EntityId, StepState>();
+  private readonly squad = new Set<EntityId>();
   private throttles = new Map<string, number>();
   private airdrops: AirdropTrack[] = [];
   /** recent landing thuds (so the sim's airdropLand and the view heuristic never double) */
@@ -852,7 +854,9 @@ export class EventRouter {
       if (downed) this.sink.downedUrgency(1 - Math.max(0, Math.min(1, local.downedRemaining / 12)));
     }
 
-    const walkers: { e: ViewEntity; d: number }[] = [];
+    const walkers: Walker[] = [];
+    this.squad.clear();
+    if (local) for (const m of local.squad) this.squad.add(m.id);
     const shielded: { e: ViewEntity; d: number }[] = [];
     let localShield = !!local && local.shield > 0 && !local.dead;
     const hazards: { e: ViewEntity; d: number; loop: LoopName }[] = [];
@@ -884,8 +888,11 @@ export class EventRouter {
           if (isLocal) localShield = true;
           else if (d < SHIELD_HUM_RANGE) shielded.push({ e, d });
         }
-        const maxD = e.kind === 'hero' ? 28 : 16;
-        if (d < maxD && !(e.flags & (VF_DEAD | VF_AIRBORNE)) && e.speed > (e.flags & VF_DOWNED ? 0.2 : 0.7)) walkers.push({ e, d });
+        const walks = !(e.flags & (VF_DEAD | VF_AIRBORNE)) && e.speed > (e.flags & VF_DOWNED ? 0.2 : 0.7);
+        // (your own steps take nobody's place)
+        const wk = !walks || isLocal ? null : rankWalker(e, d, lis, this.squad);
+        if (wk) walkers.push(wk);
+        else if (walks && isLocal) this.stepFor(e, 0.35, 1, dt);
         else this.steps.delete(e.id);
       } else if (e.kind === 'crate' || e.kind === 'airdrop') {
         const prev = this.flags.get(e.id);
@@ -902,16 +909,10 @@ export class EventRouter {
       }
     }
 
-    // footsteps for the closest movers
-    walkers.sort((a, b) => a.d - b.d);
-    for (let i = 0; i < walkers.length; i++) {
-      const { e } = walkers[i];
-      if (i >= 6) {
-        this.steps.delete(e.id);
-        continue;
-      }
-      this.stepFor(e, e.id === localId, dt);
-    }
+    // footsteps: the most dangerous movers, not the nearest (./steps.ts)
+    const heard = pickSteps(walkers);
+    for (const wk of heard) this.stepFor(wk.e, wk.gain, wk.rank <= 1 ? 2 - wk.rank : 0, dt);
+    if (heard.length < walkers.length) for (const wk of walkers) if (!heard.includes(wk)) this.steps.delete(wk.e.id);
     // hazard loops: nearest few
     hazards.sort((a, b) => a.d - b.d);
     let fires = 0;
@@ -949,7 +950,7 @@ export class EventRouter {
     }
   }
 
-  private stepFor(e: ViewEntity, isLocal: boolean, dt: number): void {
+  private stepFor(e: ViewEntity, gain: number, priority: number, dt: number): void {
     const mounted = !!(e.flags & VF_MOUNTED) || !!e.mount;
     const kind = e.flags & VF_DOWNED ? 'crawl' : stepSoundOf(e.kind, e.sub, mounted);
     const rate =
@@ -973,9 +974,10 @@ export class EventRouter {
     if (kind === 'foot') variant = this.surfaces?.floorAt(pos) ?? 'dirt';
     if (variant === 'soft' || variant === 'metal') variant = 'dirt';
     const size = (e.flags & VF_SPRINTING ? 1.2 : 1) * (e.kind === 'hero' ? 1 : 0.8);
-    const gain = isLocal ? 0.35 : e.kind === 'hero' ? 1 : 0.6;
-    this.sink.play('footstep', { variant, pos, size, gain, priority: isLocal ? 1 : 0 });
-    if (kind === 'hoof') this.sink.play('footstep', { variant, pos, size: size * 0.8, gain: gain * 0.8, delay: 0.075, priority: 0 });
+    // (heroes in a group of their own: a squad on the march cannot use up their voices)
+    const group = e.kind === 'hero' ? 'footstep:hero' : undefined;
+    this.sink.play('footstep', { variant, pos, size, gain, priority, group });
+    if (kind === 'hoof') this.sink.play('footstep', { variant, pos, size: size * 0.8, gain: gain * 0.8, delay: 0.075, priority: 0, group });
   }
 
   private startReload(id: EntityId, weaponId: string | undefined, total: number, pos: Vec3 | undefined): void {

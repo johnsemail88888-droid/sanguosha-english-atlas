@@ -26,7 +26,7 @@ export const SPATIAL_PROFILES: Record<SpatialProfileId, SpatialProfile> = {
   loud: { ref: 8, rolloff: 0.55, range: 340, absorb: 95, wet: 0.18 },
   medium: { ref: 3, rolloff: 1, range: 70, absorb: 45, wet: 0.1 },
   impact: { ref: 4, rolloff: 0.8, range: 90, absorb: 45, wet: 0.1 },
-  steps: { ref: 2, rolloff: 0.9, range: 34, absorb: 35, wet: 0.06 },
+  steps: { ref: 2.5, rolloff: 0.85, range: 48, absorb: 40, wet: 0.06 },
   quiet: { ref: 1.5, rolloff: 1.2, range: 30, absorb: 30, wet: 0.08 },
   ambient: { ref: 3, rolloff: 1, range: 45, absorb: 40, wet: 0.12 },
   aircraft: { ref: 40, rolloff: 0.6, range: 900, absorb: 220, wet: 0.2 },
