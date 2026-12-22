@@ -57,6 +57,20 @@ export function farmEdgeWeight(d: number, jag: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Height of the crops at a world point (m above the ground; 0 outside every field): what lies on the ground there lies on them. */
+export function cropHeights(map: MapData): (x: number, z: number) => number {
+  const fields = map.props.filter((p) => p.type === 'farmField').map((p) => ({ x: p.x, z: p.z, c: Math.cos(p.rot), s: Math.sin(p.rot), hx: p.sx / 2, hz: p.sz / 2, top: farmLook(p.variant).ridge * 0.72 }));
+  return (x, z) => {
+    for (const f of fields) {
+      const dx = x - f.x;
+      const dz = z - f.z;
+      const d = Math.min(f.hx - Math.abs(dx * f.c - dz * f.s), f.hz - Math.abs(dx * f.s + dz * f.c));
+      if (d > 0) return f.top * Math.min(1, d / FARM_EDGE_M);
+    }
+    return 0;
+  };
+}
+
 export interface FarmGeometryStats {
   fields: number;
   vertices: number;

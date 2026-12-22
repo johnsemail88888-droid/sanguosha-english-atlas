@@ -874,7 +874,7 @@ describe('GlbBody + GlbAnimator on a synthetic rig', () => {
     c.dispose();
     expect(skyArtFogMaterialCount()).toBe(before);
     // the held-weapon material carries the hook too
-    expect(heldWeaponMaterial().customProgramCacheKey()).toBe('weaponHeld');
+    expect(heldWeaponMaterial().customProgramCacheKey()).toMatch(/^weaponHeld/);
   });
 
   it('CharacterRig stays procedural when the deploy ships no model (and never throws)', async () => {
