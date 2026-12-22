@@ -67,6 +67,10 @@ export class ReactTimeline implements ViewSource {
       const e = this.add(ent(100 + i, 'thing', t.type, t.x, t.y, t.z, { yaw: t.rot, hp: 100, maxHp: 100, shield: 0 }));
       this.things.set(t.id, { e, t, heat: 0, burn: 0 });
     });
+    for (const [id, who] of [['straw-boat', 10], ['straw-1', 11], ['hay-2', 13]] as const) {
+      const r = this.things.get(id);
+      if (r) r.e.owner = who;
+    }
     this.setShield('straw-boat', 74);
     this.setShield('straw-1', 22);
     this.setShield('hay-2', 9);
@@ -77,6 +81,7 @@ export class ReactTimeline implements ViewSource {
     this.person('huanggai', [[0, -2, -13, 2.6], [5, -2, -13, 2.6], [9, -5, 1.6, 2.9], [30, -5, 1.6, 2.9]]);
     this.person('guanyu', [[0, -7, 14, 0], [19, -7, 14, 0.2], [23, 5, 14.6, -1.5], [46, 5, 14.6, -1.5]], 1.15);
     this.person('sunshangxiang', [[0, 12, 34, 0.4], [46, 12, 34, 0.4]]);
+    this.person('zhangfei', [[0, 45.6, 14, 2.9], [46, 45.6, 14, 2.9]]);
   }
 
   private add(e: ViewEntity): ViewEntity {
@@ -99,7 +104,7 @@ export class ReactTimeline implements ViewSource {
     if (r) r.e.shield = n;
   }
 
-  private react(k: ReactKind, x: number, y: number, z: number, o: { id?: number; yaw?: number } = {}): void {
+  private react(k: ReactKind, x: number, y: number, z: number, o: { id?: number; yaw?: number; delay?: number } = {}): void {
     this.events.push({ t: 'react', k, pos: { x, y, z }, ...o });
   }
 
@@ -164,22 +169,37 @@ export class ReactTimeline implements ViewSource {
       }
     });
     this.once('birds', 6, () => this.react('birds', 41, 1.5, -26, { yaw: Math.PI * 0.75 }));
-    this.once('warn', TURN_AT - 4, () => this.react('windWarn', -34, 3, -36));
-    this.once('drum2', TURN_AT - 3.8, () => this.react('ring', -34, 2, -36));
-    this.once('drum3', TURN_AT - 2.6, () => this.react('ring', -34, 2, -36));
+    this.once('warn', TURN_AT - 6, () => this.react('windWarn', -34, 3, -36, { yaw: WIND_2, delay: 6 }));
     this.once('turn', TURN_AT, () => {
       this.wind.yaw = WIND_2;
       this.wind.speed = 8;
       this.react('windTurn', 0, 2, 0, { yaw: WIND_2 });
     });
-    this.once('rope1', 34, () => this.react('snap', 44, 1.6, RIVER - 17));
-    this.once('rope2', 36, () => {
-      this.react('snap', 44, 1.6, RIVER - 17);
-      th('bridge').e.flags |= VF_DEAD;
-      this.react('collapse', 44, 1, RIVER);
+    this.once('chain', 12, () => {
+      const c = this.things.get('chain:boat-4:boat-5');
+      if (!c) return;
+      c.e.flags |= VF_DEAD;
+      this.react('snap', c.t.x, c.t.y, c.t.z, { id: c.e.id });
     });
-    this.once('shock', 39, () => this.react('shock', 32, 0, 15));
-    if (this.t > TURN_AT - 4 && this.t < TURN_AT - 0.6) th('altar').e.flags |= VF_OPENED;
+    this.once('gong', 2, () => {
+      const g = [...this.things.values()].find((r) => r.t.type === 'gong');
+      if (g) this.react('ring', g.t.x, g.t.y, g.t.z, { id: g.e.id });
+    });
+    const bridge = th('bridge');
+    const rope = (hp: number): void => {
+      bridge.e.hp = hp;
+      this.react('creak', 45, 1.5, RIVER, { id: bridge.e.id });
+    };
+    this.once('rope1', 33.5, () => rope(60));
+    this.once('rope2', 35.2, () => rope(30));
+    this.once('rope3', 37, () => {
+      bridge.e.flags |= VF_DEAD;
+      bridge.e.hp = 0;
+      this.react('collapse', 45, 1.5, RIVER, { id: bridge.e.id });
+    });
+    this.once('shockWarn', 40, () => this.react('shock', 32, 0, 15, { delay: 0.6 }));
+    this.once('shock', 40.6, () => this.react('shock', 32, 0, 15));
+    if (this.t > TURN_AT - 6 && this.t < TURN_AT) th('altar').e.flags |= VF_OPENED;
     this.spread();
     this.burnThings();
     for (const s of this.sunk) if (this.t >= s.at) this.cloud('steam', s.x + 1, 0.4, s.z - 1, 2.3, 6);
@@ -321,7 +341,9 @@ export class ReactTimeline implements ViewSource {
     e.z = z;
     const deck = [...this.things.values()].find((r) => (r.t.type === 'boat' || r.t.type === 'strawBoat') && !(r.e.flags & VF_DEAD) && Math.abs(x - r.t.x) < r.t.sx / 2 && Math.abs(z - r.t.z) < r.t.sz / 2);
     const alt = this.map.things?.find((t) => t.type === 'altar' && Math.abs(x - t.x) < t.sx / 2 && Math.abs(z - t.z) < t.sz / 2);
-    e.y = deck ? deck.t.y : alt ? alt.y + alt.sy : terrainHeight(this.map, x, z);
+    const bridge = this.things.get('bridge');
+    const onBridge = bridge && !(bridge.e.flags & VF_DEAD) && Math.abs(x - bridge.t.x) < bridge.t.sz / 2 && Math.abs(z - bridge.t.z) < bridge.t.sx / 2;
+    e.y = onBridge ? bridge.t.y : deck ? deck.t.y : alt ? alt.y + alt.sy : terrainHeight(this.map, x, z);
     e.flags = moving && (e.speed ?? 0) > 3 ? VF_SPRINTING : moving ? 0 : e.sub === 'sunshangxiang' ? VF_ADS : 0;
   }
 

@@ -11,8 +11,8 @@ import { QUALITY_PRESETS } from '../../../src/render/quality';
 import { MAX_FLAMES, MAX_PUFFS, columnSeed, fireNoise } from '../../../src/render/react/fireField';
 import { GroundState, blazeHeat } from '../../../src/render/react/groundState';
 import { mapReacts, ReactLayer, reactHazard } from '../../../src/render/react/reactLayer';
-import { ARROWS_PER_THING, arrowsShown } from '../../../src/render/react/thingExtras';
-import { SINK_TIME, ThingLayer, thingLook } from '../../../src/render/react/thingLayer';
+import { ARROWS_PER_THING, arrowsShown, linkHeat } from '../../../src/render/react/thingExtras';
+import { BRIDGE_DROP, BRIDGE_HOLD, SINK_TIME, ThingLayer, thingLook } from '../../../src/render/react/thingLayer';
 import { T, THING_STRIDE } from '../../../src/render/react/thingMaterial';
 import { FRONT_SPEED, WindField, type WindSample, windUniforms } from '../../../src/render/react/wind';
 import type { Effects } from '../../../src/render/vfx/effects';
@@ -126,6 +126,95 @@ describe('things', () => {
     l.dispose();
   });
 
+  it('a bridge hangs lower rope by rope, holds its breath, then falls; who stands on it goes down with the deck', () => {
+    const map = playground();
+    const l = new ThingLayer(map, { broke: () => {}, caught: () => {} });
+    const t = (map.things ?? []).find((x) => x.type === 'ropeBridge') as MapThing;
+    const r = l.rows.find((x) => x.t === t)!;
+    let now = 0;
+    const run = (hp: number, flags: number, secs: number): void => {
+      for (let k = 0; k < secs * 60; k++) {
+        l.apply(entityOf(t, 9, { hp, maxHp: 500, flags }));
+        l.update(1 / 60, (now += 1 / 60), calm);
+      }
+    };
+    run(500, 0, 0.5);
+    expect(l.deckShift(t.x, t.y, t.z)).toBe(0);
+    run(330, 0, 1.5);
+    expect(r.drop).toBeCloseTo(BRIDGE_DROP[1], 2);
+    // a step off the middle, on the side that fell and on the one that holds
+    const c = Math.cos(t.rot);
+    const s = Math.sin(t.rot);
+    const at = (q: number): number => l.deckShift(t.x + q * s, t.y, t.z + q * c);
+    expect(Math.min(at(1.2), at(-1.2))).toBeLessThan(-0.25);
+    expect(Math.max(at(1.2), at(-1.2))).toBeGreaterThan(-0.06);
+    // the event and the snapshot tell of the same rope: it is counted once
+    l.creak(r);
+    expect(r.cuts).toBe(2);
+    l.creak(r);
+    run(160, 0, 1.5);
+    expect(r.cuts).toBe(2);
+    expect(r.drop).toBeCloseTo(BRIDGE_DROP[2], 2);
+    const o = l.rows.indexOf(r) * THING_STRIDE;
+    run(0, VF_DEAD, BRIDGE_HOLD - 0.05);
+    expect(l.state[o + T.bend]).toBe(0);
+    run(0, VF_DEAD, 1.5);
+    expect(Math.abs(l.state[o + T.bend])).toBeCloseTo(1, 1);
+    expect(at(0)).toBe(0);
+    l.dispose();
+  });
+
+  it('a chain glows from the burning boat outward, and when it is cut both halves hang from their boats', () => {
+    // the front is the hottest, what lies before it is black, what lies behind it dull
+    expect(linkHeat(0.8, 0.4, 0, 1)).toBe(0);
+    expect(linkHeat(0.42, 0.4, 0, 1)).toBeGreaterThan(linkHeat(0.05, 0.4, 0, 1));
+    expect(linkHeat(0.05, 0.4, 0, 1)).toBeGreaterThan(0.3);
+    const map = playground();
+    const l = new ThingLayer(map, { broke: () => {}, caught: () => {} });
+    const chain = (map.things ?? []).find((x) => x.type === 'chain') as MapThing;
+    const boat = (map.things ?? []).find((x) => x.id === chain.links![0]) as MapThing;
+    const strand = l.chains.strands.find((x) => l.rows[x.row].t === chain)!;
+    expect(l.chains.strands.length).toBe(2 * (map.things ?? []).filter((x) => x.type === 'chain').length);
+    for (let k = 0; k < 60; k++) {
+      l.apply(entityOf(boat, 3, { flags: VF_BURNING }));
+      l.update(1 / 30, k / 30, calm);
+    }
+    expect(Math.max(strand.fromA, strand.fromB)).toBeGreaterThan(0.2);
+    expect(Math.min(strand.fromA, strand.fromB)).toBe(0);
+    const n = strand.p.length / 3;
+    const y = (i: number): number => strand.p[i * 3 + 1];
+    const middle = y(n >> 1);
+    l.apply(entityOf(chain, 4, { flags: 0 }));
+    for (let k = 0; k < 90; k++) {
+      l.apply(entityOf(chain, 4, { flags: VF_DEAD }));
+      l.update(1 / 30, 2 + k / 30, calm);
+    }
+    expect(strand.cut).toBeGreaterThan(1);
+    expect(y(strand.cut)).toBeLessThan(middle - 0.35);
+    expect(y(strand.cut + 1)).toBeLessThan(middle - 0.35);
+    // the ends stay on their rings, and nothing has stretched
+    expect(y(0)).toBeGreaterThan(middle);
+    expect(y(n - 1)).toBeGreaterThan(middle);
+    for (let i = 0; i < n - 1; i++) {
+      if (i === strand.cut) continue;
+      const d = Math.hypot(strand.p[i * 3 + 3] - strand.p[i * 3], y(i + 1) - y(i), strand.p[i * 3 + 5] - strand.p[i * 3 + 2]);
+      expect(d).toBeLessThan(strand.seg * 1.5);
+    }
+    l.dispose();
+  });
+
+  it('arrows in the straw wear the feathers of the hero who leads', () => {
+    const map = playground();
+    const l = new ThingLayer(map, { broke: () => {}, caught: () => {} });
+    l.featherOf = (id) => (id === 5 ? 0x123456 : 0xe4dcc8);
+    const t = (map.things ?? []).find((x) => x.type === 'strawMan') as MapThing;
+    l.apply(entityOf(t, 7, { shield: 20, owner: 5 }));
+    l.update(0.016, 0, calm);
+    const x = (l.arrows.mesh.geometry.getAttribute('iX') as THREE.InterleavedBufferAttribute).getW(0);
+    expect(x).toBe(0x123456);
+    l.dispose();
+  });
+
   it('finds the thing an event is about, by its id or by its place', () => {
     const map = playground();
     const l = new ThingLayer(map, { broke: () => {}, caught: () => {} });
@@ -146,6 +235,18 @@ describe('wind', () => {
     expect(s.k).toBeCloseTo(1);
     expect(s.g).toBeGreaterThanOrEqual(0);
     expect(s.g).toBeLessThanOrEqual(1);
+    w.dispose();
+  });
+
+  it('holds its breath before a turn', () => {
+    const w = new WindField(60);
+    w.start(0, 6);
+    w.still = true;
+    for (let i = 0; i < 60; i++) w.update(1 / 60);
+    expect(w.sample(0, 0, { dx: 0, dz: 0, k: 0, g: 0 }).k).toBeLessThan(0.06);
+    w.aim(Math.PI / 2, 8);
+    expect(w.still).toBe(false);
+    expect(w.turning).toBe(true);
     w.dispose();
   });
 

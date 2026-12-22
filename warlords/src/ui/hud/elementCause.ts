@@ -12,7 +12,7 @@ export function elementText(cause: ElementCause, downed: boolean): string {
     case 'shock':
       return downed ? tx('被雷击倒', 'was struck down by lightning') : tx('遭雷击身亡', 'was killed by lightning');
     case 'fall':
-      return downed ? tx('坠落重伤', 'fell badly') : tx('坠落身亡', 'fell to his death').replace('his', 'their');
+      return downed ? tx('坠落重伤', 'fell badly') : tx('坠落身亡', 'fell to their death');
     case 'smoke':
       return downed ? tx('被浓烟熏倒', 'is down in the smoke') : tx('呛死在浓烟里', 'was lost in the smoke');
   }

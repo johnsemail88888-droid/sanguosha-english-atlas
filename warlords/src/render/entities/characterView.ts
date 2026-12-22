@@ -219,7 +219,7 @@ export class CharacterView {
     const dt = ctx.dt;
     const isLocal = e.id === ctx.localId;
     const isHero = this.kind === 'hero';
-    const pos = _v.set(e.x, e.y, e.z);
+    const pos = _v.set(e.x, e.y + (ctx.deckShift?.(e) ?? 0), e.z);
     if (!this.initialised) {
       this.lastPos.copy(pos);
       this.yaw = e.yaw;

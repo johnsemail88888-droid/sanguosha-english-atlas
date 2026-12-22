@@ -20,6 +20,8 @@ export interface EntityCtx {
   /** static line-of-sight test (colliders + terrain) */
   blocked(a: Vec3, b: Vec3): boolean;
   groundY(x: number, z: number): number;
+  /** how far the deck he stands on hangs off its place (react/thingLayer.ts); maps that react only */
+  deckShift?: (e: Vec3) => number;
   /** troops / NPCs beyond this are hidden (heroes are never distance-culled) */
   characterDistance: number;
   /** the tier's draw distance (m): loot / crates beyond its fog are not drawn */

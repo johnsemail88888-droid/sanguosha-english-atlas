@@ -373,7 +373,8 @@ export class GameRenderer {
     this.squad.clear();
     if (local) for (const s of local.squad) this.squad.add(s.id);
 
-    // 1. camera first (entities + nameplates read it)
+    // 1. camera first (entities + nameplates read it); a deck that has gone under blocks nothing
+    this.pickWorld.syncThings(view.entities());
     this.updateCamera(d, localEnt, local?.dead ?? false, local);
 
     // 2. entities
@@ -1340,6 +1341,7 @@ export class GameRenderer {
         fx: this.fx,
         blocked: (a, b) => this.pickWorld.segmentBlocked(a, b),
         groundY: (x, z) => this.pickWorld.groundHeight(x, z),
+        deckShift: this.react ? (e) => this.react?.things.deckShift(e.x, e.y, e.z) ?? 0 : undefined,
         characterDistance: this.preset.characterDistance,
         lodScale: this.preset.lodScale,
         badges: this.entities.badges,
@@ -1418,7 +1420,7 @@ export class GameRenderer {
         const rv = local?.channel?.revive;
         const target = rv !== undefined && rv !== localEnt.id && !local?.downed ? this.view.get(rv) : undefined;
         this.reviveLook += ((target ? 1 : 0) - this.reviveLook) * (1 - Math.exp(-dt * 7));
-        const eye = this.fp.eyeHeight(localEnt, dt, !!target);
+        const eye = this.fp.eyeHeight(localEnt, dt, !!target) + (this.react?.things.deckShift(localEnt.x, localEnt.y, localEnt.z) ?? 0);
         if (target) this.reviveTarget = { x: target.x, y: target.y, z: target.z };
         if (this.reviveLook > 0.002 && this.reviveTarget) {
           const t = this.reviveTarget;
