@@ -81,7 +81,7 @@ selA=f'''<style>{FACE}
 <div class="a num" style="right:62px;top:20px;font:600 22px 'Noto Sans SC'" >18</div>
 <div class="a" style="left:58px;top:14px;font:600 88px/96px 'Noto Serif SC';color:var(--gold)">赵云</div>
 <div class="a" style="left:256px;top:44px;font:500 16px/24px 'Noto Serif SC'">蜀国少年将军<br><span style="font:500 13px/20px 'Noto Sans SC';color:var(--iv2)">体力 400</span></div>
-<div class="a" style="left:62px;top:124px;width:384px">'''+''.join(f'<div class="row"><div class="im"><img src="{P}icons/abilities/{i}.webp"></div><div><h4>{n}<em>{c}</em></h4><p>{t}</p></div></div>' for i,n,c,t in SKL)+f'''</div>
+<div class="a" style="left:62px;top:120px;width:346px">'''+''.join(f'<div class="row"><div class="im"><img src="{P}icons/abilities/{i}.webp"></div><div><h4>{n}<em>{c}</em></h4><p>{t}</p></div></div>' for i,n,c,t in SKL)+f'''</div>
 <div class="a" style="left:62px;top:326px;display:flex;gap:10px">{cands()}</div>
 <img class="a" src="{X}bz-ok.png" style="right:58px;bottom:24px;width:260px">'''
 page('A-sel',A,selA)
@@ -127,14 +127,14 @@ selB=f'''<style>{FACE}
 <div class="a" style="left:640px;top:20px;width:254px;color:var(--ink)">
 <div style="display:flex;justify-content:space-between;align-items:baseline;height:32px;margin-bottom:8px"><span style="font-size:13px">蜀，体力 400</span><span class="num" style="font:600 22px/32px 'Noto Sans SC'">18</span></div>'''+''.join(f'<div class="sk2"><div class="im"><img src="{P}icons/abilities/{i}.webp"></div><div><h4>{n}<em>{c}</em></h4><p>{t}</p></div></div>' for i,n,c,t in SKL)+f'''</div>
 <img class="a" src="{X}gun-longdan.png" style="left:640px;top:296px;width:196px;rotate:-4deg">
-<div class="a" style="right:58px;bottom:21px;width:176px;height:48px;background:var(--red);-webkit-mask:url({X}print-btn.png) center/106% 114%"></div><div class="a br" style="right:58px;bottom:21px;width:176px;height:48px;display:grid;place-items:center;font-size:30px">选定</div>
+<div class="a" style="right:58px;bottom:21px;width:176px;height:48px;background:var(--red);-webkit-mask:url({X}print-btn.png) center/104% 108%"></div><div class="a br" style="right:58px;bottom:21px;width:176px;height:48px;display:grid;place-items:center;font-size:30px">选定</div>
 <div class="a" style="left:286px;bottom:21px;display:flex;gap:9px">{cands()}</div>'''
 page('B-sel',B,selB)
 OV=[('liubei','刘备','主','主','zhu','zhu',1,0),('zhaoyun','赵云','','忠','','zhong',3,0),('zhangfei','张飞','','忠','','zhong',2,0),('sunshangxiang','孙尚香','忠','反','zhong','fan',2,1),('huangzhong','黄忠','','反','','fan',1,0),('zhouyu','周瑜','忠','内','zhong','nei',1,1),('guojia','郭嘉','','反','','fan',0,0),('zhangliao','张辽','反','反','fan','fan',0,0)]
 def slip(h,n,claim,true,cc,tc,k,lie):
     c=f'<div class="seal {cc}" style="width:28px;height:28px;font-size:21px">{claim}</div>' if claim else '<div style="font-size:13px;line-height:28px;color:#8b7f70">没说</div>'
     return f'<div class="sl {"me" if h=="zhaoyun" else ""}"><span class="f"><img src="{PORT(h)}"></span><h5 class="br">{n}</h5><div class="cl {"lie" if lie else ""}">{c}</div><div class="seal {tc}" style="width:38px;height:38px;font-size:30px;margin:7px auto 0">{true}</div><p class="num">{k}</p></div>'
-over=f'''<style>.sl{{width:58px;text-align:center}}.f{{display:block;position:relative;width:50px;height:58px;margin:0 auto;overflow:hidden}}.f img{{position:absolute;width:112px;left:-31px;top:-5px}}.sl h5{{font-weight:400;font-size:22px;line-height:30px;white-space:nowrap}}.sl.me h5{{color:var(--red)}}
+over=f'''<style>.sl{{width:64px;text-align:center}}.f{{display:block;position:relative;width:50px;height:58px;margin:0 auto;overflow:hidden}}.f img{{position:absolute;width:112px;left:-31px;top:-5px}}.sl h5{{font-weight:400;font-size:22px;line-height:30px;white-space:nowrap}}.sl.me h5{{color:var(--red)}}
 .cl{{position:relative;height:28px;display:grid;place-items:center;margin-top:4px}}.cl.lie::after{{content:"";position:absolute;left:4px;right:4px;top:8px;height:13px;rotate:-24deg;background:var(--red);-webkit-mask:url({X}br-strike.png) center/100% 100%}}.sl p{{font:600 16px/24px "Noto Sans SC";margin-top:6px}}
 .lb{{position:absolute;left:62px;font-size:13px;line-height:20px;color:#6b6053}}</style>
 <div class="a paper" style="inset:0"></div>
@@ -142,9 +142,9 @@ over=f'''<style>.sl{{width:58px;text-align:center}}.f{{display:block;position:re
 <div class="a br" style="right:66px;top:22px;writing-mode:vertical-rl;font-size:44px;line-height:52px;letter-spacing:.03em;height:380px">孙尚香假扮忠臣<br>赵子龙救主长坂</div>
 <div class="a br" style="left:62px;top:14px;font-size:38px;line-height:46px;color:var(--ink)">第七回，主公得胜</div>
 <div class="lb" style="top:167px">自称</div><div class="lb" style="top:207px">真身</div><div class="lb" style="top:246px">击倒</div>
-<div class="a" style="left:104px;top:72px;display:flex;gap:15px;color:var(--ink)">{''.join(slip(*o) for o in OV)}</div>
-<div class="a" style="left:62px;top:300px;width:600px;color:#3d352c;font-size:13px;line-height:22px">这一局骗得最久的是孙尚香，装了 6 分 12 秒忠臣，被张飞揭穿。<br>你救起主公 1 次，造成 1240 伤害。</div>
-<div class="a" style="left:62px;bottom:24px;width:176px;height:48px;background:var(--red);-webkit-mask:url({X}print-btn.png) center/106% 114%"></div><div class="a br" style="left:62px;bottom:24px;width:176px;height:48px;display:grid;place-items:center;font-size:28px">再来一局</div>
+<div class="a" style="left:100px;top:72px;display:flex;gap:11px;color:var(--ink)">{''.join(slip(*o) for o in OV)}</div>
+<div class="a" style="left:62px;top:304px;width:600px;color:#3d352c;font-size:13px;line-height:22px">这一局骗得最久的是孙尚香，装了 6 分 12 秒忠臣，被张飞揭穿。<br>你救起主公 1 次，造成 1240 伤害。</div>
+<div class="a" style="left:62px;bottom:24px;width:176px;height:48px;background:var(--red);-webkit-mask:url({X}print-btn.png) center/104% 108%"></div><div class="a br" style="left:62px;bottom:24px;width:176px;height:48px;display:grid;place-items:center;font-size:28px">再来一局</div>
 <div class="a" style="left:264px;bottom:24px;height:48px;line-height:48px;color:var(--ink);font-size:16px">回大厅</div>'''
 page('B-over',B,over)
 # ───────────────────────── C 青绿 ─────────────────────────
