@@ -42,3 +42,8 @@ export function camPose(c: ReactCam): { pos: Vec3; yaw: number; pitch: number } 
   const dz = c.look.z - c.pos.z;
   return { pos: { ...c.pos }, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
 }
+
+/** The written play as a film: from this second, this camera. */
+export const REACT_FILM: readonly (readonly [number, string])[] = [
+  [0, 'altar'], [2.2, 'lantern'], [5.4, 'field'], [10.6, 'reeds'], [14.6, 'wide'], [17.2, 'bank'], [21.6, 'chain'], [26.6, 'wide'], [30.6, 'bank'], [32.6, 'field'], [35.4, 'bridge'], [38.4, 'wide'],
+];

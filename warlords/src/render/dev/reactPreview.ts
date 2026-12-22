@@ -69,7 +69,12 @@ export function startReactPreview(canvas: HTMLCanvasElement, params: URLSearchPa
   };
   const goTo = (t: number): void => {
     const left = t - now();
-    // (the last two steps are drawn: textures written this frame are on screen in the next)
+    // the next frame of a film: one picture
+    if (left > 0 && left < 0.15) {
+      if (left > FRAME) renderer.advance(left - FRAME, step);
+      return draw(Math.max(1e-3, t - now()));
+    }
+    // (after a jump two are drawn: textures written in one frame are on screen in the next)
     if (left > 2 * FRAME) renderer.advance(left - 2 * FRAME, step);
     draw(Math.max(1e-3, Math.min(FRAME, (t - now()) / 2)));
     draw(Math.max(1e-3, t - now()));
