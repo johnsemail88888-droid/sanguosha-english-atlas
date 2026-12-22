@@ -57,6 +57,20 @@ export function farmEdgeWeight(d: number, jag: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Height of the crops at a world point (m above the ground; 0 outside every field): what lies on the ground there lies on them. */
+export function cropHeights(map: MapData): (x: number, z: number) => number {
+  const fields = map.props.filter((p) => p.type === 'farmField').map((p) => ({ x: p.x, z: p.z, c: Math.cos(p.rot), s: Math.sin(p.rot), hx: p.sx / 2, hz: p.sz / 2, top: farmLook(p.variant).ridge * 0.4 }));
+  return (x, z) => {
+    for (const f of fields) {
+      const dx = x - f.x;
+      const dz = z - f.z;
+      const d = Math.min(f.hx - Math.abs(dx * f.c - dz * f.s), f.hz - Math.abs(dx * f.s + dz * f.c));
+      if (d > 0) return f.top * Math.min(1, d / FARM_EDGE_M);
+    }
+    return 0;
+  };
+}
+
 export interface FarmGeometryStats {
   fields: number;
   vertices: number;
@@ -188,6 +202,8 @@ export function farmMaterial(map: THREE.Texture | null): THREE.MeshStandardMater
   float plant = smoothstep(0.035, 0.09, c.g - 0.5 * (c.r + c.b) + l * 0.4);
   // ripe wheat: the green blades turn to straw gold, shaded by the painting
   vec3 gold = vec3(1.0, 0.72, 0.28) * (l * 2.1 + 0.02);
+  // (stalks and dry litter between the rows: no black trenches under a ripe field)
+  c = mix(c, vec3(0.24, 0.155, 0.075) * (0.75 + 2.2 * l), vCrop.x * (1.0 - plant) * 0.85);
   c = mix(c, gold, vCrop.x * plant);
   // paddy: flooded furrows (sky-tinted water), lusher rice
   vec3 water = vec3(0.16, 0.24, 0.24) * (0.6 + 2.0 * l);
@@ -197,7 +213,7 @@ export function farmMaterial(map: THREE.Texture | null): THREE.MeshStandardMater
 }`,
     );
   };
-  m.customProgramCacheKey = () => `farmField_v1${skyArtFogKey()}`;
+  m.customProgramCacheKey = () => `farmField_v2${skyArtFogKey()}`;
   return m;
 }
 

@@ -8,13 +8,19 @@
 // to the eye), lowered while sprinting, dipped while reloading, raised after a
 // weapon switch; recoil kick, idle breathing, look sway and a walk bob on top.
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerpAngle, wrapAngle } from '../../core/math';
 import { HERO_BY_ID, WEAPON_BY_ID } from '../../data';
 import { aimProfile } from '../../data/weaponFeel';
 import { sprintOutTime } from '../../sim/handling';
+import { clipSync } from '../anim/glbClips';
+import { buildFpArms, fpArmMaterial, fpArmProbe } from '../models/fpArms';
+import { charTemplateSync, heroModelPath } from '../models/glb';
+import { applyCharacterLook, applyGunLook, applyInkEdge } from '../core/characterLook';
 import { GeoBuilder, PRIM, mixCol, shade, trs, type ColorLike } from '../core/geo';
+import { whiteTexture } from '../core/textures';
 import { SUN_DIR } from '../scene/lights';
-import { buildWeapon, isAkimbo, weaponArtEpoch, type HoldStyle, type WeaponModel, type WeaponModelInfo } from '../models/weapons';
+import { buildWeapon, isAkimbo, weaponArtEpoch, weaponMaterial, type HoldStyle, type WeaponModel, type WeaponModelInfo } from '../models/weapons';
 import { requestWeaponArt } from '../models/weaponGlb';
 
 /** Vertical field of view of the viewmodel camera (independent of the world FOV setting, like most shooters). */
@@ -155,12 +161,47 @@ const _d = new THREE.Vector3();
 const _f = new THREE.Vector3();
 
 let handMat: THREE.MeshStandardMaterial | null = null;
+/** Skin and sleeves: rounded (smooth normals), with the characters' painted light. */
 function handMaterial(): THREE.MeshStandardMaterial {
   if (!handMat) {
-    handMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.78, metalness: 0.05 });
+    handMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 });
     handMat.name = 'viewmodelHands';
+    handMat.onBeforeCompile = (shader) => {
+      applyInkEdge(shader, 0.5);
+      applyCharacterLook(shader, 0.75);
+    };
+    handMat.customProgramCacheKey = () => 'viewmodelHandsLook2';
   }
   return handMat;
+}
+
+const gunMats = new WeakMap<THREE.Material, THREE.MeshStandardMaterial>();
+/**
+ * The weapon's material as the first-person view draws it: the shared one plus the painted light
+ * and the sky / horizon it mirrors (core/characterLook.ts applyGunLook). One clone per weapon
+ * material, every clone the same program.
+ */
+export function viewmodelMaterial(src: THREE.Material | THREE.Material[]): THREE.MeshStandardMaterial {
+  const m = (Array.isArray(src) ? src[0] : src) as THREE.MeshStandardMaterial;
+  let g = gunMats.get(m);
+  if (!g) {
+    const made = (g = m.clone());
+    made.name = 'viewmodelGun';
+    made.roughness = 0.46;
+    made.onBeforeCompile = (shader) => {
+      applyInkEdge(shader, 0.35);
+      applyCharacterLook(shader, 0.35);
+      applyGunLook(shader);
+    };
+    made.customProgramCacheKey = () => 'viewmodelGunLook2';
+    gunMats.set(m, made);
+    // (the texture is the source's: only the clone itself goes with it)
+    m.addEventListener('dispose', () => {
+      made.dispose();
+      gunMats.delete(m);
+    });
+  }
+  return g;
 }
 
 /** Colours of the hands and sleeves: skin, sleeve cloth, cuff trim, leather wrap. */
@@ -180,20 +221,27 @@ export function handColorsOf(heroId: string): HandColors {
 
 /** Forearm from `wrist` along `dir` (unit) for `len` m: bare wrist, then the sleeve with a trim cuff. */
 function forearm(b: GeoBuilder, wrist: THREE.Vector3, dir: THREE.Vector3, len: number, c: HandColors): void {
-  const a = wrist.clone();
-  const m1 = wrist.clone().addScaledVector(dir, 0.07);
-  const m2 = wrist.clone().addScaledVector(dir, 0.1);
-  const end = wrist.clone().addScaledVector(dir, len);
-  b.rod(a, m1, 0.03, c.wrap, 8, 1.12); // leather bracer
-  b.rod(m1, m2, 0.043, c.cuff, 8); // trim
-  b.rod(m2, end, 0.047, c.sleeve, 8, 1.15); // sleeve
+  const at = (d: number): THREE.Vector3 => wrist.clone().addScaledVector(dir, d);
+  b.rod(wrist, at(0.075), 0.03, c.wrap, 14, 1.14); // leather bracer…
+  const lace = shade(mixCol(c.wrap, c.cuff, 0.22), 1.25);
+  for (const d of [0.012, 0.034, 0.056]) b.rod(at(d), at(d + 0.007), 0.0325 + d * 0.06, lace, 14); // …its bindings
+  b.rod(at(0.072), at(0.08), 0.043, shade(c.cuff, 0.7), 14); // turned-up cuff: hem, trim, lining
+  b.rod(at(0.08), at(0.098), 0.046, c.cuff, 14);
+  b.rod(at(0.098), at(0.104), 0.0435, shade(c.sleeve, 0.55), 14);
+  // the sleeve gathers in soft folds
+  let d0 = 0.104;
+  for (let i = 0; d0 < len - 1e-3; i++) {
+    const d1 = Math.min(len, d0 + 0.045);
+    b.rod(at(d0), at(d1), i % 2 ? 0.05 : 0.0465, i % 2 ? c.sleeve : shade(c.sleeve, 0.84), 14, i % 2 ? 0.95 : 1.08);
+    d0 = d1;
+  }
 }
 
 /** A finger / thumb: a rounded rod from `a` to `b`. */
 function digit(b: GeoBuilder, a: THREE.Vector3, e: THREE.Vector3, r: number, color: ColorLike): void {
-  b.rod(a, e, r, color, 6);
-  b.add(PRIM.sphere(6, 4), trs(e.x, e.y, e.z, 0, 0, 0, r, r, r), color);
-  b.add(PRIM.sphere(6, 4), trs(a.x, a.y, a.z, 0, 0, 0, r, r, r), color);
+  b.rod(a, e, r, color, 8);
+  b.add(PRIM.sphere(8, 6), trs(e.x, e.y, e.z, 0, 0, 0, r, r, r), color);
+  b.add(PRIM.sphere(8, 6), trs(a.x, a.y, a.z, 0, 0, 0, r, r, r), color);
 }
 
 /**
@@ -206,7 +254,7 @@ function fist(b: GeoBuilder, at: THREE.Vector3, c: HandColors, right: boolean, t
   const m = right ? 1 : -1;
   const knuckle = shade(c.skin, 0.92);
   b.push(trs(at.x, at.y, at.z, tilt, 0, 0));
-  b.add(PRIM.sphere(8, 6), trs(0.022 * m, 0, 0.01, 0, 0, 0, 0.021, 0.047, 0.036), c.skin); // back of the hand
+  b.add(PRIM.sphere(14, 10), trs(0.022 * m, 0, 0.01, 0, 0, 0, 0.021, 0.047, 0.036), c.skin); // back of the hand
   for (let i = 0; i < 4; i++) {
     const y = 0.027 - i * 0.018;
     digit(b, v3(0.024 * m, y, -0.014), v3(-0.016 * m, y - 0.002, -0.03), 0.0095, i % 2 ? knuckle : c.skin);
@@ -219,7 +267,7 @@ function fist(b: GeoBuilder, at: THREE.Vector3, c: HandColors, right: boolean, t
 function supportHand(b: GeoBuilder, at: THREE.Vector3, c: HandColors): void {
   const knuckle = shade(c.skin, 0.92);
   b.push(trs(at.x, at.y, at.z));
-  b.add(PRIM.sphere(8, 6), trs(0.002, -0.034, 0.004, 0, 0, 0, 0.031, 0.016, 0.052), c.skin); // palm
+  b.add(PRIM.sphere(14, 10), trs(0.002, -0.034, 0.004, 0, 0, 0, 0.031, 0.016, 0.052), c.skin); // palm
   for (let i = 0; i < 4; i++) {
     const z = -0.034 + i * 0.021;
     digit(b, v3(0.024, -0.034, z), v3(0.036, -0.004, z - 0.004), 0.0092, i % 2 ? knuckle : c.skin);
@@ -282,7 +330,8 @@ export function buildHands(hold: HoldStyle, fore: THREE.Vector3 | null, c: HandC
       }
     }
   }
-  return b.build();
+  // rounded skin and cloth: normals smoothed over the primitives' facets, creases kept
+  return toCreasedNormals(b.build(), 0.95);
 }
 
 /**
@@ -302,7 +351,9 @@ export class ViewModel {
   private held: Held | null = null;
   private hands: THREE.Mesh | null = null;
   private handsLeft: THREE.Mesh | null = null;
-  private handGeo: THREE.BufferGeometry | null = null;
+  private readonly handCache = new Map<string, THREE.BufferGeometry>();
+  private warmArt: THREE.Material | null = null;
+  private warmArms: THREE.Material | null = null;
   private handKey = '';
   private readonly cur = pose(0, 0, 0);
   private initialised = false;
@@ -538,12 +589,14 @@ export class ViewModel {
     const akimbo = isAkimbo(id);
     let hold: HoldStyle = akimbo ? 'akimbo' : model.info.hold;
     if (hold === 'rifle' && model.info.length < 0.45) hold = 'pistol';
+    model.mesh.material = viewmodelMaterial(model.mesh.material);
     model.mesh.castShadow = false;
     model.mesh.frustumCulled = false;
     this.rig.add(model.mesh);
     let second: WeaponModel | null = null;
     if (akimbo) {
       second = buildWeapon(id);
+      second.mesh.material = viewmodelMaterial(second.mesh.material);
       second.mesh.castShadow = false;
       second.mesh.frustumCulled = false;
       this.left.add(second.mesh);
@@ -557,18 +610,29 @@ export class ViewModel {
   }
 
   private setHands(h: Held, heroId: string): void {
-    const key = `${heroId}|${h.hold}|${h.info.fore?.toArray().join(',') ?? ''}`;
+    // the hero's own arms once the body has loaded (models/fpArms.ts); plain ones until then
+    const tpl = heroId ? charTemplateSync(heroModelPath(heroId)) : null;
+    const own = !!tpl && !!clipSync('aim');
+    const key = `${heroId}|${own ? 'own' : 'plain'}|${h.hold}|${h.info.fore?.toArray().join(',') ?? ''}`;
     if (key === this.handKey) return;
     this.handKey = key;
     this.dropHands();
-    const geo = buildHands(h.hold, h.info.fore, handColorsOf(heroId));
-    this.handGeo = geo;
-    this.hands = new THREE.Mesh(geo, handMaterial());
+    // the last few pairs are kept: swapping back and forth between two weapons builds nothing
+    const geo = this.handCache.get(key) ?? (own ? buildFpArms(tpl, h.hold, h.info.fore, h.model.mesh.userData.weaponArt === true) : null) ?? buildHands(h.hold, h.info.fore, handColorsOf(heroId));
+    const mat = own && geo.getAttribute('ao') ? fpArmMaterial(tpl) : handMaterial();
+    this.handCache.delete(key);
+    this.handCache.set(key, geo);
+    for (const [k, g] of this.handCache) {
+      if (this.handCache.size <= 4) break;
+      g.dispose();
+      this.handCache.delete(k);
+    }
+    this.hands = new THREE.Mesh(geo, mat);
     this.hands.name = 'viewmodelHands';
     this.hands.frustumCulled = false;
     this.rig.add(this.hands);
     if (h.hold === 'akimbo') {
-      this.handsLeft = new THREE.Mesh(geo, handMaterial());
+      this.handsLeft = new THREE.Mesh(geo, mat);
       this.handsLeft.frustumCulled = false;
       this.left.add(this.handsLeft);
     }
@@ -577,9 +641,7 @@ export class ViewModel {
   private dropHands(): void {
     this.hands?.removeFromParent();
     this.handsLeft?.removeFromParent();
-    this.handGeo?.dispose();
     this.hands = this.handsLeft = null;
-    this.handGeo = null;
   }
 
   private dropWeapon(): void {
@@ -601,20 +663,34 @@ export class ViewModel {
   compile(renderer: THREE.WebGLRenderer): void {
     const vis = this.scene.visible;
     this.scene.visible = true;
-    const probe = new THREE.Mesh(PRIM.box(), handMaterial());
+    // the gun's two variants too (textured AI art, vertex-coloured procedural): the first weapon may still be loading
+    const art = new THREE.MeshStandardMaterial({ map: whiteTexture() });
+    const probe = new THREE.Group();
+    const arms = this.warmArms ?? fpArmProbe(whiteTexture());
+    this.warmArms = arms;
+    for (const m of [arms, handMaterial(), viewmodelMaterial(art), viewmodelMaterial(weaponMaterial())]) probe.add(new THREE.Mesh(PRIM.box(), m));
     this.rig.add(probe);
     try {
       renderer.compile(this.scene, this.camera);
     } finally {
       probe.removeFromParent();
       this.scene.visible = vis;
+      // (one is kept: a disposed last user would release the program)
+      if (this.warmArt) art.dispose();
+      else this.warmArt = art;
     }
   }
 
   dispose(): void {
     this.dropWeapon();
     this.dropHands();
+    for (const g of this.handCache.values()) g.dispose();
+    this.handCache.clear();
     this.handKey = '';
+    this.warmArt?.dispose();
+    this.warmArt = null;
+    this.warmArms?.dispose();
+    this.warmArms = null;
     this.scene.clear();
   }
 }

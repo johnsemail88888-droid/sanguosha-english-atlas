@@ -114,9 +114,10 @@ function shockRing(ctx: AbilityVfxContext, at: THREE.Vector3, radius: number, co
 function trail(ctx: AbilityVfxContext, from: THREE.Vector3, to: THREE.Vector3, color: THREE.Color, n = 5): void {
   ctx.fx.beams.beam(from, to, color, 0.45, 0.4, 0.7);
   ctx.fx.beams.beam(from.clone().setY(from.y + 0.3), to.clone().setY(to.y + 0.3), WHITE, 0.14, 0.25, 0.8);
+  const d = to.clone().sub(from).normalize();
   for (let i = 0; i < n; i++) {
     const p = from.clone().lerp(to, (i + 0.5) / n);
-    ctx.fx.burst(p, { count: 1, tex: PT.glow, color, speed: [0, 0], life: [0.25 + i * 0.05, 0.3 + i * 0.05], size: [1, 1.4], alpha: 0.5 });
+    ctx.fx.burst(p, { count: 1, tex: PT.stroke, color, dir: d, spread: 0.06, speed: [5, 7], life: [0.25 + i * 0.05, 0.3 + i * 0.05], size: [0.5, 0.7], stretch: 0.16, alpha: 0.9, radius: 0.4, drag: 2 });
   }
 }
 
@@ -207,7 +208,7 @@ const guicai: AbilityVfxFn = (ctx) => {
   const p = ctx.srcPos;
   if (!p) return;
   ctx.fx.fx.sphere(p, VIOLET, 2.2, 1.5, 0.35, 1);
-  ctx.fx.burst(ground(ctx, p, 0.15), { count: 1, tex: PT.bagua, color: VIOLET, speed: [0, 0], life: [0.8, 1], size: [3.2, 2.6], alpha: 0.9, spin: 2 });
+  ctx.fx.decal(ground(ctx, p), PT.bagua, VIOLET, 3.4, 0.9, 0.9, true);
   ctx.fx.burst(p, { count: 14, tex: PT.shard, color: C(1.8, 1.4, 2.6), speed: [2, 5], life: [0.3, 0.6], size: [0.12, 0.05], spin: 8, drag: 3 });
   ctx.fx.lights.flash(p, C(0.7, 0.4, 1), 8, 10, 0.25);
 };
@@ -330,7 +331,7 @@ const guimou: AbilityVfxFn = (ctx) => {
   const t = ctx.targetPos;
   if (!t) return;
   if (src) ctx.fx.beams.beam(src, t, C(0.6, 1.2, 2.4), 0.05, 0.5, 0.8);
-  ctx.fx.burst(ground(ctx, t, 0.12), { count: 1, tex: PT.bagua, color: C(0.6, 1.2, 2.4), speed: [0, 0], life: [1, 1.2], size: [2.4, 2], alpha: 0.9, spin: -2 });
+  ctx.fx.decal(ground(ctx, t), PT.bagua, C(0.6, 1.2, 2.4), 2.6, 1.2, 0.95, true);
   ctx.fx.burst(t.clone().setY(t.y + 1.2), { count: 1, tex: PT.ring, color: C(1.6, 1.8, 2.6), speed: [0, 0], life: [0.8, 1], size: [0.5, 0.9], alpha: 1 });
   ctx.fx.burst(t, { count: 10, tex: PT.smoke, color: C(0.3, 0.4, 0.6), speed: [0.4, 1.2], up: 0.6, life: [0.8, 1.4], size: [0.4, 1.2], additive: false, alpha: 0.4, drag: 1 });
 };
