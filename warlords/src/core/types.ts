@@ -48,7 +48,8 @@ export type EntityKind =
   | 'crate' // 锦囊 loot chest (opened with F)
   | 'airdrop' // 天降锦囊 falling / landed supply drop
   | 'turret' // deployables (黄月英 木牛流马 turret, etc.)
-  | 'hazard'; // area effects: fire field, lightning cloud, traps, smoke
+  | 'hazard' // area effects: fire field, lightning cloud, traps, smoke
+  | 'thing'; // map objects that react, break or answer F (sub = ThingType), and the wind (sub 'wind')
 
 // ── Status effects ───────────────────────────────────────────────────────────
 // Semantics are implemented generically in sim/status.ts; abilities/items only
@@ -394,6 +395,21 @@ export interface EventRouting {
   privateTo?: EntityId;
 }
 
+export type ReactKind =
+  | 'ignite' // a thing or a patch caught fire
+  | 'douse' // water met fire: steam
+  | 'snap' // a rope / chain gave
+  | 'creak' // …is about to
+  | 'collapse'
+  | 'shock' // lightning ran through water / iron
+  | 'ring' // gong, bell, drum
+  | 'spill' // a jar broke (water or oil)
+  | 'windWarn' // the wind is about to turn
+  | 'windTurn'
+  | 'stick' // an arrow / bullet stays in straw
+  | 'pluck' // …and is taken out
+  | 'birds'; // startled out of the bamboo
+
 export type GameEvent = EventRouting &
   (
     | { t: 'shot'; src: EntityId; weapon: string; from: Vec3; to: Vec3; hit?: EntityId }
@@ -441,6 +457,8 @@ export type GameEvent = EventRouting &
     | { t: 'zone'; phase: number; center: Vec3; radius: number; targetRadius: number; shrinkStart: number; shrinkEnd: number }
     | { t: 'airdrop'; pos: Vec3; id: EntityId }
     | { t: 'claim'; who: EntityId; role: RoleId }
+    /** the elements at work (sim/react): one-shot cues; the lasting state is in 'thing' / 'hazard' entities */
+    | { t: 'react'; k: ReactKind; pos: Vec3; id?: EntityId; src?: EntityId; /** windWarn / windTurn: where to */ yaw?: number }
     /** `target` / `why`: 指认 lines (ACCUSE_CHAT, VOUCH_CHAT) name a hero and say what the speaker saw */
     | { t: 'quickchat'; who: EntityId; id: string; target?: EntityId; why?: AccuseWhy }
     /** 密诏 read: public without `role` (everyone sees who read whom); the reader's own copy (privateTo) carries it */
@@ -555,6 +573,7 @@ export const VF_BOOSTED = 1 << 25; // dmgBoost active (glow)
 export const VF_EXPOSED = 1 << 26; // 'reveal' status: shown on the minimap / outlined through walls (public, or private to this viewer)
 export const VF_REVIVING = 1 << 27; // a downed hero someone else is reviving right now (bleed-out paused)
 export const VF_SOUL = 1 << 28; // a dead hero whose 魂幡 still stands: hold F at the body to call him back (招魂)
+export const VF_WET = 1 << 30; // soaked: burns badly, conducts
 export const VF_ZOOM2 = 1 << 29; // aiming through a scope's second (stronger) zoom step: a brighter scope glint
 
 export interface ViewEntity {

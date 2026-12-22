@@ -48,7 +48,7 @@ import { ByteReader, ByteWriter } from './binary';
 import { BIN_INPUT, BIN_SNAPSHOT, type InputPacket } from './protocol';
 
 // ── enums ────────────────────────────────────────────────────────────────────
-const KINDS: readonly EntityKind[] = ['hero', 'troop', 'npc', 'projectile', 'loot', 'crate', 'airdrop', 'turret', 'hazard'];
+const KINDS: readonly EntityKind[] = ['hero', 'troop', 'npc', 'projectile', 'loot', 'crate', 'airdrop', 'turret', 'hazard', 'thing'];
 const KINGDOMS: readonly Kingdom[] = ['wei', 'shu', 'wu', 'qun', 'god'];
 const ROLE_IDS: readonly RoleId[] = ['lord', 'loyalist', 'rebel', 'traitor', 'double', 'opportunist', 'bounty'];
 const CHANNEL_KINDS: readonly ChannelState['kind'][] = ['item', 'revive', 'open', 'ability', 'recruit'];

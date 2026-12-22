@@ -39,6 +39,65 @@ export interface MapProp {
   sz: number;
   variant: number; // 0..n style variant
   color?: string; // tint hint (kingdom colors for banners/tents)
+  /** what it is made of (sim/react); default: PROP_MATERIAL */
+  mat?: Material;
+}
+
+// ── Reactions (计谋就是物理; docs/REACTIONS.md) ─────────────────────────────────
+/** What the elements act on. */
+export type Material = 'grass' | 'dryGrass' | 'reed' | 'crop' | 'straw' | 'wood' | 'bamboo' | 'cloth' | 'rope' | 'iron' | 'stone';
+
+/** GroundGrid.mat holds indices into this list. */
+export const GROUND = ['none', 'grass', 'dryGrass', 'reed', 'crop', 'straw', 'wood'] as const;
+export type GroundMaterial = (typeof GROUND)[number];
+export const GROUND_CELL = 3;
+
+/** What grows / lies on the ground, one cell per GROUND_CELL m; cell (0,0) starts at (-size/2, -size/2), rows run along Z. */
+export interface GroundGrid {
+  cols: number;
+  rows: number;
+  mat: Uint8Array;
+}
+
+export type ThingType =
+  | 'boat' // 战船: walkable deck, burns through
+  | 'strawBoat' // 草船: keeps the arrows and bullets shot at it
+  | 'strawMan'
+  | 'hay'
+  | 'lantern' // hangs (y = where it hangs); falls and sets fire to what is below
+  | 'brazier'
+  | 'waterJar'
+  | 'oilJar'
+  | 'crate'
+  | 'tent'
+  | 'banner'
+  | 'ropeBridge'
+  | 'gong'
+  | 'altar' // 祭坛: drum for 3 s, the wind turns 20 s later (借东风)
+  | 'qin' // 空城计
+  | 'gate'
+  | 'dam';
+
+/** Something that reacts, breaks or answers F. Same frame as MapProp (boat / dock / bridge: y = deck top). */
+export interface MapThing {
+  /** unique on the map */
+  id: string;
+  type: ThingType;
+  x: number;
+  y: number;
+  z: number;
+  rot: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  mat?: Material;
+  /** ids of the things chained / planked to this one: fire and lightning run along */
+  links?: string[];
+  /** facing hint (gate, altar), radians */
+  toward?: number;
+  color?: string;
+  /** [first, count] of its volumes in MapData.colliders (sim/react/things.ts addThings fills it in) */
+  col?: [number, number];
 }
 
 /** Static collision volumes. Boxes rotate around Y only (oriented boxes). */
@@ -80,6 +139,11 @@ export interface MapData {
   crateSpots: { pos: Vec3; tier: 1 | 2 | 3 }[];
   camps: NpcCamp[];
   regions: MapRegion[];
+  /** ground that burns, hides or rustles (absent: bare) */
+  ground?: GroundGrid;
+  things?: MapThing[];
+  /** wind at the start: blows TOWARD yaw, m/s (0–12) */
+  wind?: { yaw: number; speed: number };
 }
 
 /** Bilinear terrain height lookup (shared helper, both sim and render use it). */

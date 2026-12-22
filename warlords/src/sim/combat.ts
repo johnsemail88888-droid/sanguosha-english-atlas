@@ -109,6 +109,7 @@ export const DAMAGEABLE: Readonly<Record<Entity['kind'], boolean>> = {
   crate: false,
   airdrop: false,
   hazard: false,
+  thing: false,
 };
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
