@@ -60,7 +60,9 @@ export const TOUCH_CSS = /* css */ `
   .sg-hud.touch:is([data-guide="on"], [data-guide="fit-tight"]) .hud-interact { left: 50%; transform: translateX(-50%); }
   .sg-hud.touch:is([data-guide="on"], [data-guide="fit-tight"]) .hud-zonewarn { left: 50%; transform: translateX(-50%); top: calc(50% + 34px); }
 }
-.sg-hud.touch .hud-guide.fit-wide { max-height: calc(100% - ${u(16)} - 50px - ${b(2.38)} - var(--sb)); }
+.sg-hud.touch .hud-guide.fit-wide { top: calc(${u(16)} + 45px); right: calc(${b(4.35)} + var(--sx)); max-height: calc(100% - ${u(16)} - 45px - ${b(2.8)} - var(--sb)); }
+/* the last step may reach down to the health bar (over the status icons) */
+.sg-hud.touch .hud-guide.fit-lean { max-height: calc(100% - ${u(16)} - 45px - ${b(2.38)} - var(--sb)); }
 
 /* ── overlay ───────────────────────────────────────────── */
 .sg-touch { position: absolute; inset: 0; z-index: 5; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
