@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import type { Vec3 } from '../core/math';
 import { dirFromYawPitch } from '../core/math';
 import type { AbilitySlot, EntityId, GameEvent, ViewEntity } from '../core/types';
-import { VF_DANCING, VF_DEAD, VF_DOWNED, VF_MOUNTED, VF_SPRINTING, VF_STUNNED } from '../core/types';
+import { VF_AIRBORNE, VF_DANCING, VF_DEAD, VF_DODGING, VF_DOWNED, VF_MOUNTED, VF_SPRINTING, VF_STUNNED } from '../core/types';
 import { ABILITY_BY_ID, ABILITY_HERO, HERO_BY_ID, WEAPON_BY_ID, heroAbility } from '../data';
 import { settings, type Quality, type UserSettings } from '../game/settings';
 import { SCOPE_AT, SCOPE_FADE, type AimSnapshot } from '../game/aimFeel';
@@ -41,6 +41,7 @@ import { idleWind } from './react/wind';
 import { PickWorld } from './camera/pick';
 import { CameraOccluders } from './camera/camOccluders';
 import { TpsCameraRig, tpsCameraPose, PITCH_LIMIT, adsPull } from './camera/tpsCamera';
+import type { LeadInput } from './camera/leads';
 import { FirstPersonView, firstPersonPose, fpEyeOf } from './camera/firstPerson';
 import { EntityManager } from './entities/manager';
 import { preloadCharacterArt } from './models/preload';
@@ -284,6 +285,7 @@ export class GameRenderer {
     this.camera = new THREE.PerspectiveCamera(s.fov, 1, 0.1, this.preset.drawDistance);
     this.rig = new TpsCameraRig(this.camera);
     this.rig.baseFov = s.fov;
+    this.rig.motion = s.cameraMotion;
     this.fp = new FirstPersonView(this.camera);
 
     const map = view.map;
@@ -1327,6 +1329,7 @@ export class GameRenderer {
     // (against the tier asked for last: switching back mid-switch cancels it)
     if (u.quality !== this.wantedQuality) this.setQuality(u.quality);
     this.rig.baseFov = u.fov;
+    this.rig.motion = u.cameraMotion;
     // 自动's render-scale cap moved (a new benchmark, 自动 turned on / off): a new adaptive ceiling
     const cap = autoScaleCap(u);
     if (cap !== this.scaleCap) {
@@ -1405,6 +1408,9 @@ export class GameRenderer {
     }
   }
 
+  /** what the camera leads follow (one object, refilled every frame) */
+  private readonly leadIn: LeadInput = { id: -1, x: 0, y: 0, z: 0, yaw: 0, airborne: false, sprinting: false, dodging: false };
+
   private updateCamera(dt: number, localEnt: ViewEntity | undefined, localDead: boolean, local: ReturnType<ViewSource['local']> = null): void {
     const rig = this.rig;
     const dead = localDead || (localEnt ? (localEnt.flags & VF_DEAD) !== 0 : false);
@@ -1414,6 +1420,7 @@ export class GameRenderer {
       rig.orbitFromBehind();
     } else if (!dead) this.localDeadAt = -1;
     if (this.freeCam) {
+      rig.leads.reset();
       rig.setPose(this.freeCam.pos, this.freeCam.yaw, this.freeCam.pitch);
       rig.setZoom(1, dt);
     } else if (localEnt && !dead) {
@@ -1444,7 +1451,18 @@ export class GameRenderer {
       }
       if (aim) rig.setZoomNow(zoom);
       else rig.setZoom(zoom, dt);
+      const l = this.leadIn;
+      l.id = localEnt.id;
+      l.x = localEnt.x;
+      l.y = localEnt.y;
+      l.z = localEnt.z;
+      l.yaw = localEnt.yaw;
+      l.airborne = (localEnt.flags & VF_AIRBORNE) !== 0;
+      l.sprinting = (localEnt.flags & (VF_SPRINTING | VF_DOWNED)) === VF_SPRINTING;
+      l.dodging = (localEnt.flags & VF_DODGING) !== 0;
+      rig.leads.update(dt, l);
     } else {
+      rig.leads.reset();
       // dead / not spawned: the death moment, then spectate a target (over the shoulder or from
       // his eye, V), else orbit
       const target = this.spectateId !== null ? this.view.get(this.spectateId) : undefined;

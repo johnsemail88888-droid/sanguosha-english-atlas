@@ -116,6 +116,8 @@ export interface UserSettings {
   gyroGain: number;
   invertY: boolean;
   fov: number; // 60 .. 100
+  /** 画面晃动 0..1: shake, landing dip, dodge lean and the sprint's wider view (render/camera/leads.ts) */
+  cameraMotion: number;
   quality: Quality;
   /**
    * 自动 (default): the tier follows this machine — the GPU benchmark picks it
@@ -167,6 +169,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   gyroGain: 1.4,
   invertY: false,
   fov: 75,
+  cameraMotion: 1,
   quality: 'medium',
   qualityAuto: true,
   autoAdjust: true,
@@ -201,6 +204,8 @@ type Listener = (s: UserSettings) => void;
 export interface DeviceHints {
   /** matchMedia('(pointer: coarse)') — a finger, not a mouse */
   coarse: boolean;
+  /** matchMedia('(prefers-reduced-motion: reduce)'): the system asks for less motion */
+  calm?: boolean;
   /** min(screen.width, screen.height) in CSS px (0 = unknown) */
   minSide: number;
   /** navigator.hardwareConcurrency (absent: unknown) */
@@ -225,11 +230,18 @@ export function deviceHints(g: HintSource = globalThis as never): DeviceHints {
   } catch {
     coarse = false;
   }
+  let calm = false;
+  try {
+    calm = !!g.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    calm = false;
+  }
   const w = Number(g.screen?.width) || 0;
   const h = Number(g.screen?.height) || 0;
   const out: DeviceHints = { coarse, minSide: w > 0 && h > 0 ? Math.min(w, h) : 0 };
   const cores = Number(g.navigator?.hardwareConcurrency) || 0;
   const mem = Number(g.navigator?.deviceMemory) || 0;
+  if (calm) out.calm = true;
   if (cores > 0) out.cores = cores;
   if (mem > 0) out.memoryGb = mem;
   // the GPU only in a page (the probe creates a throwaway WebGL context once)
@@ -275,6 +287,11 @@ export function migrateAdsSensitivity(v: unknown): number {
 /** First-run vertical FOV: 62 on a finger (a phone's small screen shows targets about 28 % larger), else the default. */
 export function defaultFov(d: DeviceHints = deviceHints()): number {
   return d.coarse ? 62 : DEFAULT_SETTINGS.fov;
+}
+
+/** First-run 画面晃动: full with a mouse, 60 % on a phone in the hand, none when the system asks for less motion. */
+export function defaultCameraMotion(d: DeviceHints = deviceHints()): number {
+  return d.calm ? 0 : d.coarse ? 0.6 : DEFAULT_SETTINGS.cameraMotion;
 }
 
 /** Tier a profile saved before 自动 existed started on (its quality differs → the player picked it). */
@@ -447,13 +464,13 @@ function load(): UserSettings {
         touchLayouts: cleanTouchLayouts(parsed.touchLayouts),
         touchLayoutSlot: Math.round(num(parsed.touchLayoutSlot, 0, TOUCH_LAYOUT_SLOTS - 1, 0)),
       };
-      return { ...DEFAULT_SETTINGS, ...parsed, ...ads, ...touch, quality, qualityAuto, net: { ...net, keys: cleanKeys(net.keys) } };
+      return { ...DEFAULT_SETTINGS, ...parsed, ...ads, ...touch, cameraMotion: num(parsed.cameraMotion, 0, 1, defaultCameraMotion()), quality, qualityAuto, net: { ...net, keys: cleanKeys(net.keys) } };
     }
   } catch {
     /* storage unavailable (private mode / file://) */
   }
   const hints = deviceHints();
-  return { ...structuredClone(DEFAULT_SETTINGS), lang: defaultLang(), quality: defaultQuality(hints), autoRenderScale: defaultRenderScale(hints), fov: defaultFov(hints) };
+  return { ...structuredClone(DEFAULT_SETTINGS), lang: defaultLang(), quality: defaultQuality(hints), autoRenderScale: defaultRenderScale(hints), fov: defaultFov(hints), cameraMotion: defaultCameraMotion(hints) };
 }
 
 /** Test hook: settings as a fresh load from storage would produce them. */

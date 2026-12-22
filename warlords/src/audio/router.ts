@@ -12,11 +12,14 @@ import {
   fireRateOf,
   gunFlavorOf,
   gunSoundOf,
+  gunVoiceOf,
   hash01,
   isChainWeapon,
+  isHollow,
   isLordAbility,
   isProjectileWeapon,
   itemSoundOf,
+  OPENING_PAUSE,
   kingdomOfHero,
   pickupSoundOf,
   reloadTimeOf,
@@ -229,6 +232,7 @@ export class EventRouter {
   }
   private pendingLocal: PendingShot[] = [];
   private lastShotAt = new Map<EntityId, number>();
+  private lastLocalShot = -Infinity;
   private flags = new Map<EntityId, number>();
   private reloads = new Map<EntityId, SfxHandle[]>();
   private steps = new Map<EntityId, StepState>();
@@ -319,8 +323,11 @@ export class EventRouter {
   localFire(weaponId: string): void {
     const now = this.sink.now();
     const loc = this.safeLocal();
+    let hollow = false;
     if (loc) {
       const w = loc.weapons[loc.activeSlot];
+      // (rounds the host has not counted yet are gone already)
+      if (w && w.id === weaponId) hollow = isHollow(weaponId, w.mag - this.pendingLocal.reduce((n, p) => n + (p.weapon === weaponId ? 1 : 0), 0));
       if (w && w.id === weaponId && w.mag <= 0 && loc.reloading <= 0) {
         if (this.gate('dry', 0.22, now)) this.sink.play('dryFire', { local: true, priority: 4 });
         return;
@@ -334,7 +341,9 @@ export class EventRouter {
       this.sink.loop('flamer:local', 'flamer', { gain: 0.8, keepAlive: 0.22, priority: 4 });
       return;
     }
-    this.sink.play('gun', { variant: g, local: true, seed: hash01(weaponId), flavor: gunFlavorOf(weaponId), priority: 4, group: 'gun:local' });
+    const opening = g !== 'melee' && now - this.lastLocalShot > OPENING_PAUSE;
+    if (g !== 'melee') this.lastLocalShot = now;
+    this.sink.play('gun', { variant: gunVoiceOf(weaponId), local: true, seed: hash01(weaponId), flavor: gunFlavorOf(weaponId), priority: 4, group: 'gun:local', opening, hollow });
     if (g === 'pistol' || g === 'smg' || g === 'rifle' || g === 'dmr' || g === 'lmg' || g === 'sniper') {
       this.sink.play('casing', { delay: 0.32 + Math.random() * 0.15, local: true });
     }
@@ -732,7 +741,7 @@ export class EventRouter {
       }
       if (this.consumeLocal(now, echo)) return;
       // shot not initiated by localFire (ability volley, charm auto-fire)
-      this.sink.play('gun', { variant: g, local: true, seed: hash01(ev.weapon), flavor: gunFlavorOf(ev.weapon), priority: 4, group: 'gun:local' });
+      this.sink.play('gun', { variant: gunVoiceOf(ev.weapon), local: true, seed: hash01(ev.weapon), flavor: gunFlavorOf(ev.weapon), priority: 4, group: 'gun:local' });
       return;
     }
     const d = distance(ev.from, lis);
@@ -750,7 +759,9 @@ export class EventRouter {
     const hero = shooter?.kind === 'hero';
     this.sink.play('gun', {
       pos: ev.from,
-      variant: g,
+      variant: gunVoiceOf(ev.weapon),
+      group: `gun:${g}`,
+      opening: hero && start - last > OPENING_PAUSE,
       seed: hash01(ev.weapon),
       flavor: gunFlavorOf(ev.weapon),
       priority: hero ? 2 : 1,

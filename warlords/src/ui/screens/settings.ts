@@ -223,6 +223,8 @@ export function createSettingsPanel(ctx: UiCtx, initialTab: SettingsTab, onClose
     tiers.classList.toggle('auto', st.qualityAuto);
     return [
       field(t('settings.fov'), slider(st.fov, 60, 100, 1, (v) => upd({ fov: v }), (v) => `${v}°`, t('settings.fov'))),
+      field(tx('画面晃动', 'Camera motion'), slider(st.cameraMotion, 0, 1, 0.05, (v) => upd({ cameraMotion: v }), pct, tx('画面晃动', 'Camera motion')),
+        tx('爆炸震动、落地下沉、闪避倾斜、疾跑视野。容易晕就调低。', 'Blast shake, landing dip, dodge lean and the wider view of a sprint. Turn it down if it makes you dizzy.')),
       field(t('settings.quality'), h('div', { class: 'set-quality' }, auto, tiers),
         st.qualityAuto
           ? tx('自动：按显卡测速选择画质和渲染比例（换显卡会重新测）。', 'Auto: picked from a quick benchmark of your graphics card — quality and render scale (measured again on a new GPU).')

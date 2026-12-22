@@ -1,7 +1,7 @@
 // Registry of every one-shot sound: recipe, mixing bus, default priority,
 // spatial profile, throttle group and level. Also resolves free-form names
 // from `{ t: 'sfx', name }` sim events.
-import { GUN_SOUNDS, ITEM_SOUNDS } from './classify';
+import { FAMOUS, GUN_SOUNDS, ITEM_SOUNDS } from './classify';
 import type { SpatialProfileId } from './spatial';
 import type { Recipe } from './recipes/types';
 import { casing, dryFire, flyby, gun, reload, RELOAD_PARTS } from './recipes/weapons';
@@ -85,7 +85,7 @@ const def = (d: Partial<SfxDef> & Pick<SfxDef, 'recipe'>): SfxDef => ({
 });
 
 export const SFX = {
-  gun: def({ recipe: gun, profile: 'gun', gain: 0.95, group: 'gun', groupByVariant: true, pitchJitter: 0.04, variants: GUN_SOUNDS }),
+  gun: def({ recipe: gun, profile: 'gun', gain: 0.95, group: 'gun', groupByVariant: true, pitchJitter: 0.04, variants: [...GUN_SOUNDS, ...FAMOUS] }),
   reload: def({ recipe: reload, profile: 'quiet', gain: 0.7, group: 'reload', variants: RELOAD_PARTS }),
   dryFire: def({ recipe: dryFire, profile: 'quiet', gain: 0.9, group: 'dry' }),
   casing: def({ recipe: casing, profile: 'quiet', gain: 0.35, group: 'casing', priority: 0, pitchJitter: 0.08 }),

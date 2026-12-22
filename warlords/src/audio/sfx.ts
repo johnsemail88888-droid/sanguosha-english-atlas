@@ -10,6 +10,7 @@ import { setPannerPos } from './graph';
 import { LOOPS } from './recipes/loops';
 import type { LoopName } from './recipes/loops';
 import type { RecipeOpts } from './recipes/types';
+import { hollowLayer, openingLayer } from './recipes/famous';
 import { flavorLayer } from './recipes/weapons';
 import { airCutoff, distance, distanceGain, reverbSend, SPATIAL_PROFILES } from './spatial';
 import type { SpatialProfileId } from './spatial';
@@ -39,7 +40,15 @@ export interface PlayOpts {
   path?: { from: Vec3; to: Vec3; duration: number };
   /** spatial profile override */
   profile?: SpatialProfileId;
+  /** a gun's first shot after a pause: +3 dB and a deep layer under it */
+  opening?: boolean;
+  /** one of the last rounds in the magazine: powder −4 dB, metal +4 dB */
+  hollow?: boolean;
 }
+
+/** dB → linear, of the two above */
+export const OPENING_GAIN = Math.pow(10, 3 / 20);
+export const HOLLOW_GAIN = Math.pow(10, -4 / 20);
 
 export interface LoopOpts {
   pos?: Vec3;
@@ -218,6 +227,16 @@ export class SfxEngine {
         else if (ro.flavor === 'light') flavorGain = 0.78;
       } else {
         d.recipe(v, ro);
+      }
+      if (name === 'gun') {
+        if (o.opening) {
+          openingLayer(v, ro);
+          flavorGain *= OPENING_GAIN;
+        }
+        if (o.hollow) {
+          hollowLayer(v, ro);
+          flavorGain *= HOLLOW_GAIN;
+        }
       }
     } catch (err) {
       v.stopAt(now);
