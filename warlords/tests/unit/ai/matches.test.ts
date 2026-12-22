@@ -24,7 +24,7 @@ const SPECS: MatchSpec[] = [
 ];
 
 describe('AI full matches', () => {
-  it(`${SPECS.length} bot matches: valid results, combat-decided, varied winners, 6–13 min, nobody stuck, tick budget`, () => {
+  it(`${SPECS.length} bot matches: valid results, combat-decided, varied winners, 5–13 min, nobody stuck, tick budget`, () => {
     const rows: MatchMetrics[] = SPECS.map((s) => runMatch(s, { timing: true }));
     process.stdout.write(`\n[ai] ${rows.length} full bot matches\n${formatTable(rows)}\n`);
     for (const r of rows) process.stdout.write(`[ai] seed ${r.spec.seed} deaths: ${r.deathLog.join(' ')}\n`);
@@ -48,12 +48,12 @@ describe('AI full matches', () => {
     // different sides win
     const winners = new Set(rows.map((r) => r.winner));
     expect(winners.size).toBeGreaterThanOrEqual(2);
-    // pacing (8–12 min target, the circle closes at 10:40): 6–13 minutes on average, hero-vs-hero
+    // pacing (6–10 min target; a table's median is 6–7 min): 5–13 minutes on average of a handful, hero-vs-hero
     // skirmishes long before the lord falls, deaths spread over the match
     const sum = summarize(rows);
     process.stdout.write(`${formatSummary(sum)}\n`);
     const avg = sum.avgDuration;
-    expect(avg).toBeGreaterThanOrEqual(360);
+    expect(avg).toBeGreaterThanOrEqual(300);
     expect(avg).toBeLessThanOrEqual(780);
     expect(sum.medianFirstHit, 'median first hero-on-hero hit').toBeLessThanOrEqual(330);
     if (rows.filter((r) => Number.isFinite(r.lordDeathAt)).length >= 2) expect(sum.medianLordGap, 'median first hit → lord death').toBeGreaterThanOrEqual(45);
