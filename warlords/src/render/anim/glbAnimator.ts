@@ -1151,7 +1151,8 @@ export class GlbAnimator {
     _pO.copy(_pA).add(_v3);
     slideToReach(_pO, _gW, _pT, reach * LEFT_REACH, _pT);
     this.handReach('Left', _pT.sub(_v3), w);
-    // half of the hand's twist is taken by the forearm (a wrist alone would wring like a cloth)
+    // part of the hand's twist is taken by the forearm (a wrist alone would wring like a cloth;
+    // more would turn a wide sleeve upside down with it)
     const hand = this.bones.LeftHand!;
     const fore = this.bones.LeftForeArm!;
     this.chainQuat('LeftForeArm', _qp);
@@ -1159,7 +1160,7 @@ export class GlbAnimator {
     _q2.copy(sup.rest).invert().premultiply(_qW);
     _v.copy(hand.position).normalize();
     const t = 2 * Math.atan2(_q2.x * _v.x + _q2.y * _v.y + _q2.z * _v.z, _q2.w);
-    _q2.setFromAxisAngle(_v, wrapAngle(t) * 0.5 * w);
+    _q2.setFromAxisAngle(_v, clamp(wrapAngle(t) * 0.5, -SUPPORT_TWIST, SUPPORT_TWIST) * w);
     fore.quaternion.multiply(_q2);
     hand.quaternion.slerp(_qW.premultiply(_q2.invert()), w);
   }
@@ -1289,6 +1290,8 @@ const _qSup = new THREE.Quaternion();
  */
 export const SUPPORT_HOLD = { palm: [-0.3, 1], fingers: [1, 0.3, 0.7], drop: 0.02 } as const;
 export const SUPPORT_CUP = { palm: [1, 0.25], fingers: [0, -0.25, 1], drop: 0.02 } as const;
+/** Most of the support hand's twist the forearm takes (rad). */
+const SUPPORT_TWIST = 0.4;
 /** Share of the support arm's full length it reaches out to (a straight elbow reads as locked). */
 export const LEFT_REACH = 0.97;
 /** Clip time (s) of the jump clip's airborne tuck (held while VF_AIRBORNE). */

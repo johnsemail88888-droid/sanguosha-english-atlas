@@ -29,6 +29,7 @@ import { buildWater, type WaterMesh } from './scene/water';
 import { PostChain } from './scene/post';
 import { installSkyFog } from './scene/skyfog';
 import { DepthCuller } from './scene/depthCull';
+import { cropHeights } from './world/farmFields';
 import { buildWorld, type WorldBuild } from './world/world';
 import { surfaceAt } from './vfx/surfaces';
 import { FireSystem } from './world/fires';
@@ -299,6 +300,7 @@ export class GameRenderer {
     this.scene.add(this.grass.mesh);
     this.fx = new Effects(this.scene, this.preset.vfxLights);
     this.fx.groundY = (x, z) => this.pickWorld.groundHeight(x, z);
+    this.fx.cropY = cropHeights(map);
     this.fx.surfaceAt = (x, y, z) => surfaceAt(map, x, y, z, this.pickWorld.groundHeight(x, z));
     this.fx.entityPos = (id, out) => {
       const c = this.entities.character(id);

@@ -13,6 +13,9 @@ import { clamp, lerpAngle, wrapAngle } from '../../core/math';
 import { HERO_BY_ID, WEAPON_BY_ID } from '../../data';
 import { aimProfile } from '../../data/weaponFeel';
 import { sprintOutTime } from '../../sim/handling';
+import { clipSync } from '../anim/glbClips';
+import { buildFpArms, fpArmMaterial } from '../models/fpArms';
+import { charTemplateSync, heroModelPath } from '../models/glb';
 import { applyCharacterLook, applyGunLook, applyInkEdge } from '../core/characterLook';
 import { GeoBuilder, PRIM, mixCol, shade, trs, type ColorLike } from '../core/geo';
 import { whiteTexture } from '../core/textures';
@@ -606,12 +609,16 @@ export class ViewModel {
   }
 
   private setHands(h: Held, heroId: string): void {
-    const key = `${heroId}|${h.hold}|${h.info.fore?.toArray().join(',') ?? ''}`;
+    // the hero's own arms once the body has loaded (models/fpArms.ts); plain ones until then
+    const tpl = heroId ? charTemplateSync(heroModelPath(heroId)) : null;
+    const own = !!tpl && !!clipSync('aim');
+    const key = `${heroId}|${own ? 'own' : 'plain'}|${h.hold}|${h.info.fore?.toArray().join(',') ?? ''}`;
     if (key === this.handKey) return;
     this.handKey = key;
     this.dropHands();
     // the last few pairs are kept: swapping back and forth between two weapons builds nothing
-    const geo = this.handCache.get(key) ?? buildHands(h.hold, h.info.fore, handColorsOf(heroId));
+    const geo = this.handCache.get(key) ?? (own ? buildFpArms(tpl, h.hold, h.info.fore, h.model.mesh.userData.weaponArt === true) : null) ?? buildHands(h.hold, h.info.fore, handColorsOf(heroId));
+    const mat = own && geo.getAttribute('ao') ? fpArmMaterial(tpl) : handMaterial();
     this.handCache.delete(key);
     this.handCache.set(key, geo);
     for (const [k, g] of this.handCache) {
@@ -619,12 +626,12 @@ export class ViewModel {
       g.dispose();
       this.handCache.delete(k);
     }
-    this.hands = new THREE.Mesh(geo, handMaterial());
+    this.hands = new THREE.Mesh(geo, mat);
     this.hands.name = 'viewmodelHands';
     this.hands.frustumCulled = false;
     this.rig.add(this.hands);
     if (h.hold === 'akimbo') {
-      this.handsLeft = new THREE.Mesh(geo, handMaterial());
+      this.handsLeft = new THREE.Mesh(geo, mat);
       this.handsLeft.frustumCulled = false;
       this.left.add(this.handsLeft);
     }

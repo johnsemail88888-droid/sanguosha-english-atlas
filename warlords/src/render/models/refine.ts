@@ -226,6 +226,9 @@ const floats = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, siz
   return out;
 };
 
+/** How far the surface is moved out (share of the body's height: ~5 mm). */
+export const THICKEN = 0.003;
+
 /** Finish a skinned body's geometry (see the head of the file). Null when it lacks what the pass needs. */
 export function refineBody(geo: THREE.BufferGeometry, subdivide: boolean): RefinedBody | null {
   const index = geo.getIndex();
@@ -282,6 +285,10 @@ export function refineBody(geo: THREE.BufferGeometry, subdivide: boolean): Refin
     for (const [k, t] of faceOf) if (t >= 0) sharp.add(k);
   }
   const total = n + ea.length;
+  // capes and skirts are two sheets millimetres apart that cut through each other in motion (the
+  // shaded lining came out as torn dark shards): every surface moves out a little, the sheets apart
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const thick = geo.boundingBox!.getSize(new THREE.Vector3()).y * THICKEN;
   const P = new Float32Array(total * 3);
   P.set(p);
   const N = new Int8Array(total * 4);
@@ -343,9 +350,9 @@ export function refineBody(geo: THREE.BufferGeometry, subdivide: boolean): Refin
       oy *= lim;
       oz *= lim;
     }
-    P[i * 3] = mx + ox;
-    P[i * 3 + 1] = my + oy;
-    P[i * 3 + 2] = mz + oz;
+    P[i * 3] = mx + ox + (nr.position[qa * 3] + nr.position[qb * 3]) * 0.5 * thick;
+    P[i * 3 + 1] = my + oy + (nr.position[qa * 3 + 1] + nr.position[qb * 3 + 1]) * 0.5 * thick;
+    P[i * 3 + 2] = mz + oz + (nr.position[qa * 3 + 2] + nr.position[qb * 3 + 2]) * 0.5 * thick;
     putN(i, nr.vertex[a * 3] + nr.vertex[b * 3], nr.vertex[a * 3 + 1] + nr.vertex[b * 3 + 1], nr.vertex[a * 3 + 2] + nr.vertex[b * 3 + 2]);
     T[i * 2] = (T[a * 2] + T[b * 2]) / 2;
     T[i * 2 + 1] = (T[a * 2 + 1] + T[b * 2 + 1]) / 2;
@@ -384,6 +391,8 @@ export function refineBody(geo: THREE.BufferGeometry, subdivide: boolean): Refin
     }
     SW[i * 4] += left;
   }
+  // (the files' own vertices last: the midpoints were measured from where they stood)
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) P[i * 3 + c] = p[i * 3 + c] + nr.position[id[i] * 3 + c] * thick;
   const make = (index: THREE.BufferAttribute): THREE.BufferGeometry => {
     const g = new THREE.BufferGeometry();
     for (const [k, a] of Object.entries(attrs)) g.setAttribute(k, a);
@@ -432,6 +441,9 @@ export interface HandFrame {
 
 /** How far the fingers curl (rad, knuckles to tips): a hand closed round a grip, not a fist. */
 export const FINGER_CURL = 2.0;
+/** A hand, thumb out: half its breadth, and its length from the wrist (m). */
+const HAND_HALF = 0.085;
+const HAND_LONG = 0.24;
 
 /**
  * Close the hands. The rig stops at the wrist (no finger bones) and the files
@@ -481,6 +493,19 @@ export function curlFingers(mesh: THREE.SkinnedMesh, curl = FINGER_CURL, frames?
       c.add(v);
     }
     if (own.length < 40) continue;
+    c.divideScalar(own.length);
+    // ribbons and tassels tied to the wrist are weighted to the hand too: only what lies along it is hand
+    const line = c.clone().sub(wrist).normalize();
+    for (let k = own.length - 1; k >= 0; k--) {
+      const d = at[k].clone().sub(wrist);
+      const s = d.dot(line);
+      if (d.addScaledVector(line, -s).length() <= HAND_HALF && s <= HAND_LONG) continue;
+      own.splice(k, 1);
+      at.splice(k, 1);
+    }
+    if (own.length < 40) continue;
+    c.set(0, 0, 0);
+    for (const p of at) c.add(p);
     c.divideScalar(own.length);
     const axis = c.clone().sub(wrist).normalize();
     if (!(axis.dot(wrist.clone().sub(elbow).normalize()) > 0.5)) continue;

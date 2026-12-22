@@ -149,14 +149,14 @@ vec3 gRockProj(vec2 q, vec2 qx, vec2 qy, vec2 warp, float detW) {
   return c;
 }
 // one side projection, heading k·45° (k = 0..3): u along the face, v up. rgb: rock, a: ridge tone (1 = mean)
-vec4 gCliffSide(float k, vec3 p, vec3 dpx, vec3 dpy, vec2 warp, float rock) {
+vec4 gCliffSide(float k, vec3 p, vec3 dpx, vec3 dpy, vec2 warp, float rock, float detW) {
   float th = k * 0.78539816;
   vec2 t = vec2(-sin(th), cos(th));
   vec2 q = vec2(dot(p.xz, t) + k * 19.3, p.y);
   vec2 qx = vec2(dot(dpx.xz, t), dpx.y);
   vec2 qy = vec2(dot(dpy.xz, t), dpy.y);
   vec4 r = vec4(uCliffAvg, 1.0);
-  if (rock > 0.01) r.rgb = gRockProj(q, qx, qy, warp, 0.75 * smoothstep(0.6, 0.9, rock));
+  if (rock > 0.01) r.rgb = gRockProj(q, qx, qy, warp, detW);
   if (rock < 0.99) {
     const vec2 SR = vec2(${(1 / RIDGE_M[0]).toFixed(5)}, ${(-1 / RIDGE_M[1]).toFixed(5)});
     // (the ridge painting lives in the cliff layer's alpha: core/worldArt.ts RIDGE_FILE)
@@ -179,10 +179,16 @@ vec3 gCliff(vec3 p, vec3 n, vec3 dpx, vec3 dpy, float dist) {
   vec2 ap = abs(p.xz);
   float inside = smoothstep(-6.0, -20.0, max(max(ap.x, ap.y), 0.62 * (ap.x + ap.y)) - 0.5 / uGroundMapS);
   float rock = 1.0 - smoothstep(${RIDGE_NEAR.toFixed(1)}, ${RIDGE_FAR.toFixed(1)}, dist - inside * ${CRAG_EXTRA.toFixed(1)} + max(p.y - 24.0, 0.0) * 0.8 * (1.0 - inside) + (nz.g - 0.5) * 14.0);
-  vec4 s;
-  if (tb < 0.01) s = gCliffSide(k0, p, dpx, dpy, warp, rock);
-  else if (tb > 0.99) s = gCliffSide(k1, p, dpx, dpy, warp, rock);
-  else s = mix(gCliffSide(k0, p, dpx, dpy, warp, rock), gCliffSide(k1, p, dpx, dpy, warp, rock), tb);
+  // the finer fracture copy only where its blocks can be made out
+  float detW = 0.75 * smoothstep(0.6, 0.9, rock) * (1.0 - smoothstep(24.0, 40.0, dist));
+  // (a loop, not two or four calls: GLSL inlines every call, and the copies cost a real GPU
+  // several ms a frame whether their branch is taken or not)
+  vec4 s = vec4(0.0);
+  for (int i = 0; i < 2; i++) {
+    float wk = i == 0 ? 1.0 - tb : tb;
+    if (wk > 0.01) s += wk * gCliffSide(i == 0 ? k0 : k1, p, dpx, dpy, warp, rock, detW);
+  }
+  s /= (tb < 0.01 || tb > 0.99) ? max(tb, 1.0 - tb) : 1.0;
   // 千里江山: mineral pigments laid in washes — ochre at the foot, malachite on the flanks,
   // azurite toward the crests — under brushed spurs: ink gathers in the folds, crests stay pale
   float rise = clamp((p.y - 6.0 + (nz.b - 0.5) * 46.0 + (nz.g - 0.5) * 7.0) / 84.0, 0.0, 1.0);
@@ -206,8 +212,8 @@ vec3 gCliff(vec3 p, vec3 n, vec3 dpx, vec3 dpy, float dist) {
   mossC *= mix(clamp(tone, 0.45, 1.3), clamp(rl, 0.7, 1.2), rock);
   return mix(c, mossC, moss * (1.0 - red * 0.5));
 }
-vec3 gLayer(float layer, vec3 p, vec3 n, vec3 dpx, vec3 dpy, vec4 gm, float dist, bool lq) {
-  if (layer > 1.5 && layer < 2.5) return gCliff(p, n, dpx, dpy, dist);
+// one of the flat layers (the cliff is laid by gCliff, once per fragment)
+vec3 gLayer(float layer, vec3 p, vec3 dpx, vec3 dpy, vec4 gm, float dist, bool lq) {
   float s = 1.0 / G_TILE[int(layer)];
   vec2 uv = p.xz * s;
   vec2 gx = dpx.xz * s;
@@ -276,10 +282,19 @@ const ART_FRAGMENT = /* glsl */ `
   wB = max(wB, 0.0);
   // sample budget ≤ 5: the weaker layer drops to one sample next to a cliff,
   // and is skipped entirely where it has no weight
-  bool cliffPair = iA > 1.5 && iA < 2.5 || iB > 1.5 && iB < 2.5;
-  vec3 cA = gLayer(iA, p, n, dpx, dpy, gm, dist, false);
-  vec3 cB = cA;
-  if (wB > 0.015) cB = gLayer(iB, p, n, dpx, dpy, gm, dist, cliffPair);
+  bool cliffA = iA > 1.5 && iA < 2.5;
+  bool cliffB = iB > 1.5 && iB < 2.5 && wB > 0.015;
+  vec3 cC = vec3(0.0);
+  if (cliffA || cliffB) cC = gCliff(p, n, dpx, dpy, dist);
+  vec3 cA = cC;
+  vec3 cB = cC;
+  for (int i = 0; i < 2; i++) {
+    if (i == 0 ? cliffA : (cliffB || wB <= 0.015)) continue;
+    vec3 cF = gLayer(i == 0 ? iA : iB, p, dpx, dpy, gm, dist, i == 1 && cliffA);
+    if (i == 0) cA = cF;
+    else cB = cF;
+  }
+  if (wB <= 0.015) cB = cA;
   // height blend (luminance as a height proxy): the higher surface wins the border
   float hA = dot(cA, vec3(0.8)) + wA;
   float hB = dot(cB, vec3(0.8)) + wB;
@@ -385,7 +400,7 @@ diffuseColor.rgb *= 0.93 + 0.14 * tNoise(vWorldPosT.xz * 0.35);`
 #endif${ART_FRAGMENT}`,
       );
   };
-  m.customProgramCacheKey = () => `terrain_v5${lite ? '_lite' : ''}${skyArtFogKey()}`;
+  m.customProgramCacheKey = () => `terrain_v6${lite ? '_lite' : ''}${skyArtFogKey()}`;
 }
 
 /** Switch the (shared) terrain material to its textured variant / sample count. */
