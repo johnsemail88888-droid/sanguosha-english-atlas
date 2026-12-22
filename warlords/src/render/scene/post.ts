@@ -10,6 +10,7 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import type { SkyLayer } from './sky';
+import { sharedUniforms } from '../core/materials';
 
 /** A full-screen triangle with exactly the attributes of three's FullScreenQuad (position + uv). */
 export function fullscreenTriangle(): THREE.BufferGeometry {
@@ -86,6 +87,9 @@ vec3 grade(vec3 c) {
   return clamp(c, 0.0, 1.0);
 }`;
 
+/** Heat haze spots the finishing pass takes (react/reactLayer.ts fills them). */
+export const HEAT_SPOTS = 3;
+
 const FinishShader = {
   name: 'FinishShader',
   uniforms: {
@@ -93,6 +97,10 @@ const FinishShader = {
     toneMappingExposure: { value: 1 },
     uStrength: { value: 0.3 },
     uDamage: { value: 0 },
+    /** heat haze over fires near by: screen x, y, radius (of the height), strength */
+    uHeat: { value: Array.from({ length: HEAT_SPOTS }, () => new THREE.Vector4()) },
+    uHeatTime: sharedUniforms.uTime,
+    uAspect: { value: 1 },
   },
   vertexShader: /* glsl */ `
 varying vec2 vUv;
@@ -102,10 +110,34 @@ uniform sampler2D tDiffuse;
 uniform float uStrength;
 uniform float uDamage;
 varying vec2 vUv;
+#ifdef HEAT
+uniform vec4 uHeat[${HEAT_SPOTS}];
+uniform float uHeatTime;
+uniform float uAspect;
+vec2 haze(vec2 uv) {
+  vec2 off = vec2(0.0);
+  for (int i = 0; i < ${HEAT_SPOTS}; i++) {
+    vec4 h = uHeat[i];
+    if (h.w <= 0.0) continue;
+    // a column of trembling air over each fire, rising
+    vec2 d = (uv - h.xy) * vec2(uAspect, 1.0) / h.z;
+    d.y = d.y > 0.0 ? d.y * 0.45 : d.y * 1.6;
+    float a = h.w * smoothstep(1.0, 0.15, length(d));
+    if (a <= 0.0) continue;
+    vec2 q = uv / h.z;
+    off += a * h.z * vec2(sin(q.y * 17.0 - uHeatTime * 9.0 + sin(q.x * 11.0) * 1.5), 0.6 * sin(q.x * 14.0 + q.y * 9.0 - uHeatTime * 7.0));
+  }
+  return off * 0.0075;
+}
+#endif
 #include <tonemapping_pars_fragment>
 ${GRADE_GLSL}
 void main() {
-  vec3 c = ACESFilmicToneMapping(texture2D(tDiffuse, vUv).rgb);
+  vec2 suv = vUv;
+#ifdef HEAT
+  suv += haze(vUv);
+#endif
+  vec3 c = ACESFilmicToneMapping(texture2D(tDiffuse, suv).rgb);
   c = grade(sRGBTransferOETF(vec4(c, 1.0)).rgb);
 #ifdef VIGNETTE
   vec2 d = vUv - 0.5;
@@ -124,6 +156,8 @@ export interface PostOptions {
   bloom: boolean;
   vignette: boolean;
   msaa: number;
+  /** heat haze over fires (the best tiers, on maps where things burn) */
+  heat?: boolean;
 }
 
 export class PostChain {
@@ -182,8 +216,8 @@ export class PostChain {
       this.bloomPass.enabled = opts.bloom;
     }
     const m = this.finishPass.material;
-    if ((m.defines?.VIGNETTE !== undefined) !== opts.vignette) {
-      m.defines = opts.vignette ? { VIGNETTE: '' } : {};
+    if ((m.defines?.VIGNETTE !== undefined) !== opts.vignette || (m.defines?.HEAT !== undefined) !== !!opts.heat) {
+      m.defines = { ...(opts.vignette ? { VIGNETTE: '' } : {}), ...(opts.heat ? { HEAT: '' } : {}) };
       m.needsUpdate = true;
     }
     if (this.target.samples !== opts.msaa) {
@@ -198,6 +232,7 @@ export class PostChain {
   setSize(w: number, h: number, pixelRatio: number): void {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(w, h);
+    this.finishPass.uniforms.uAspect.value = w / Math.max(1, h);
   }
 
   /** Draw `overlay` over the world every frame while it is visible (null: none). */
@@ -208,6 +243,12 @@ export class PostChain {
   /** 0..1 red damage vignette pulse. */
   setDamage(v: number): void {
     this.finishPass.uniforms.uDamage.value = v;
+  }
+
+  /** Where the air trembles over a fire (react/reactLayer.ts): screen x, y (0..1), radius, strength (0: nothing). */
+  setHeat(spots: readonly THREE.Vector4[]): void {
+    const u = this.finishPass.uniforms.uHeat.value as THREE.Vector4[];
+    spots.forEach((s, i) => u[i]?.copy(s));
   }
 
   /**

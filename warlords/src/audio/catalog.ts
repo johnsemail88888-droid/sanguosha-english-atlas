@@ -51,6 +51,7 @@ import {
   zoneHorn,
   zoneTick,
 } from './recipes/world';
+import { alarm, ALARM_VARIANTS, bambooPop, birds, collapse, COLLAPSE_VARIANTS, creak, CREAK_VARIANTS, ignite, JAR_VARIANTS, jarBreak, ropeSnap, steam, straw, STRAW_VARIANTS, waterShock, windGust, WIND_VARIANTS } from './recipes/react';
 import { announce, armorTick, assist, chat, headshot, hitmarker, lockTone, lockWarn, shieldBreak, shieldTick, ui, UI_SOUNDS } from './recipes/ui';
 
 export type Bus = 'world' | 'ui';
@@ -122,6 +123,19 @@ export const SFX = {
   heartbeat: def({ recipe: heartbeat, bus: 'ui', gain: 0.55, group: 'ui', priority: 5, pitchJitter: 0 }),
   tinnitus: def({ recipe: tinnitus, bus: 'ui', gain: 1, group: 'ui', priority: 4, pitchJitter: 0 }),
   zoneTick: def({ recipe: zoneTick, gain: 0.4, group: 'hurt', priority: 3 }),
+  // the elements and the map's things (audio/react.ts)
+  ignite: def({ recipe: ignite, profile: 'medium', gain: 0.6, group: 'react', priority: 1, pitchJitter: 0.08 }),
+  bambooPop: def({ recipe: bambooPop, profile: 'impact', gain: 0.5, group: 'react', priority: 0, pitchJitter: 0.18 }),
+  steam: def({ recipe: steam, profile: 'medium', gain: 0.6, group: 'react', pitchJitter: 0.06 }),
+  creak: def({ recipe: creak, profile: 'impact', gain: 0.7, group: 'react', pitchJitter: 0.08, variants: CREAK_VARIANTS }),
+  ropeSnap: def({ recipe: ropeSnap, profile: 'impact', gain: 0.8, group: 'react', priority: 3, pitchJitter: 0.06 }),
+  collapse: def({ recipe: collapse, profile: 'loud', gain: 0.8, group: 'reactBig', priority: 3, pitchJitter: 0.05, variants: COLLAPSE_VARIANTS }),
+  jarBreak: def({ recipe: jarBreak, profile: 'impact', gain: 0.75, group: 'react', pitchJitter: 0.07, variants: JAR_VARIANTS }),
+  straw: def({ recipe: straw, profile: 'impact', gain: 0.55, group: 'straw', priority: 1, pitchJitter: 0.09, variants: STRAW_VARIANTS }),
+  waterShock: def({ recipe: waterShock, profile: 'medium', gain: 0.8, group: 'zap', priority: 3 }),
+  alarm: def({ recipe: alarm, profile: 'loud', gain: 0.9, group: 'reactBig', priority: 4, pitchJitter: 0.01, variants: ALARM_VARIANTS }),
+  windGust: def({ recipe: windGust, gain: 0.5, group: 'reactBig', priority: 3, variants: WIND_VARIANTS }),
+  birds: def({ recipe: birds, profile: 'impact', gain: 0.6, group: 'react', priority: 1, pitchJitter: 0.06 }),
   splash: def({ recipe: splash, profile: 'impact', gain: 0.5, group: 'impact' }),
   clang: def({ recipe: clang, profile: 'impact', gain: 0.5, group: 'impact' }),
   drum: def({ recipe: drum, profile: 'loud', gain: 1, group: 'misc' }),

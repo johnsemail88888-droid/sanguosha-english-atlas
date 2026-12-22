@@ -13,6 +13,9 @@ type HazardStyle = 'fire' | 'cloud' | 'trapDance' | 'trapRoot' | 'trap' | 'smoke
 
 export function hazardStyle(kind: string): HazardStyle {
   const k = kind.toLowerCase();
+  // (ground fires, on a map whose reaction layer is not there to draw them)
+  if (k === 'blaze') return 'fire';
+  if (k === 'kindle' || k === 'steam') return 'smoke';
   if (k.includes('dance') || k.includes('lebu')) return 'trapDance';
   if (k.includes('root') || k.includes('bingliang')) return 'trapRoot';
   if (k.includes('trap')) return 'trap';

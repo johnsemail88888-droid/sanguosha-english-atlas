@@ -11,6 +11,7 @@ import { sharedUniforms } from './materials';
 import { applySkyArtFog, skyArtFogKey } from './skyArtFog';
 import { texSizesFor, worldArtQuality } from './worldArt';
 import { SUN_DIR } from '../scene/lights';
+import { WIND_GLSL, bindWind, windSwayGlsl } from '../react/wind';
 
 /**
  * Per-vertex channels of a foliage geometry:
@@ -24,7 +25,7 @@ import { SUN_DIR } from '../scene/lights';
 const VERT_PARS = /* glsl */ `
 attribute vec4 aCard;
 uniform float uTime;
-uniform vec2 uWind;
+${WIND_GLSL}
 `;
 
 const f3 = (v: number): string => v.toFixed(4);
@@ -48,7 +49,8 @@ float cardEye = 1.0;
   float h = max(position.y, 0.0);
   float ph = base.x * 0.21 + base.z * 0.17;
   float sway = sin(uTime * 1.7 + ph) * 0.6 + sin(uTime * 2.9 + ph * 1.7) * 0.4;
-  vec3 off = vec3(uWind.x, 0.0, uWind.y) * (sway * h * h * 0.11);
+  ${windSwayGlsl('base.xz', 'sway', 'h * h * 0.11')}
+  vec3 off = vec3(windOff.x, 0.0, windOff.y);
   cardC = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz + off;
   if (aCard.z >= 0.0) {
     float s = sqrt(il.x);
@@ -77,7 +79,7 @@ float cardEye = 1.0;
 const onBeforeCompile = function (this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   applySkyArtFog(shader, this);
   shader.uniforms.uTime = sharedUniforms.uTime;
-  shader.uniforms.uWind = sharedUniforms.uWind;
+  bindWind(shader);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${VERT_PARS}\nvarying vec3 vLeaf;`)
     // the card is placed before the normal is worked out: it needs both
@@ -143,7 +145,7 @@ diffuseColor.a = paint.a;
 
 const depthBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
   shader.uniforms.uTime = sharedUniforms.uTime;
-  shader.uniforms.uWind = sharedUniforms.uWind;
+  bindWind(shader);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${VERT_PARS}\nattribute vec3 color;`)
     .replace('#include <uv_vertex>', `#include <uv_vertex>${VERT_FLOWER}`)

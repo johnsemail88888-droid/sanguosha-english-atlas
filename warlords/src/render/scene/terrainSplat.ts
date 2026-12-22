@@ -7,7 +7,7 @@
 // so every peer builds identical ground. MapData has no explicit road network
 // (see CROSS-AREA note in the report): roads are reconstructed from gates,
 // bridges and quays; an optional `map.roads` list is honoured when present.
-import type { MapData, MapProp } from '../../core/map';
+import { GROUND, GROUND_CELL, terrainHeight, type GroundGrid, type MapData, type MapProp } from '../../core/map';
 import { fbm2, hash2, valueNoise2 } from '../core/noise';
 
 /** Floats per vertex in the splat array: dirt, paving, mud, dryness. */
@@ -263,6 +263,33 @@ export interface GroundSplat {
   size: number;
 }
 
+const useW = [0, 0, 0, 0];
+/**
+ * A map that says what its ground is made of (MapData.ground): grass grows where it says grass, dry where it
+ * says dry, and bare earth stays bare, whatever the height above the water would have painted there.
+ */
+function groundUse(map: MapData, x: number, z: number, splat: Float32Array, o: number): void {
+  const g = map.ground as GroundGrid;
+  useW[0] = useW[1] = useW[2] = useW[3] = 0; // bare, green, dry, reeds
+  const fx = (x + map.size / 2) / GROUND_CELL - 0.5;
+  const fz = (z + map.size / 2) / GROUND_CELL - 0.5;
+  const c0 = Math.floor(fx);
+  const r0 = Math.floor(fz);
+  for (let k = 0; k < 4; k++) {
+    const c = Math.min(g.cols - 1, Math.max(0, c0 + (k & 1)));
+    const r = Math.min(g.rows - 1, Math.max(0, r0 + (k >> 1)));
+    const w = (k & 1 ? fx - c0 : 1 - fx + c0) * (k >> 1 ? fz - r0 : 1 - fz + r0);
+    const m = GROUND[g.mat[r * g.cols + c]];
+    useW[m === 'none' || m === 'wood' ? 0 : m === 'grass' ? 1 : m === 'reed' ? 3 : 2] += w;
+  }
+  const grown = useW[1] + useW[2];
+  const mud = splat[o + 2];
+  const wet = terrainHeight(map, x, z) < map.waterLevel + 0.35;
+  splat[o] = Math.max(splat[o] * (1 - grown), wet ? 0 : useW[0] * 0.95);
+  splat[o + 2] = Math.max(wet ? mud : mud * (1 - grown) * 0.4, useW[3] * 0.85);
+  splat[o + 3] = Math.min(1, splat[o + 3] * 0.35 * useW[1] + useW[2] + useW[3] * 0.4);
+}
+
 /** Evaluate the ground use for every heightfield vertex. Pure and deterministic. */
 export function computeGroundSplat(map: MapData, stamps: GroundStamp[] = groundStamps(map)): GroundSplat {
   const n = map.res + 1;
@@ -314,6 +341,7 @@ export function computeGroundSplat(map: MapData, stamps: GroundStamp[] = groundS
       splat[o + 1] = paving;
       splat[o + 2] = mudAt(h, map.waterLevel, x, z);
       splat[o + 3] = dryness(x, z, h);
+      if (map.ground) groundUse(map, x, z, splat, o);
       // direction is sign-free (a road has no heading): canonical half-plane
       if (fz < 0 || (fz === 0 && fx < 0)) {
         fx = -fx;

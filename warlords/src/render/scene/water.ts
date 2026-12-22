@@ -5,11 +5,12 @@
 // near / below the water level get geometry; per vertex: depth, distance to the
 // shoreline and the shade under hulls and bridges. No extra render passes.
 import * as THREE from 'three';
-import type { MapData } from '../../core/map';
+import type { MapData, MapProp } from '../../core/map';
 import { SKY } from '../palette';
 import { col } from '../core/geo';
 import { sharedUniforms } from '../core/materials';
 import { applySkyArtFog, skyArtFogKey } from '../core/skyArtFog';
+import { WATER_FX_COLOR, WATER_FX_PARS, WATER_FX_SLOPE, bindWaterFx, waterFxKey } from '../react/waterFx';
 
 /** Elevation (rad) the glitter path answers to: the painted sun hangs lower than the key light. */
 const GLITTER_EL = 0.34;
@@ -61,6 +62,7 @@ varying vec3 vWorld;
 #if defined(USE_FOG) && defined(FOG_VERTEX_COLOR)
 varying vec3 vRefl;
 #endif
+${WATER_FX_PARS}
 
 float wHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -92,6 +94,7 @@ void main() {
   vec2 slope = n1.yz * S1 * 0.15 + (n2.yz * S2) * R2 * 0.075 * (1.0 - smoothstep(12.0, 110.0, dist) * 0.8);
   float shoal = smoothstep(0.0, 2.2, vShore);
   slope *= 0.35 + 0.65 * shoal;
+${WATER_FX_SLOPE}
   // seen at a glance only the gentle faces show: no mirror direction dips under the horizon
   slope /= 1.0 + length(slope) / (0.02 + V.y * 0.45);
   vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -132,7 +135,8 @@ void main() {
   float w = 0.035 + 0.0017 * dist;
   float l1 = (1.0 - smoothstep(w * 0.6, w * 1.7, abs(d - 0.26 - 0.13 * sin(t * 0.8 + p.x * 0.11)))) * (0.45 + 0.75 * smoothstep(0.25, 0.6, n2.x));
   float l2 = (1.0 - smoothstep(w * 0.4, w * 1.3, abs(d - 1.15 - 0.22 * sin(t * 0.55 + p.x * 0.07 + 1.7)))) * smoothstep(0.45, 0.75, n1.x * 0.7 + n2.x * 0.45) * 0.45 * smoothstep(5.0, 22.0, dist);
-  float foam = clamp(max(l1 * 0.85, l2), 0.0, 1.0) * (1.0 - smoothstep(90.0, 260.0, dist) * 0.6);
+${WATER_FX_COLOR}
+  float foam = clamp(max(max(l1 * 0.85, l2), min(fxFoam, 0.95)), 0.0, 1.0) * (1.0 - smoothstep(90.0, 260.0, dist) * 0.6);
   c = mix(c, vec3(0.86, 0.84, 0.74), foam);
   // the edge thins out over the wet silt instead of ending in a line
   float edge = smoothstep(-0.15, 0.85, vShore + wob * 0.5);
@@ -150,7 +154,8 @@ const RANGE = new THREE.Color().setRGB(0.022, 0.075, 0.082);
 
 /** Hulls, decks and piers over the water: how dark their reflection lies at (x, z), 0..1. */
 function waterShade(map: MapData): (x: number, z: number) => number {
-  const over = map.props.filter((p) => p.type === 'ship' || p.type === 'bridge' || p.type === 'dock');
+  const over: Pick<MapProp, 'x' | 'z' | 'rot' | 'sx' | 'sz'>[] = map.props.filter((p) => p.type === 'ship' || p.type === 'bridge' || p.type === 'dock');
+  for (const t of map.things ?? []) if (t.type === 'boat' || t.type === 'strawBoat' || t.type === 'ropeBridge') over.push(t);
   return (x, z) => {
     let s = 0;
     for (const p of over) {
@@ -276,8 +281,11 @@ export function buildWater(map: MapData, sunDir: THREE.Vector3): WaterMesh {
     fog: true,
   });
   mat.uniforms.uTime = sharedUniforms.uTime;
-  mat.onBeforeCompile = (shader) => applySkyArtFog(shader, mat);
-  mat.customProgramCacheKey = () => `water_v2${skyArtFogKey()}`;
+  mat.onBeforeCompile = (shader) => {
+    applySkyArtFog(shader, mat);
+    bindWaterFx(shader);
+  };
+  mat.customProgramCacheKey = () => `water_v3${waterFxKey()}${skyArtFogKey()}`;
   const mesh = new THREE.Mesh(g, mat);
   mesh.name = 'water';
   mesh.renderOrder = 2;

@@ -32,6 +32,14 @@ const OF: Partial<Record<PropType, Surface>> = {
 /** Surface at a world point; `ground` = terrain height there. */
 export function surfaceAt(map: MapData, x: number, y: number, z: number, ground: number): Surface {
   if (y - ground < 0.18) return 'earth';
+  for (const t of map.things ?? []) {
+    const c = Math.cos(t.rot);
+    const s = Math.sin(t.rot);
+    const dx = x - t.x;
+    const dz = z - t.z;
+    if (Math.abs(dx * c - dz * s) > t.sx / 2 + 0.4 || Math.abs(dx * s + dz * c) > t.sz / 2 + 0.4) continue;
+    return t.type === 'hay' || t.type === 'strawMan' ? 'leaf' : /Jar|gong|altar|brazier/.test(t.type) ? 'stone' : 'wood';
+  }
   let best: Surface = 'stone';
   let bd = 1.2; // how far outside its footprint a prop still claims the hit (m)
   for (const p of map.props) {

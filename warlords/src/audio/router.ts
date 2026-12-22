@@ -32,6 +32,7 @@ import type { LoopOpts, PlayOpts, SfxHandle } from './sfx';
 import { closestOnSegment, distance } from './spatial';
 import { surfaceIndexFor } from './surfaces';
 import type { Surface, SurfaceIndex } from './surfaces';
+import { ReactSounds } from './react';
 
 export interface SoundSink {
   now(): number;
@@ -129,7 +130,8 @@ const WORLD_HAZARD: readonly [RegExp, LoopName][] = [
 const isTrap = (sub: string): boolean => /trap|lebu|bingliang|mine|hidden/.test(sub);
 
 function hazardLoop(sub: string): LoopName | null {
-  if (isTrap(sub)) return null;
+  // (the ground's own fire is one bed for all of it: audio/react.ts)
+  if (isTrap(sub) || sub === 'blaze' || sub === 'kindle' || sub === 'smoke' || sub === 'steam') return null;
   for (const [re, name] of WORLD_HAZARD) if (re.test(sub)) return name;
   return null;
 }
@@ -253,7 +255,11 @@ export class EventRouter {
   /** short-term combat heat 0..1 (nearby gunfire / explosions / damage) */
   heat = 0;
 
-  constructor(private readonly sink: SoundSink) {}
+  private readonly react: ReactSounds;
+
+  constructor(private readonly sink: SoundSink) {
+    this.react = new ReactSounds(sink);
+  }
 
   /** Forget all per-match state (new ViewSource). */
   reset(): void {
@@ -277,6 +283,7 @@ export class EventRouter {
     this.chain.reset();
     this.nextConfirm.clear();
     this.heat = 0;
+    this.react.reset();
   }
 
   /**
@@ -603,6 +610,8 @@ export class EventRouter {
         this.sink.play(r.name, { pos: ev.pos, variant: r.variant });
         return;
       }
+      case 'react':
+        return this.react.event(ev, (id) => view.get(id), view.map, now);
       case 'gameOver': {
         const won = localId !== null && ev.result.winners.includes(localId);
         this.sink.music(won ? 'victory' : 'defeat');
@@ -924,6 +933,7 @@ export class EventRouter {
       this.sink.loop(`proj:${r.id}`, 'rocket', { pos: posOf(r), keepAlive: 0.15, profile: 'medium', priority: 2 });
     }
 
+    this.react.scan(ents, view.map, lis, now, dt);
     this.zoneAmbience(view, lis);
     this.trackAirdrops(view, now);
 
@@ -935,6 +945,7 @@ export class EventRouter {
       for (const id of this.steps.keys()) if (!alive.has(id)) this.steps.delete(id);
       for (const id of this.lastShotAt.keys()) if (!alive.has(id)) this.lastShotAt.delete(id);
       for (const [k, t] of this.throttles) if (now - t > 30) this.throttles.delete(k);
+      this.react.prune(now);
     }
   }
 

@@ -21,6 +21,8 @@ import { groundVariant } from '../quality';
 import { bakeGroundMap, computeGroundSplat, dryness, FLOW_STRIDE, groundMapAt, groundStamps, ROAD_LATERAL_M, SPLAT_STRIDE, type GroundMap, type GroundSplat } from './terrainSplat';
 import { applySkyArtFog, skyArtFogKey } from '../core/skyArtFog';
 import { displayMap } from './rimShape';
+import { sharedUniforms } from '../core/materials';
+import { GROUND_FX_COLOR, GROUND_FX_EMISSIVE, GROUND_FX_PARS_FRAGMENT, bindGroundFx, groundFxKey } from '../react/groundState';
 
 const DEFAULT_CHUNKS = 4;
 /** What full contact shade leaves of the ground's colour: cool ink, not black. */
@@ -381,13 +383,13 @@ float tNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}${ART_PARS_FRAGMENT}`,
+}${GROUND_FX_PARS_FRAGMENT}${ART_PARS_FRAGMENT}`,
       )
       .replace(
         '#include <color_fragment>',
         lite
           ? `#include <color_fragment>
-diffuseColor.rgb *= 0.93 + 0.14 * tNoise(vWorldPosT.xz * 0.35);`
+diffuseColor.rgb *= 0.93 + 0.14 * tNoise(vWorldPosT.xz * 0.35);${GROUND_FX_COLOR}`
           : `#include <color_fragment>
 #ifndef WORLD_TEX
 {
@@ -397,10 +399,13 @@ diffuseColor.rgb *= 0.93 + 0.14 * tNoise(vWorldPosT.xz * 0.35);`
   float n3 = tNoise(wp * 0.06);
   diffuseColor.rgb *= 0.86 + 0.12 * n1 + 0.08 * n2 + 0.08 * n3;
 }
-#endif${ART_FRAGMENT}`,
-      );
+#endif${ART_FRAGMENT}${GROUND_FX_COLOR}`,
+      )
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${GROUND_FX_EMISSIVE}`);
+    bindGroundFx(shader, true);
+    shader.uniforms.uFxTime = sharedUniforms.uTime;
   };
-  m.customProgramCacheKey = () => `terrain_v6${lite ? '_lite' : ''}${skyArtFogKey()}`;
+  m.customProgramCacheKey = () => `terrain_v6${lite ? '_lite' : ''}${groundFxKey()}${skyArtFogKey()}`;
 }
 
 /** Switch the (shared) terrain material to its textured variant / sample count. */
