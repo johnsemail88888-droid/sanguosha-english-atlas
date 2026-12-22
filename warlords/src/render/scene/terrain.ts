@@ -73,8 +73,10 @@ const PIGMENT = {
   red: [0.46, 0.13, 0.055],
 } as const;
 /** Grass washes (× the painting): cool malachite where it grows lush, straw gold where it is dry. */
-export const GRASS_LUSH = [0.62, 0.90, 0.98] as const;
-export const GRASS_DRY = [1.34, 1.06, 0.58] as const;
+export const GRASS_LUSH = [0.74, 0.91, 0.96] as const;
+export const GRASS_DRY = [1.52, 1.09, 0.58] as const;
+/** Share of the painted grass's saturation kept (it is close to neon under the gold sun). */
+export const GRASS_SAT = 0.72;
 const v3 = (c: readonly number[]): string => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
 
 const ART_PARS_VERTEX = /* glsl */ `
@@ -229,7 +231,7 @@ vec3 gLayer(float layer, vec3 p, vec3 n, vec3 dpx, vec3 dpy, vec4 gm, float dist
   float m = max(smoothstep(0.50, 0.64, gm.g), smoothstep(16.0, 60.0, dist));
   vec3 c = gPair(layer, uv, gx, gy, m, lq);
   // painterly grass is very saturated: pull it toward the warm late-afternoon palette
-  if (layer < 0.5) c = mix(vec3(dot(c, G_LUMA)), c, 0.86);
+  if (layer < 0.5) c = mix(vec3(dot(c, G_LUMA)), c, ${GRASS_SAT.toFixed(2)});
   else if (layer < 1.5) c *= vec3(0.92, 1.0, 1.04);
   return c;
 }

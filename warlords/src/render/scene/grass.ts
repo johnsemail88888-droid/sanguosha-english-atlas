@@ -21,7 +21,7 @@ import { hash2, makeRand } from '../core/noise';
 import { applySkyArtFog, skyArtFogKey } from '../core/skyArtFog';
 import type { PickWorld } from '../camera/pick';
 import { SUN_DIR } from './lights';
-import { CONTACT_TINT, GRASS_DRY as DRY, GRASS_LUSH as LUSH, currentGroundArt, currentGroundBake, onGroundArt, terrainColor } from './terrain';
+import { CONTACT_TINT, GRASS_DRY as DRY, GRASS_LUSH as LUSH, GRASS_SAT, currentGroundArt, currentGroundBake, onGroundArt, terrainColor } from './terrain';
 import { groundMapAt, ROAD_LATERAL_M, splatAt } from './terrainSplat';
 
 /** Tallest stalk (m), seed heads included. */
@@ -370,9 +370,9 @@ export class GrassField {
           const w = Math.min(1, Math.max(0, dry + (broad - 0.5) * 0.9));
           c.copy(art.grassAvg);
           const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
-          c.r = (l + (c.r - l) * 0.86) * mix(LUSH[0], DRY[0], w);
-          c.g = (l + (c.g - l) * 0.86) * mix(LUSH[1], DRY[1], w);
-          c.b = (l + (c.b - l) * 0.86) * mix(LUSH[2], DRY[2], w);
+          c.r = (l + (c.r - l) * GRASS_SAT) * mix(LUSH[0], DRY[0], w);
+          c.g = (l + (c.g - l) * GRASS_SAT) * mix(LUSH[1], DRY[1], w);
+          c.b = (l + (c.b - l) * GRASS_SAT) * mix(LUSH[2], DRY[2], w);
         } else {
           terrainColor(y, (1 - 1 / Math.hypot(1, slope)) * 2.2, x, z, wl, c);
           // skip dirt / rock coloured ground (greenness test)

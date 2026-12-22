@@ -158,7 +158,7 @@ export class PostChain {
     this.composer = new EffectComposer(renderer, this.target);
     this.worldPass = new WorldPass(sky, scene, camera);
     this.composer.addPass(this.worldPass);
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.55, 0.45, 0.92);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.42, 1.0);
     this.composer.addPass(this.bloomPass);
     this.finishPass = new ShaderPass(FinishShader);
     // (the pass tone-maps itself: three must not add its own to the program)
