@@ -10,6 +10,8 @@ import { propColliders } from '../map/props';
 import { dsin } from '../map/noise';
 import { addThings, makeGround } from './things';
 
+/** generateMap(PLAYGROUND_SEED) is this ground: host and clients agree on it through settings.mapSeed alone */
+export const PLAYGROUND_SEED = 0xb0a75;
 export const PLAY_SIZE = 120;
 export const PLAY_WATER = 0;
 export const RIVER_Z = 14;

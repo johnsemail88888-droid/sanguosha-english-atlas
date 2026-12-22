@@ -49,9 +49,28 @@ export function thingColliders(t: MapThing): Collider[] {
   }
 }
 
+/** 铁索: one chain thing for every pair of linked boats, from rail to rail. */
+function chainsOf(things: readonly MapThing[]): MapThing[] {
+  const out: MapThing[] = [];
+  const boats = things.filter((t) => t.type === 'boat' || t.type === 'strawBoat');
+  for (const a of boats) {
+    for (const id of a.links ?? []) {
+      const b = boats.find((t) => t.id === id);
+      if (!b || out.some((c) => c.links!.includes(a.id) && c.links!.includes(b.id))) continue;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const l = Math.sqrt(dx * dx + dz * dz) || 1;
+      const gap = Math.max(1, l - (a.sx + b.sx) / 2 + 1.2);
+      const k = (a.sx / 2 - 0.6 + gap / 2) / l;
+      out.push({ id: `chain:${a.id}:${b.id}`, type: 'chain', x: a.x + dx * k, y: (a.y + b.y) / 2 + 0.5, z: a.z + dz * k, rot: Math.atan2(-dz, dx), sx: gap, sy: 0.3, sz: 0.3, links: [a.id, b.id] });
+    }
+  }
+  return out;
+}
+
 /** Put things on the map (after those already there): their volumes go to MapData.colliders. Before the nav grid is built. */
 export function addThings(map: MapData, things: readonly MapThing[]): void {
-  const added = things.map((t): MapThing => {
+  const added = [...things, ...chainsOf(things)].map((t): MapThing => {
     const cs = thingColliders(t);
     const first = map.colliders.length;
     map.colliders.push(...cs);

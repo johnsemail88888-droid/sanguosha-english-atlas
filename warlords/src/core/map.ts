@@ -76,7 +76,8 @@ export type ThingType =
   | 'altar' // 祭坛: drum for 3 s, the wind turns 20 s later (借东风)
   | 'qin' // 空城计
   | 'gate'
-  | 'dam';
+  | 'dam'
+  | 'chain'; // between two linked boats; made by addThings from `links` (a map never places one)
 
 /** Something that reacts, breaks or answers F. Same frame as MapProp (boat / dock / bridge: y = deck top). */
 export interface MapThing {

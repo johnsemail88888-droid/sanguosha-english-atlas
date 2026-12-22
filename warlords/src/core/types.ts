@@ -398,6 +398,9 @@ export interface EventRouting {
   privateTo?: EntityId;
 }
 
+/** What did it when nobody's hand did (docs/REACTIONS.md) */
+export type ElementCause = 'fire' | 'shock' | 'fall' | 'smoke';
+
 export type ReactKind =
   | 'ignite' // a thing or a patch caught fire
   | 'douse' // water met fire: steam
@@ -432,6 +435,7 @@ export type GameEvent = EventRouting &
         blocked?: 'dodge' | 'armor' | 'invuln' | 'shield' | 'nullify' | 'redirect';
         /** dealt by `src`'s soldier / turret / summon, not by his own hand (absent: his own) */
         squad?: true;
+        cause?: ElementCause;
         /** this hit used up the last of the target's shield */
         broke?: true;
       }
@@ -450,10 +454,15 @@ export type GameEvent = EventRouting &
     /** `dur`: seconds it lasts (an 'on' event of a timed status; nameplates count it down) */
     | { t: 'status'; target: EntityId; status: StatusId; on: boolean; dur?: number }
     | { t: 'heal'; target: EntityId; amount: number; src?: EntityId }
-    | { t: 'downed'; target: EntityId; src?: EntityId }
+    /**
+     * `cause` (here and on 'death' / 'hit'): an element did it, and an element has no name on it: `src` /
+     * `killer` are then missing for everybody but the one who lit it (his own copy is privateTo him).
+     * `arrow`: shot with rounds pulled out of straw — the hero they belonged to (还你的箭)
+     */
+    | { t: 'downed'; target: EntityId; src?: EntityId; cause?: ElementCause; arrow?: EntityId }
     /** `squad`: his own soldier bandaged him (战场急救); `recall`: called back from death at his 魂幡 (招魂) */
     | { t: 'revived'; target: EntityId; by?: EntityId; squad?: boolean; recall?: boolean }
-    | { t: 'death'; target: EntityId; killer?: EntityId; kind: EntityKind; role?: RoleId; heroId?: string; name?: string }
+    | { t: 'death'; target: EntityId; killer?: EntityId; cause?: ElementCause; arrow?: EntityId; kind: EntityKind; role?: RoleId; heroId?: string; name?: string }
     | { t: 'pickup'; who: EntityId; item: string }
     | { t: 'itemUse'; who: EntityId; item: string; pos?: Vec3; target?: EntityId }
     | { t: 'reward'; who: EntityId; kind: 'rebelKill' | 'lordPenalty' | 'bounty'; items?: string[] }
@@ -461,7 +470,7 @@ export type GameEvent = EventRouting &
     | { t: 'airdrop'; pos: Vec3; id: EntityId }
     | { t: 'claim'; who: EntityId; role: RoleId }
     /** the elements at work (sim/react): one-shot cues; the lasting state is in 'thing' / 'hazard' entities */
-    | { t: 'react'; k: ReactKind; pos: Vec3; id?: EntityId; src?: EntityId; /** windWarn / windTurn: where to */ yaw?: number }
+    | { t: 'react'; k: ReactKind; pos: Vec3; id?: EntityId; src?: EntityId; /** windWarn / windTurn: where to */ yaw?: number; /** 'shock' in water: seconds until it strikes (the 0.6 s warning) */ delay?: number }
     /** `target` / `why`: 指认 lines (ACCUSE_CHAT, VOUCH_CHAT) name a hero and say what the speaker saw */
     | { t: 'quickchat'; who: EntityId; id: string; target?: EntityId; why?: AccuseWhy }
     /** 密诏 read: public without `role` (everyone sees who read whom); the reader's own copy (privateTo) carries it */

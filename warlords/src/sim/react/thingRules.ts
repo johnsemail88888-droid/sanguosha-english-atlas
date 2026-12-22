@@ -81,6 +81,7 @@ export class ThingRules {
       }
     }
     for (const t of this.list) {
+      if (t.map.type === 'chain') continue;
       for (const id of t.map.links ?? []) {
         const o = byId.get(id);
         if (!o || o === t || t.links.includes(o)) continue;

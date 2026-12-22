@@ -742,4 +742,5 @@ const BUILD: Record<MapThing['type'], (k: Kit) => void> = {
   waterJar: (k) => jar(k, false),
   oilJar: (k) => jar(k, true),
   crate, tent, banner, ropeBridge, gong, altar, qin, gate, dam,
+  chain: () => {}, // drawn by ChainField
 };

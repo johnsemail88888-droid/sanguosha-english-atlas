@@ -110,5 +110,6 @@ export const THINGS: Record<ThingType, ThingDef> = {
   altar: { mat: 'stone', nameZh: '祭坛', nameEn: 'Altar', hp: Infinity, use: 3, useZh: '擂鼓借东风', useEn: 'Drum for the east wind' },
   qin: { mat: 'wood', nameZh: '琴', nameEn: 'Qin', hp: 60, use: 0.5, useZh: '抚琴', useEn: 'Play' },
   gate: { mat: 'wood', nameZh: '城门', nameEn: 'Gate', hp: Infinity, use: 0.4, useZh: '开关城门', useEn: 'Open / close' },
+  chain: { mat: 'iron', nameZh: '铁索', nameEn: 'Chain', hp: 150 },
   dam: { mat: 'wood', nameZh: '堤坝', nameEn: 'Dam', hp: 800 },
 };
