@@ -23,6 +23,10 @@ export const GUN_SOUNDS: readonly GunSound[] = [
   'tesla',
 ];
 
+/** The six guns with a voice of their own (recipes/famous.ts). */
+export const FAMOUS = ['zhuge', 'qinglong', 'zhangba', 'fangtian', 'qilin', 'guanshi'] as const;
+export type FamousGun = (typeof FAMOUS)[number];
+
 const GUN_NAME_RULES: readonly [RegExp, GunSound][] = [
   [/tesla|taiping|lightning|thunder|zap/, 'tesla'],
   [/flame|zhuque|napalm|incendiar/, 'flamer'],
@@ -62,6 +66,20 @@ export function gunSoundOf(weaponId: string | undefined): GunSound {
   res ??= 'rifle';
   gunCache.set(weaponId, res);
   return res;
+}
+
+/** The recipe a gun plays: its own for the six famous ones (recipes/famous.ts), else its family's. */
+export function gunVoiceOf(weaponId: string | undefined): string {
+  return weaponId && (FAMOUS as readonly string[]).includes(weaponId) ? weaponId : gunSoundOf(weaponId);
+}
+
+/** seconds without a shot after which the next one opens a fight again */
+export const OPENING_PAUSE = 0.5;
+
+/** Rounds left (this shot included) from which a magazine sounds hollow: the last five, or the last quarter of a small one. */
+export function isHollow(weaponId: string | undefined, left: number): boolean {
+  const size = weaponId ? (WEAPON_BY_ID[weaponId]?.magSize ?? 0) : 0;
+  return size >= 8 && left > 0 && left <= Math.min(5, Math.ceil(size / 4));
 }
 
 /** Weapon whose hits arc to extra targets (the sim emits one extra `shot` per jump). */

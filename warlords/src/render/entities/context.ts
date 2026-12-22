@@ -38,6 +38,8 @@ export interface EntityCtx {
    * for orbit / free cameras: characters between the camera and it fade out.
    */
   focusPos?: THREE.Vector3 | null;
+  /** the camera is a hero's eye (first person): nobody at arm's length fades */
+  eye?: boolean;
   /** normalised camera forward (screen-coverage fade of your own squad) */
   camDir?: THREE.Vector3 | null;
   /** never near-camera faded: the downed ally the local hero is reviving (kneeling right beside him) */

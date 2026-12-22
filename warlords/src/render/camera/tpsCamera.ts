@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import type { Vec3 } from '../../core/math';
 import { clamp, dirFromYawPitch, lerpAngle, rightFromYaw, wrapAngle } from '../../core/math';
 import { cameraRig, CAM_DISTANCE, CAM_PIVOT_HEIGHT, CAM_PIVOT_HEIGHT_DOWNED, CAM_SHOULDER } from '../../sim/aim';
+import { CameraLeads } from './leads';
 import type { PickWorld } from './pick';
 
 export const CAM_UP = CAM_PIVOT_HEIGHT;
@@ -124,9 +125,9 @@ export class CameraShake {
     this.kickYaw *= k;
   }
 
-  /** offsets: [pitch, yaw, roll] radians, [x, y] metres */
-  sample(): { pitch: number; yaw: number; roll: number } {
-    const s = this.trauma * this.trauma;
+  /** offsets: [pitch, yaw, roll] radians; `scale` 0..1 on the shaking (画面晃动), never on the recoil kick */
+  sample(scale = 1): { pitch: number; yaw: number; roll: number } {
+    const s = this.trauma * this.trauma * scale;
     const t = this.t;
     return {
       pitch: s * 0.05 * Math.sin(t * 41.3 + 1.1) * Math.cos(t * 23.1) + this.kickPitch,
@@ -146,6 +147,10 @@ const _look = new THREE.Vector3();
 export class TpsCameraRig {
   readonly camera: THREE.PerspectiveCamera;
   readonly shake = new CameraShake();
+  /** landing dip, sprint FOV, dodge lean of the local hero (./leads.ts); at rest otherwise */
+  readonly leads = new CameraLeads();
+  /** 画面晃动 (settings.cameraMotion): 0..1 on shake, dips, lean and the sprint's wider view */
+  motion = 1;
   mode: CameraMode = 'orbit';
   baseFov = 75;
   /** current ADS zoom factor applied to the FOV (1 = none) */
@@ -345,19 +350,22 @@ export class TpsCameraRig {
     return this.zoom;
   }
 
-  /** Write the pose (+shake) into the three.js camera. */
+  /** Write the pose (+shake and leads) into the three.js camera. */
   apply(dt: number): void {
     this.shake.update(dt);
-    const s = this.shake.sample();
+    const m = this.motion;
+    const s = this.shake.sample(m);
+    const roll = s.roll + this.leads.roll * m;
+    const y = this.pos.y - this.leads.dip * m;
     const cam = this.camera;
-    cam.position.copy(this.pos);
+    cam.position.set(this.pos.x, y, this.pos.z);
     const yaw = this.yaw + s.yaw;
     const pitch = clamp(this.pitch + s.pitch, -1.55, 1.55);
     const d = dirFromYawPitch(yaw, pitch);
-    _look.set(this.pos.x + d.x, this.pos.y + d.y, this.pos.z + d.z);
-    cam.up.set(Math.sin(s.roll) * Math.cos(yaw), Math.cos(s.roll), -Math.sin(s.roll) * Math.sin(yaw));
+    _look.set(this.pos.x + d.x, y + d.y, this.pos.z + d.z);
+    cam.up.set(Math.sin(roll) * Math.cos(yaw), Math.cos(roll), -Math.sin(roll) * Math.sin(yaw));
     cam.lookAt(_look);
-    const fov = clamp(this.baseFov / Math.max(1, this.zoom), 8, 110);
+    const fov = clamp((this.baseFov + this.leads.fov * m) / Math.max(1, this.zoom), 8, 110);
     if (Math.abs(cam.fov - fov) > 1e-3) {
       cam.fov = fov;
       cam.updateProjectionMatrix();

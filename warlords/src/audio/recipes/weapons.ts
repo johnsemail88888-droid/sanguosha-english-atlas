@@ -8,6 +8,7 @@ import { perc, sweep } from '../dsp';
 import type { NoiseColor } from '../dsp';
 import type { Voice } from '../voice';
 import { bell, burst, crackles, pluck, saturator, tone, whoosh } from './common';
+import { FAMOUS_RECIPES, ownGun } from './famous';
 import { clamp } from './types';
 import type { Recipe, RecipeOpts } from './types';
 
@@ -192,11 +193,13 @@ const gunCrossbow: Recipe = (v, o) => {
 const gunMelee: Recipe = (v, o) => {
   const t = v.t;
   const P = o.pitch;
-  whoosh(v, { lo: 320 * P, hi: 1900 * P, dur: 0.3, peak: 0.75, q: 1.4 });
-  whoosh(v, { lo: 160 * P, hi: 520 * P, dur: 0.28, peak: 0.35, q: 0.8, color: 'brown' });
+  // (your own swing answers the press: it is in full cry within 60 ms)
+  const dur = o.local ? 0.19 : 0.26;
+  whoosh(v, { lo: 420 * P, hi: 2600 * P, dur, peak: 1.9, q: 1.1 });
+  whoosh(v, { lo: 180 * P, hi: 620 * P, dur: dur * 0.95, peak: 0.95, q: 0.8, color: 'brown' });
   if (o.flavor !== 'light') {
     // faint blade ring
-    bell(v, { freq: 2100 * P, ratios: [1, 1.48, 2.3], levels: [0.5, 0.35, 0.2], decays: [0.35, 0.25, 0.15], start: t + 0.05, peak: 0.05, attack: 0.02 });
+    bell(v, { freq: 2100 * P, ratios: [1, 1.48, 2.3], levels: [0.5, 0.35, 0.2], decays: [0.35, 0.25, 0.15], start: t + 0.05, peak: 0.12, attack: 0.02 });
   }
 };
 
@@ -239,6 +242,14 @@ export const GUN_RECIPES: Record<string, Recipe> = {
   tesla: gunTesla,
   flamer: gunFlamer,
 };
+
+for (const [id, r] of Object.entries(FAMOUS_RECIPES)) {
+  GUN_RECIPES[id] = (v, o) => {
+    r(v, o);
+    ownGun(v, o);
+    flavorLayer(v, o);
+  };
+}
 
 export const gun: Recipe = (v, o) => (GUN_RECIPES[o.variant] ?? gunRifle)(v, o);
 

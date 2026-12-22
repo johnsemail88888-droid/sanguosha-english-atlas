@@ -168,7 +168,7 @@ describe('EventRouter: gunfire', () => {
     router.handle([{ t: 'melee', src: 1, pos: { x: 0, y: 1.5, z: 0 }, dir: { x: 0, y: 0, z: -1 }, range: 2, arc: 60 }], view);
     router.handle([shot(1, 'qinglong', { x: 0, y: 1.5, z: 0 }, { x: 0, y: 1, z: -30 }, 7)], view);
     const guns = sink.named('gun');
-    expect(guns.filter((g) => g.o.variant === 'rifle')).toHaveLength(1);
+    expect(guns.filter((g) => g.o.variant === 'qinglong')).toHaveLength(1);
     expect(guns.filter((g) => g.o.variant === 'melee')).toHaveLength(1);
   });
 

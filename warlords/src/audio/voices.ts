@@ -212,6 +212,7 @@ export const THROTTLE_RULES: Record<string, ThrottleRule> = {
   explosion: { minGap: 0.04, maxConcurrent: 4 },
   lightning: { minGap: 0.1, maxConcurrent: 2 },
   footstep: { minGap: 0.03, maxConcurrent: 6 },
+  'footstep:hero': { minGap: 0.01, maxConcurrent: 8 },
   reload: { minGap: 0.02, maxConcurrent: 4 },
   /** per-shot pump / bolt cycling (kept apart from reload scripts) */
   action: { minGap: 0.05, maxConcurrent: 2 },

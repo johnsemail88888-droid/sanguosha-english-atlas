@@ -131,6 +131,7 @@ export function mountGameView(container: HTMLElement, viewSource: ViewSource, op
     if (!r || !v) return;
     const f = input.sample(r);
     v.pushInput(f);
+    if (f.actions.some((a) => a.a === 'melee')) r.strike();
     v.update(dt);
     r.frame(dt);
     onFrame?.(dt);

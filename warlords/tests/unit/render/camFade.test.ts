@@ -136,4 +136,12 @@ describe('cameraFadeTarget at 0.8 / 1.5 / 2.5 / 4 m from the camera', () => {
     expect(cameraFadeTarget(eye, null, beside(2), 2.6, 1.05)).toBe(0);
     expect(cameraFadeTarget(eye, null, beside(2), 2.6, 0.45)).toBeGreaterThan(0);
   });
+
+  it('first person: whoever stands at arm’s length is solid, only a body around the eye goes', () => {
+    const fp = (d: number, squad = false): number => cameraFadeTarget(eye, null, beside(d), 1.8, 0.45, { eye: true, squad });
+    expect(fp(0.9)).toBe(1);
+    expect(fp(0.5)).toBe(0);
+    // your own soldiers still make way
+    expect(fp(1.4, true)).toBe(0);
+  });
 });

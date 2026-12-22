@@ -50,6 +50,7 @@ export const CONTROLS: readonly ControlRow[] = [
   { keys: ['G'], zh: '主公技（仅主公）', en: 'Lord skill (Lord only)' },
   { keys: ['F'], zh: '拾取 / 打开锦囊 / 按住救援 / 倒地时呼救', en: 'Pick up / open chest / hold to revive / call for help when downed' },
   { keys: ['1', '2'], zh: '切换主 / 副武器（或滚轮）', en: 'Primary / secondary weapon (or wheel)' },
+  { keys: ['3', '侧键'], zh: '白刃：挥砍，也能砍断绳子和铁索（弹匣打空、敌人贴身时，左键自己会砍）', en: 'Blade: a cut, also through ropes and chains (with an empty magazine and somebody at arm\'s length LMB does it by itself)' },
   { keys: ['4', '5', '6', '7'], zh: '使用锦囊栏', en: 'Use item slots' },
   { keys: ['X + 4–7'], zh: '丢弃该栏锦囊（按住 X 再按数字键）', en: 'Discard that card (hold X, then press the slot key)' },
   { keys: ['Z', 'X', 'C', 'V'], zh: '部曲：跟随 / 驻守 / 进攻 / 冲锋', en: 'Squad: follow / hold / attack / charge' },

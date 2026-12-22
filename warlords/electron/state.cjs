@@ -80,6 +80,7 @@ const REMOTE_SETTINGS = {
   gyroGain: isNum,
   invertY: isBool,
   fov: isNum,
+  cameraMotion: isNum,
   quality: oneOf('potato', 'low', 'medium', 'high', 'ultra'),
   qualityAuto: isBool,
   autoAdjust: isBool,

@@ -517,7 +517,7 @@ describe('weapons', () => {
     const carbine = timeToKill(WEAPON_BY_ID.carbine, 400);
     expect(carbine).toBeGreaterThan(2.3);
     expect(carbine).toBeLessThan(2.7);
-    const rows = WEAPONS.filter((w) => !w.id.startsWith('troop_') && !w.id.startsWith('npc_') && w.id !== 'turret_smg').map((w) => ({
+    const rows = WEAPONS.filter((w) => !w.id.startsWith('troop_') && !w.id.startsWith('npc_') && w.id !== 'turret_smg' && w.id !== 'hero_blade').map((w) => ({
       id: w.id,
       class: w.class,
       rarity: w.rarity,

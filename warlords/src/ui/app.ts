@@ -102,6 +102,8 @@ export interface GameHandle {
   aimTarget?(): number | null;
   /** Optional: every predicted local shot (the crosshair's bloom); returns the unsubscribe. */
   onLocalFire?(cb: (weaponId: string) => void): () => void;
+  /** the trigger would swing the blade now (empty magazine, somebody at arm's length): the fire button shows it */
+  bladeReady?(): boolean;
 }
 
 /** The 3D view's live performance numbers (render/renderer.ts PerfSnapshot). */

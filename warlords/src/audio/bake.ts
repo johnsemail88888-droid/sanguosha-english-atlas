@@ -4,7 +4,7 @@
 // Live synthesis stays the fallback until (and unless) a sample is baked.
 import type { SfxName } from './catalog';
 import { SFX } from './catalog';
-import { GUN_SOUNDS } from './classify';
+import { FAMOUS, GUN_SOUNDS } from './classify';
 import { kitFor } from './dsp';
 import { offlineContextCtor } from './env';
 import { cymbal, gong, rim, smallDrum, taiko, woodblock } from './recipes/instruments';
@@ -63,6 +63,14 @@ export function defaultBakePlan(sampleRate: number, variants = 3): BakeJob[] {
       jobs.push(sfxJob('gun', g, 'N', hi, sec));
       if (k < 2) jobs.push(sfxJob('gun', g, 'F', lo, sec + 0.4));
       jobs.push(sfxJob('gun', g, 'L', hi, sec));
+    }
+    // the famous six: fewer takes (one gun in a match each)
+    if (k < 2) {
+      for (const g of FAMOUS) {
+        const sec = g === 'qilin' ? 2.3 : 1.5;
+        jobs.push(sfxJob('gun', g, 'L', hi, sec), sfxJob('gun', g, 'N', hi, sec));
+        if (k === 0) jobs.push(sfxJob('gun', g, 'F', lo, sec));
+      }
     }
     for (const m of ['flesh', 'dirt', 'stone', 'wood', 'metal', 'water', 'soft', 'shield', 'armor']) jobs.push(sfxJob('impact', m, 'N', hi, 0.6));
     for (const f of ['dirt', 'stone', 'wood', 'water', 'hoof', 'land']) jobs.push(sfxJob('footstep', f, 'N', lo, 0.3));

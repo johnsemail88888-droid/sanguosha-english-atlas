@@ -165,6 +165,11 @@ export const TOUCH_CSS = /* css */ `
   .sg-touch .eye { top: calc(var(--t0) + ${b(0.72)} + 6px); }
 }
 @media (min-width: 761px) and (max-height: 345px) { .sg-touch .eye { top: var(--t0); } }
+/* the trigger would strike: a small blade on its corner, the ring brighter */
+.sg-touch .blade-tag { position: absolute; right: -4%; top: -4%; width: 38%; height: 38%; display: none; align-items: center; justify-content: center; border-radius: 50%; background: #f4e6c8; color: #7a1d12; box-shadow: 0 0 0 2px rgba(30, 10, 5, 0.6); }
+.sg-touch .blade-tag svg { width: 74%; height: 74%; }
+.sg-touch .blade .blade-tag { display: flex; }
+.sg-touch .tbtn.blade { border-color: #fff0d0; }
 /* left hand: the second fire button over the stick, the squad's order and the marker beside it */
 .sg-touch .fire-l { width: ${b(1.2)}; height: ${b(1.2)}; left: ${b(0.2)}; top: calc(100% - var(--stick-h) - 64px - ${b(1.2)}); background: rgba(150, 30, 20, 0.42); border-color: #ffb08a; }
 .sg-touch .order { left: ${b(1.65)}; top: calc(100% - var(--stick-h) - 64px - ${b(0.86)}); width: ${b(0.86)}; height: ${b(0.86)}; background: rgba(46, 139, 87, 0.45); }

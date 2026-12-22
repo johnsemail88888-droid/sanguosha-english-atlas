@@ -144,12 +144,14 @@ export const KEY_MAP: Readonly<Record<string, ActionKey>> = {
   KeyF: { kind: 'action', action: { a: 'interact' } },
   Digit1: { kind: 'action', action: { a: 'weapon', slot: 0 } },
   Digit2: { kind: 'action', action: { a: 'weapon', slot: 1 } },
+  Digit3: { kind: 'action', action: { a: 'melee' } },
   Digit4: { kind: 'action', action: { a: 'item', slot: 0 } },
   Digit5: { kind: 'action', action: { a: 'item', slot: 1 } },
   Digit6: { kind: 'action', action: { a: 'item', slot: 2 } },
   Digit7: { kind: 'action', action: { a: 'item', slot: 3 } },
   Numpad1: { kind: 'action', action: { a: 'weapon', slot: 0 } },
   Numpad2: { kind: 'action', action: { a: 'weapon', slot: 1 } },
+  Numpad3: { kind: 'action', action: { a: 'melee' } },
   Numpad4: { kind: 'action', action: { a: 'item', slot: 0 } },
   Numpad5: { kind: 'action', action: { a: 'item', slot: 1 } },
   Numpad6: { kind: 'action', action: { a: 'item', slot: 2 } },
@@ -651,6 +653,10 @@ export class InputController implements InputSink {
       else if (e.button === 2) this.state.setMouseButton('ads', true);
       else if (e.button === 1) {
         this.state.pushAction({ a: 'mark' });
+        e.preventDefault();
+      } else if (e.button === 3 || e.button === 4) {
+        // a thumb button: the blade (the browser's back / forward must not leave the match)
+        this.state.pushAction({ a: 'melee' });
         e.preventDefault();
       }
     });

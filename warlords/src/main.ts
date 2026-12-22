@@ -88,6 +88,7 @@ function mountGame(container: HTMLElement, view: ViewSource, session: GameSessio
     aimAids: () => handle.renderer?.aimAids() ?? null,
     aimTarget: () => handle.renderer?.aimTarget() ?? null,
     onLocalFire: (cb) => handle.onLocalFire(cb),
+    bladeReady: () => handle.renderer?.bladeReady ?? false,
     dispose: () => {
       offDebug?.();
       offProgress();

@@ -1,5 +1,7 @@
 // GameEvent → visuals. The renderer drains the ViewSource once per frame and
 // passes the batch here (then re-emits it to HUD / audio subscribers).
+import { BLADE_ARC, BLADE_REACH as BLADE_RANGE } from '../../sim/blade';
+import { hitDirection } from './hitDir';
 import * as THREE from 'three';
 import type { EntityId, GameEvent, RoleId } from '../../core/types';
 import { ITEM_BY_ID, ROLE_BY_ID, WEAPON_BY_ID } from '../../data';
@@ -70,6 +72,8 @@ export interface EventVfxDeps {
    * muzzle / tracer. Shots of other weapons / abilities never match.
    */
   consumePredictedShot: (weaponId: string) => boolean;
+  /** The same for a 'melee' of the local hero (his stroke was drawn when he pressed). */
+  consumePredictedSwing?: () => boolean;
   lang: Lang;
   time: number;
   camPos: THREE.Vector3;
@@ -79,6 +83,7 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _d = new THREE.Vector3();
 let lastRemoteLight = 0;
+const _hd = { x: 0, z: 0 };
 
 export function handleEvents(evs: readonly GameEvent[], deps: EventVfxDeps): void {
   const { fx, entities } = deps;
@@ -135,7 +140,7 @@ export function handleEvents(evs: readonly GameEvent[], deps: EventVfxDeps): voi
             if (ev.dtype === 'fire') fx.burst(p, { count: 5, tex: PT.flame, color: FX_COLORS.fire, speed: [0.5, 2], up: 1, life: [0.3, 0.5], size: [0.2, 0.4], gravity: -2 });
             if (ev.dtype === 'thunder') fx.burst(p, { count: 8, tex: PT.spark, color: FX_COLORS.thunder, speed: [2, 6], life: [0.15, 0.3], size: [0.05, 0.02], stretch: 0.04 });
             if (ev.dtype === 'zone') fx.burst(p, { count: 3, tex: PT.flame, color: C(2.2, 0.4, 0.1), speed: [0.5, 1.5], up: 1, life: [0.3, 0.5], size: [0.2, 0.4], gravity: -2 });
-            tv?.onHit();
+            tv?.onHit(hitDirection(ev, evs, (id) => entities.character(id)?.last, _hd), ev.amount, !!ev.head, ev.target === deps.localId);
           }
           break;
         }
@@ -143,6 +148,7 @@ export function handleEvents(evs: readonly GameEvent[], deps: EventVfxDeps): voi
           fx.explosion(_a.set(ev.pos.x, ev.pos.y, ev.pos.z), ev.radius, ev.kind);
           break;
         case 'melee': {
+          if (ev.src === deps.localId && ev.range === BLADE_RANGE && ev.arc === BLADE_ARC && deps.consumePredictedSwing?.()) break;
           const v = entities.character(ev.src);
           v?.onMelee();
           const yaw = Math.atan2(-ev.dir.x, -ev.dir.z);
