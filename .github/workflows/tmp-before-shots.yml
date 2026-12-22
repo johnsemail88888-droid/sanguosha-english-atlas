@@ -71,7 +71,7 @@ jobs:
             await f.locator('.sg-select:not(.waiting) .grid .sg-hcard').first().waitFor({ timeout: 120000 });
             await f.locator('.sg-select .grid .sg-hcard').first().click();
             await p.screenshot({ path: test.info().outputPath('trial-select.png') });
-            await f.locator('.detail-actions .sg-btn').click();
+            await f.locator('.detail-actions .sg-btn').click({ timeout: 5000 }).catch(() => undefined); // (a slow machine: the countdown locks it in)
             await f.locator('.sg-touch .fire').waitFor({ timeout: 300000 });
             await p.waitForTimeout(8000);
             const x = f.locator('.hud-guide .gd-x');

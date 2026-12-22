@@ -36,7 +36,7 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud.touch .hud-left { left: calc(var(--sx) + max(var(--stick-x) + 62px, min(50% - var(--sx) - var(--barw) / 2, 100% - 2 * var(--sx) - ${b(4.72)} - var(--barw)))); transform: none; bottom: calc(${b(0.95)} + 14px + var(--sb)); }
 .sg-hud.touch .hud-vitals { width: var(--barw); }
 /* pickup lines: right of the marker button, short of the crosshair */
-.sg-hud.touch .hud-pickups { left: calc(${b(3.56)} + var(--sx)); max-width: calc(50% - ${b(3.56)} - var(--sx) - 32px); bottom: calc(var(--stick-top) + 6px + var(--sb)); }
+.sg-hud.touch .hud-pickups { left: calc(${b(3.56)} + var(--sx)); max-width: calc(50% - ${b(3.56)} - var(--sx) - 32px); bottom: calc(${b(0.95)} + 88px + var(--sb)); }
 .sg-hud.touch .hud-overlay-slot.score { padding-left: calc(8px + var(--sx)); padding-right: calc(${b(3.3)} + var(--sx)); }
 /* a row of the pickup list says it already */
 .sg-hud.touch.loot-open .hud-interact { display: none; }
