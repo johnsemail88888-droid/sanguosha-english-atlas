@@ -31,8 +31,8 @@ export const SUSTAINED_HARM = 90;
  */
 export const OPENING_CALM = 60;
 const OPENING_PROVOKE = 0.5;
-/** A feud: a commander's own hand dealt a hero this much lately … (≈ 2 carbine hits) */
-export const FEUD_DEALT = 30;
+/** A feud: a commander's own hand dealt a hero this much lately (≈ 4 carbine hits: three stray ones are forgiven, C3-3) … */
+export const FEUD_DEALT = 75;
 /** … or he took this much from him; and his soldiers stay in it this long (s) after */
 export const FEUD_HURT = 60;
 export const FEUD_TIME = 8;

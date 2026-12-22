@@ -339,7 +339,7 @@ removed). Mounts: offensive −1 马 赤兔/大宛/紫骍 (+30–40 % speed); de
   (d) heroes whose **known** role is hostile to the commander's role (e.g. revealed rebels for the
   Lord's troops). That holds for a commander whose own role is public. **A hidden role is never read**,
   neither the commander's nor anybody's: his soldiers and turrets engage another hero's side only on his
-  order or mark, in a feud (`World.feud`: he dealt that hero ≥ 30 by his own hand, or took ≥ 60 from
+  order or mark, in a feud (`World.feud`: he dealt that hero ≥ 75 by his own hand, or took ≥ 60 from
   him, in the last 8 s), or to answer soldiers who shoot at them. An idle player's squad does exactly the
   same whatever card he holds (`tests/unit/ai/squadTell.test.ts`); it used to open fire on the Lord by
   itself when he was a rebel. For public commanders one stray hit on a hero on their side is no reason
