@@ -44,6 +44,7 @@ import { ElementTricks, NOTICE, curious, heedElements } from './elements';
 import type { Escape } from './elements';
 import { UNIT_KINDS, aimPointOf, dist2d, hasLineOfSight, hazardEscape, isTargetable } from './perception';
 import { RoleStrategy, clampIntoZone, pressure } from './strategy';
+import { mapTempo } from './tempo';
 import { Witness } from './witness';
 import { AdsTracker, BurstControl, LOCK_DODGE, RECOIL_COMP, kickBlend, launcherTooClose, lockedRocketAt, onTarget, plantsFeet, sidearmInside, sightsReady, wantsAds } from './weaponUse';
 
@@ -912,7 +913,7 @@ export class HeroBot implements BotBrain, BotView {
     const avoid = this.role === 'rebel' && !this.strategy!.pushing(this) ? this.crownsNear(140) : [];
     const consider = (e: Entity, maxD: number): void => {
       if ((this.lootBlacklist.get(e.id) ?? 0) > now) return;
-      for (const c of avoid) if (dist2d(c, e.pos) < 62) return;
+      for (const c of avoid) if (dist2d(c, e.pos) < 62 * mapTempo(sim.map)) return;
       const d = dist2d(e.pos, self.pos);
       if (d > maxD || Math.abs(e.pos.y - self.pos.y) > 4) return;
       const v = lootValue(e, self, this.role);
@@ -1042,6 +1043,12 @@ export class HeroBot implements BotBrain, BotView {
       const l = Math.hypot(mv.x, mv.z) || 1;
       mv = { x: mv.x / l, z: mv.z / l };
       if (this.hazardDir.jump) jump = true;
+      if (this.hazardDir.run) {
+        // turn round and leg it: no shooting over the shoulder
+        this.aimer.face(self, Math.atan2(-this.hazardDir.x, -this.hazardDir.z), dt, 0.08);
+        aimed = true;
+        sprint = true;
+      }
     }
     // the elements: a lantern to shoot, straw to rob, a blaze not to walk into
     let tricking = false;

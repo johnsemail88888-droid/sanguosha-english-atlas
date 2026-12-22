@@ -6,7 +6,7 @@
 // rob the straw; and fall for a straw man in the distance.
 import type { Vec3 } from '../../core/math';
 import type { Rng } from '../../core/rng';
-import { BTN_FIRE, BTN_INTERACT } from '../../core/types';
+import { BTN_ADS, BTN_FIRE, BTN_INTERACT } from '../../core/types';
 import type { BotDifficulty, Entity, EntityId, InputFrame } from '../../core/types';
 import type { SimApi } from '../api';
 import { maxReserve, usesAmmo } from '../defs';
@@ -16,6 +16,7 @@ import { MATERIALS } from '../react/materials';
 import type { Reactions } from '../react/reactions';
 import { revealedTo } from '../status';
 import type { World } from '../world';
+import type { MapThing } from '../../core/map';
 import { footprintDist, isDeck, touches } from '../react/thingRt';
 import type { ThingRt } from '../react/thingRt';
 import { GONG_RANGE, QIN_RANGE } from '../react/thingRules';
@@ -95,7 +96,7 @@ function bridgeEscape(r: Reactions, self: Entity): Escape | null {
     const uz = -Math.sin(t.map.rot);
     const along = (self.pos.x - t.map.x) * ux + (self.pos.z - t.map.z) * uz + (self.vel.x * ux + self.vel.z * uz) * 0.6;
     const s = along >= 0 ? 1 : -1;
-    return { x: ux * s, z: uz * s };
+    return { x: ux * s, z: uz * s, run: true };
   }
   return null;
 }
@@ -109,6 +110,8 @@ export interface Escape {
   z: number;
   /** over the bulwark */
   jump?: boolean;
+  /** for his life: sprint */
+  run?: boolean;
 }
 
 /**
@@ -227,7 +230,7 @@ export function curious(sim: SimApi, self: Entity): Vec3 | null {
 // ── hero bots ───────────────────────────────────────────────────────────────
 type Plan =
   /** shoot this thing until it goes (lamp, basin, bridge, chain); `why` is asked again while he shoots */
-  | { kind: 'shoot'; t: ThingRt; at: Vec3; since: number; until: number; why?: () => boolean }
+  | { kind: 'shoot'; t: ThingRt; at: Vec3; since: number; until: number; why?: () => boolean; /** walk along the rail of this deck to its end until he has it in sight */ rail?: ThingRt }
   /** set fire to the spot with his own gun */
   | { kind: 'torch'; at: Vec3; since: number; until: number }
   /** he takes the straw for a person */
@@ -239,8 +242,8 @@ const CONSIDER_EVERY = 1.2;
 const TRICK_GAP = 6;
 /** how often he sees the chance at all */
 const WIT: Record<BotDifficulty, number> = { easy: 0.3, normal: 0.65, hard: 1 };
-/** a straw man far off: how likely he is taken in, and for how many rounds */
-const GULLIBLE: Record<BotDifficulty, { p: number; rounds: number }> = { easy: { p: 0.9, rounds: 8 }, normal: { p: 0.6, rounds: 5 }, hard: { p: 0.3, rounds: 3 } };
+/** a straw man far off: how likely he is taken in, for how many rounds, how often a match */
+const GULLIBLE: Record<BotDifficulty, { p: number; rounds: number; times: number }> = { easy: { p: 0.9, rounds: 8, times: 3 }, normal: { p: 0.6, rounds: 5, times: 2 }, hard: { p: 0.3, rounds: 3, times: 1 } };
 export const DECOY_FROM = 25;
 /** a shot fired at him from the reeds or a last look at him there is worth a fire for this long (s) */
 const HIDDEN_FOR = 8;
@@ -264,7 +267,12 @@ export class ElementTricks {
   chains = 0;
   fooled = 0;
 
-  constructor(private readonly rng: Rng) {}
+  /** not everybody at the same moment */
+  private readonly gullibleFrom: number;
+
+  constructor(private readonly rng: Rng) {
+    this.gullibleFrom = 10 + rng.next() * 25;
+  }
 
   get busyWith(): Plan['kind'] | null {
     return this.plan?.kind ?? null;
@@ -282,12 +290,26 @@ export class ElementTricks {
     }
     const p = this.plan;
     if (!p) return false;
+    if (p.kind === 'shoot' && p.rail) {
+      if (clearTo(b, p.at)) p.rail = undefined;
+      else {
+        alongRail(p.rail.map, self.pos, p.at, mv);
+        p.since = now;
+        return false;
+      }
+    }
     if (p.kind === 'shoot' || p.kind === 'torch' || p.kind === 'decoy') {
       const o = aimer.lookAt(self, p.at, dt, 0.12);
       f.yaw = o.yaw;
       f.pitch = o.pitch;
       f.aimPoint = o.point;
       const def = b.weapon;
+      // he plants his feet and takes aim, unless somebody is shooting at him
+      if (now - b.lastHurtAt > 1) {
+        mv.x = 0;
+        mv.z = 0;
+        if (def && !def.melee) f.buttons |= BTN_ADS;
+      }
       if (!def || now - p.since <= 0.25 + b.prof.reaction || flat(o.point, p.at) >= 0.6 || Math.abs(o.point.y - p.at.y) >= 0.5) return true;
       if (def.auto) {
         f.buttons |= BTN_FIRE;
@@ -386,7 +408,7 @@ export class ElementTricks {
     const chain = gun && this.chainToCut(b, r, gun);
     if (chain) {
       this.chains++;
-      return { kind: 'shoot', t: chain, at: middleOf(chain), since: now, until: now + 4 };
+      return { kind: 'shoot', t: chain.t, at: middleOf(chain.t), since: now, until: now + 7, rail: chain.rail };
     }
     if (b.mode === 'retreat') return null;
     if (now >= this.trickAt && this.rng.next() < WIT[b.prof.name]) {
@@ -426,14 +448,14 @@ export class ElementTricks {
   }
 
   /** The chain between the boat he stands on and a neighbour that burns. */
-  private chainToCut(b: BotView, r: Reactions, gun: WeaponDef): ThingRt | null {
+  private chainToCut(b: BotView, r: Reactions, gun: WeaponDef): { t: ThingRt; rail: ThingRt } | null {
     if (!r.things.anyBurning) return null;
     const mine = r.things.list.find((t) => !t.dead && !t.burning && t.links.length > 0 && touches(t.map, b.self.pos, 0.3));
     if (!mine) return null;
     for (const c of r.things.list) {
       if (c.map.type !== 'chain' || c.dead || !c.map.links?.includes(mine.map.id) || flat(c.map, b.self.pos) > gun.maxRange * 0.8) continue;
       const other = r.things.byId(c.map.links.find((id) => id !== mine.map.id) ?? '');
-      if (other?.burning && clearTo(b, middleOf(c))) return c;
+      if (other?.burning) return { t: c, rail: mine };
     }
     return null;
   }
@@ -459,12 +481,14 @@ export class ElementTricks {
   private lampOver(b: BotView, r: Reactions, def: WeaponDef, foes: readonly Vec3[]): ThingRt | null {
     const { self } = b;
     // a clean shot at him is better
-    if (foes.length === 0 || (b.target && b.targetLos && b.targetDist < def.maxRange * 0.35)) return null;
+    if (foes.length === 0 || (b.target && b.targetLos && b.targetDist < 14)) return null;
     for (const t of r.things.list) {
       if (t.dead || t.fall > 0 || (t.map.type !== 'lantern' && t.map.type !== 'brazier')) continue;
       const at = t.ent.pos;
       if (flat(at, self.pos) > Math.min(60, def.maxRange * 0.8) || flat(at, self.pos) < 8) continue;
-      if (!foes.some((p) => fireReaches(r, at, p))) continue;
+      // (over bare ground it only singes whoever stands right under it)
+      const feeds = !!r.fuelAt(r.cellAt(at.x, at.z)) || r.things.list.some((o) => o !== t && !o.dead && !o.burning && Number.isFinite(o.mat.ignite) && footprintDist(o.map, at.x, at.z) < 1);
+      if (!foes.some((p) => (feeds ? fireReaches(r, at, p) : flat(at, p) < 1.5))) continue;
       if (fireReaches(r, at, self.pos) || friendsOf(b).some((p) => fireReaches(r, at, p))) continue;
       if (clearTo(b, { x: at.x, y: at.y + t.map.sy / 2 + (t.map.type === 'brazier' ? t.map.sy / 2 + 0.1 : 0), z: at.z })) return t;
     }
@@ -546,7 +570,7 @@ export class ElementTricks {
 
   /** 草船借箭: a hat and a shape far off, and nobody else to shoot at. Each figure takes him in once. */
   private lookalike(b: BotView, r: Reactions, gun: WeaponDef): ThingRt | null {
-    if (b.now < 15) return null;
+    if (b.now < this.gullibleFrom || this.fooled >= GULLIBLE[b.prof.name].times) return null;
     for (const t of r.things.list) {
       if ((t.map.type !== 'strawMan' && t.map.type !== 'strawBoat') || t.dead || t.burning || this.sawThrough.has(t.i)) continue;
       const d = flat(t.map, b.self.pos);
@@ -565,6 +589,22 @@ export class ElementTricks {
 const near = (r: Reactions, i: number, p: Vec3): number => Math.hypot(r.cx(i) - p.x, r.cz(i) - p.z);
 const middleOf = (t: ThingRt): Vec3 => ({ x: t.ent.pos.x, y: t.ent.pos.y + t.map.sy / 2, z: t.ent.pos.z });
 const on = (t: ThingRt, list: readonly Vec3[]): boolean => list.some((p) => touches(t.map, p, 0.3));
+
+/** On a deck with a tower in the middle: over to the nearer rail, then along it to the end that faces `to`. */
+function alongRail(m: MapThing, p: Vec3, to: Vec3, out: { x: number; z: number }): void {
+  const ux = Math.cos(m.rot);
+  const uz = -Math.sin(m.rot);
+  const along = (p.x - m.x) * ux + (p.z - m.z) * uz;
+  const side = (p.x - m.x) * -uz + (p.z - m.z) * ux;
+  const end = ((to.x - m.x) * ux + (to.z - m.z) * uz >= 0 ? 1 : -1) * (m.sx / 2 - 0.7);
+  const rail = (side >= 0 ? 1 : -1) * (m.sz / 2 - 0.72);
+  const ds = rail - side;
+  // sideways first, away from the tower's wall
+  const da = Math.abs(ds) > 0.35 ? -Math.sign(end) * 0.25 : end - along;
+  const l = Math.hypot(da, ds);
+  out.x = l > 0.25 ? (ux * da - uz * ds) / l : 0;
+  out.z = l > 0.25 ? (uz * da + ux * ds) / l : 0;
+}
 
 /** Can he shoot at this spot? (seen up to a step in front of it: it may be the thing's own hull) */
 function clearTo(b: BotView, at: Vec3): boolean {
@@ -613,7 +653,7 @@ export function squadDecoy(sim: SimApi, self: Entity, cmd: Entity, range: number
     if (!sim.lineOfSight(eye, { x: eye.x + (t.map.x - eye.x) * k, y: eye.y + (t.map.y + t.map.sy * 0.6 - eye.y) * k, z: eye.z + (t.map.z - eye.z) * k })) continue;
     m.known.add(t.i);
     m.t = t;
-    m.until = sim.time + 1.6;
+    m.until = sim.time + 1;
     return t;
   }
   return null;

@@ -45,6 +45,7 @@ import { zonePhaseStart } from '../zone';
 import type { BotMode, BotView } from './botTypes';
 import { findCover } from './cover';
 import type { DifficultyProfile } from './difficulty';
+import { mapTempo, openWar } from './tempo';
 import { aliveCrowns, ownBountyTarget, realLordFor, roleKnownTo, wearsCrown } from './knowledge';
 
 export interface Objective {
@@ -216,16 +217,16 @@ export function teamPushAt(sim: SimApi, prof: DifficultyProfile): number {
   h = Math.imul(h ^ (h >>> 15), 2246822507);
   h = Math.imul(h ^ (h >>> 13), 3266489909);
   const u = ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  return prof.lootPhase + PUSH_AFTER_LOOT + u * PUSH_SPREAD;
+  return prof.lootPhase + (PUSH_AFTER_LOOT + u * PUSH_SPREAD) * mapTempo(sim.map);
 }
 
 export class RoleStrategy {
   /** rebels: when this rebel wants the coordinated push on the lord to start (seeded per match) */
   pushAt: number;
   /** loyalists / double: gear-up window before escorting */
-  readonly gearUntil: number;
+  gearUntil: number;
   /** lord: camping at the palace until */
-  readonly campUntil: number;
+  campUntil: number;
   /** rebels: when this rebel probes the lord (hit and run); -1 = never */
   readonly probeAt: number;
   /** escort slot angle around the lord */
@@ -300,9 +301,16 @@ export class RoleStrategy {
   failedPushes = 0;
   probes = 0;
 
+  /** clocks and distances × this (tempo.ts); 1 on the big map */
+  private k = 1;
+  private paced = false;
+  /** everybody's card is open (tempo.ts openWar) */
+  private war = false;
+  private warAt = -99;
+
   constructor(
     seat: number,
-    private readonly prof: DifficultyProfile,
+    private prof: DifficultyProfile,
     private readonly rng: Rng,
   ) {
     // the decisive push comes in the second half of the match, after the skirmishes: a push time
@@ -390,8 +398,27 @@ export class RoleStrategy {
     return best;
   }
 
+  /** First look at the ground: a small one is played faster. */
+  private pace(v: BotView): void {
+    if (!this.paced) {
+      this.paced = true;
+      this.k = mapTempo(v.sim.map);
+      if (this.k < 1) {
+        this.prof = { ...this.prof, lootPhase: this.prof.lootPhase * this.k };
+        this.gearUntil *= this.k;
+        this.campUntil *= this.k;
+        this.nextClaimAt *= this.k;
+      }
+    }
+    if (v.now - this.warAt >= 1) {
+      this.warAt = v.now;
+      this.war = openWar(v);
+    }
+  }
+
   /** Per-tick bookkeeping (rebel push calls, probes, failed pushes, skirmishes). */
   update(v: BotView): void {
+    this.pace(v);
     this.trackSkirmish(v);
     if (v.role !== 'rebel') return;
     const { sim, self, now } = v;
@@ -451,7 +478,7 @@ export class RoleStrategy {
     } else if (!pushing && this.pushSince >= 0 && now >= this.regroupUntil) {
       this.pushSince = -1;
     }
-    if (pushing && this.pushSince >= 0 && lord) this.checkFailedPush(v, lord);
+    if (pushing && this.pushSince >= 0 && lord && !this.war) this.checkFailedPush(v, lord);
   }
 
   /** A push that goes nowhere (hurt without 桃, or alone at a healthy lord) breaks off and regroups. */
@@ -495,6 +522,7 @@ export class RoleStrategy {
    */
   pushing(v: BotView): boolean {
     if (v.role !== 'rebel') return false;
+    if (this.war) return true;
     if (v.now < this.regroupUntil) return false;
     if (v.now >= this.pushAt) {
       if (this.pushSince >= 0) return true;
@@ -640,7 +668,7 @@ export class RoleStrategy {
   private contesting(v: BotView, x: Entity, prizeOnly = false): boolean {
     const loot = v.lootTarget;
     // not in the opening minute: everybody is still spreading out and gearing up
-    if (!loot || v.now < 60) return false;
+    if (!loot || v.now < 60 * this.k) return false;
     const prize = loot.kind === 'airdrop' || (loot.kind === 'crate' && (loot.crate?.tier ?? 1) >= 2);
     // after the loot phase any pile is worth a scuffle with a stranger right on top of it (the lord
     // side only fights over airdrops / bronze crates: a loyalist shot over a common pile is a loss)
@@ -661,7 +689,7 @@ export class RoleStrategy {
    */
   private challenge(v: BotView, x: Entity, ls: number, rb: number, tr: number): boolean {
     const { self, now } = v;
-    if (now < Math.max(60, this.prof.lootPhase * 0.55) || now < this.skirmishRestUntil) return false;
+    if (now < Math.max(60 * this.k, this.prof.lootPhase * 0.55) || now < this.skirmishRestUntil) return false;
     // a running challenge goes on while this bot is not badly hurt (trackSkirmish ends it)
     if (self.hp < self.maxHp * (this.skirmishSince >= 0 ? 0.4 : 0.65)) return false;
     // hit and run, not an execution: a challenge wounds — it stops once the other side is on its knees
@@ -672,7 +700,7 @@ export class RoleStrategy {
     // never under the eyes (and guns) of a crown and its escort
     for (const c of aliveCrowns(v.sim, self)) {
       const cp = v.posOf(c, 5);
-      if (cp && (hyp(cp, x.pos) < 40 || hyp(cp, self.pos) < 40)) return false;
+      if (cp && (hyp(cp, x.pos) < 40 * this.k || hyp(cp, self.pos) < 40 * this.k)) return false;
     }
     const quarry = x.id === this.skirmishTarget;
     let yes: boolean;
@@ -744,7 +772,7 @@ export class RoleStrategy {
         const p = v.posOf(x, 15);
         if (!p) continue;
         const d = hyp(p, self.pos);
-        if (d > 110 || crowns.some((c) => hyp(c, p) < SKIRMISH_CROWN_GAP)) continue;
+        if (d > 110 || crowns.some((c) => hyp(c, p) < SKIRMISH_CROWN_GAP * this.k)) continue;
         const rb = v.beliefs.rebelness(sim, self, x);
         const ls = v.beliefs.lordSideness(sim, self, x);
         // real loyal signs (seen escorting a crown, shooting rebels) — a bare 忠 claim is not
@@ -1053,6 +1081,7 @@ export class RoleStrategy {
   /** Loot radius around the bot allowed right now (0 = don't loot). */
   lootRadius(v: BotView): number {
     const t = v.now;
+    if (this.war) return 10;
     switch (v.role) {
       case 'lord':
         return t < this.campUntil ? 32 : 18;
@@ -1169,12 +1198,12 @@ export class RoleStrategy {
     const lp = lord ? v.posOf(lord, 15) : undefined;
     // a skirmish must not end under the lord's guns: before the push a rebel lets go of whoever runs home to
     // him — unless he is being shot at himself (turning his back on them only gets him killed)
-    if (lp && hyp(lp, self.pos) < LORD_GUNS && now > 60 && now - v.lastHurtAt > 2.5 && !this.pushing(v) && !this.staging(v) && !this.probing(v) && pressure(now) < 0.5) return this.rallyPoint(v, lord!, 75);
+    if (lp && hyp(lp, self.pos) < LORD_GUNS * this.k && now > 60 && now - v.lastHurtAt > 2.5 && !this.pushing(v) && !this.staging(v) && !this.probing(v) && pressure(now) < 0.5) return this.rallyPoint(v, lord!, 75 * this.k);
     const breakingOff = (this.probeState === 'done' && now - this.probeEndAt < PROBE_COOLDOWN && this.probeEndAt > 0) || now < this.regroupUntil;
     if (!breakingOff || !lp || this.pushing(v)) return null;
     // only while still close to the lord's group; further out, the normal plan resumes
-    if (hyp(lp, self.pos) > 70) return null;
-    return this.rallyPoint(v, lord!, now < this.regroupUntil ? 85 : 70);
+    if (hyp(lp, self.pos) > 70 * this.k) return null;
+    return this.rallyPoint(v, lord!, (now < this.regroupUntil ? 85 : 70) * this.k);
   }
 
   /**
@@ -1243,6 +1272,15 @@ export class RoleStrategy {
       const g = sim.groundHeight(edict.pos.x, edict.pos.z);
       return { mode: 'hunt', goal: { x: edict.pos.x, y: g, z: edict.pos.z }, arrive: edict.onGround ? 2 : 9, sprint: d > 25 };
     }
+    if (this.war) {
+      if (zg) return { mode: 'zone', goal: zg, arrive: 3, sprint: true };
+      // (the 主公 stays behind his men: his head is the match)
+      const foe = v.role === 'lord' && v.allies().length > 0 ? undefined : this.nearestFoe(v);
+      if (foe) return { mode: 'hunt', goal: { ...foe }, arrive: 14, sprint: hyp(foe, self.pos) > 40 };
+    }
+    // a small ground: whoever has nothing better to do goes where the shooting is
+    const seek = this.k < 1 && !zg && v.role !== 'lord' && now > 6 && !this.pushing(v) && !this.staging(v) && !(LORD_SIDE.has(v.role) && now >= this.gearUntil) ? this.action(v) : undefined;
+    if (seek && hyp(seek, self.pos) > 26) return { mode: 'wander', goal: clampZone(seek), arrive: 22, sprint: hyp(seek, self.pos) > 45 };
     switch (v.role) {
       case 'lord': {
         if (now < this.campUntil && !zg) {
@@ -1314,18 +1352,18 @@ export class RoleStrategy {
           if (now >= this.prof.lootPhase) {
             // a rebel who admitted it (跳反) waits beyond the lord's sight: the lord side hunts it there
             const outed = self.hero!.claim === 'rebel';
-            const rally = this.rallyPoint(v, lord, now < this.regroupUntil || outed ? 85 : 70);
+            const rally = this.rallyPoint(v, lord, (now < this.regroupUntil || outed ? 85 : 70) * this.k);
             const far = hyp(rally, self.pos);
             // at the rally point: patrol around it while waiting for the push
             if (far < 12) return this.wander(v, rally, 14, 'regroup');
             return { mode: 'regroup', goal: rally, arrive: 6, sprint: far > 30 };
           }
-          if (d < 62) {
+          if (d < 62 * this.k) {
             // too close to the crown before the push: back off
             const ax = self.pos.x - lp.x;
             const az = self.pos.z - lp.z;
             const l = Math.hypot(ax, az) || 1;
-            return { mode: 'wander', goal: clampZone({ x: lp.x + (ax / l) * 75, y: self.pos.y, z: lp.z + (az / l) * 75 }), arrive: 5, sprint: false };
+            return { mode: 'wander', goal: clampZone({ x: lp.x + (ax / l) * 75 * this.k, y: self.pos.y, z: lp.z + (az / l) * 75 * this.k }), arrive: 5, sprint: false };
           }
         }
         if (zg) return { mode: 'zone', goal: zg, arrive: 3, sprint: true };
@@ -1380,6 +1418,43 @@ export class RoleStrategy {
         return this.hide(v);
       }
     }
+  }
+
+  /** Open war: where the nearest hero of the other side is (his card is open, so he is on the map). */
+  private nearestFoe(v: BotView): Vec3 | undefined {
+    let best: Vec3 | undefined;
+    let bd = Infinity;
+    for (const e of v.sim.heroes()) {
+      if (e === v.self || !e.hero || e.hero.dead || e.hero.downed || v.hostility(e) < 0.5) continue;
+      const p = v.posOf(e, 30);
+      const d = p ? hyp(p, v.self.pos) : Infinity;
+      if (p && d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** The nearest shooting he can hear (gunfire carries over the whole of a small ground), else the last hero he saw, else the middle. */
+  private action(v: BotView): Vec3 {
+    const { sim, self } = v;
+    const x = ext(sim);
+    let best: Vec3 | undefined;
+    let bs = Infinity;
+    for (const e of sim.heroes()) {
+      if (e === self || !e.hero || e.hero.dead) continue;
+      const heard = x.sinceFired(e) < 3 ? e.pos : undefined;
+      const p = heard ?? v.posOf(e, 20);
+      if (!p || (wearsCrown(sim, e) && !heard)) continue;
+      const s = hyp(p, self.pos) + (heard ? 0 : 40);
+      if (s < bs) {
+        bs = s;
+        best = p;
+      }
+    }
+    const c = x.zoneView().targetCenter;
+    return best ?? { x: c.x, y: self.pos.y, z: c.z };
   }
 
   /** How far from the lord a prober stays (its weapon's comfortable range). */

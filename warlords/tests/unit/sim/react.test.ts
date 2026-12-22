@@ -573,7 +573,8 @@ describe('brains', () => {
     r.heatCell(cell(r, -10.5, -40.5), 5, undefined);
     stepN(w, 7);
     place(w, t, -10.5, -40.5);
-    const esc = fireEscape(w, t)!;
+    expect(fireEscape(w, t)).toBeNull(); // (a moment to notice)
+    const esc = fireEscape(w, t, 0)!;
     expect(esc).not.toBeNull();
     // not where the wind takes the fire
     expect(esc.x).toBeGreaterThan(-0.5);
@@ -584,7 +585,7 @@ describe('brains', () => {
     place(w, t, 4, RIVER_Z);
     expect(fireEscape(w, t)).toBeNull();
     r.things.heat(thing(r, 'boat-4'), 9, undefined);
-    expect(fireEscape(w, t)).not.toBeNull();
+    expect(fireEscape(w, t, 0)).not.toBeNull();
   });
 
   it('idle soldiers go and look when the gong rings', () => {
@@ -727,21 +728,23 @@ describe('a whole match on the 演武场', () => {
     const roles: RoleId[] = ['lord', 'rebel', 'loyalist', 'traitor', 'rebel', 'rebel', 'loyalist'];
     const heroes = ['liubei', 'zhangfei', 'guanyu', 'sunquan', 'huangzhong', 'zhouyu', 'zhangjiao'];
     const warnings: string[] = [];
-    const w = createWorld(makeInit(roles, heroes, {}, []), {
-      map: playground(), ambient: false, onWarn: (m) => warnings.push(m), botFactory: (seat, d, seed) => new HeroBot(seat, d, seed),
-    });
     let burnt = 0;
-    for (let i = 0; i < 240 * S && !w.result(); i++) {
-      w.step();
-      if (i % 30 === 0) {
-        burnt = Math.max(burnt, w.react!.burningCells);
-        for (const e of w.hittables()) {
-          expect(Number.isFinite(e.pos.x + e.pos.y + e.pos.z)).toBe(true);
-          expect(Math.abs(e.pos.x)).toBeLessThan(60);
+    for (const seed of [11, 12]) {
+      const w = createWorld({ ...makeInit(roles, heroes, {}, []), seed }, {
+        map: playground(), ambient: false, onWarn: (m) => warnings.push(m), botFactory: (seat, d, s) => new HeroBot(seat, d, s),
+      });
+      for (let i = 0; i < 150 * S && !w.result(); i++) {
+        w.step();
+        if (i % 30 === 0) {
+          burnt = Math.max(burnt, w.react!.burningCells);
+          for (const e of w.hittables()) {
+            expect(Number.isFinite(e.pos.x + e.pos.y + e.pos.z)).toBe(true);
+            expect(Math.abs(e.pos.x)).toBeLessThan(60);
+          }
         }
+        if (i % 900 === 0) w.snapshotFor('bot-0');
+        w.drainEvents();
       }
-      if (i % 900 === 0) w.snapshotFor('bot-0');
-      w.drainEvents();
     }
     expect(warnings).toEqual([]);
     // (with 周瑜 and 张角 at the table something burns)
