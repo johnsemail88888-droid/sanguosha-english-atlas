@@ -52,7 +52,9 @@ const LIGHT = /* glsl */ `
   // (warm pale paint is skin or silk, not white)
   float lkW = (1.0 - smoothstep(0.12, 0.3, (lkDx - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) / max(lkDx, 1e-3) + 1.2 * max(diffuseColor.r - diffuseColor.b, 0.0) / max(lkDx, 1e-3))) * smoothstep(0.14, 0.32, lkDx);
   float lkO = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
-  outgoingLight = mix(outgoingLight, lkO * vec3(0.93, 1.0, 1.1), lkW * (0.75 - 0.45 * lkLit)) + diffuseColor.rgb * vec3(0.1, 0.11, 0.125) * lkW * (1.0 - lkLit);
+  outgoingLight = mix(outgoingLight, lkO * mix(vec3(0.95, 1.01, 1.1), vec3(1.05, 1.0, 0.95), lkLit) * 1.06, lkW * (0.85 - 0.12 * lkLit)) + diffuseColor.rgb * vec3(0.1, 0.11, 0.125) * lkW * (1.0 - lkLit);
+  // white plate keeps its scales in full sun
+  outgoingLight /= 1.0 + max(lkO - 0.46, 0.0) * 1.25 * lkW;
   // far off a fighter is lifted against the scenery and drawn with a brighter edge
   float lkD = smoothstep(9.0, 34.0, length(vViewPosition));
   outgoingLight *= 1.0 + 0.28 * lkD;
@@ -118,7 +120,7 @@ const WEAR_GLSL = /* glsl */ `
   // (paper white is cloth more often than steel)
   float wSteel = (1.0 - smoothstep(0.1, 0.22, wSat)) * smoothstep(0.26, 0.42, wMx) * (1.0 - 0.88 * smoothstep(0.8, 0.92, wMx)) * uWear.x;
   float wDark = (1.0 - smoothstep(0.2, 0.42, wMx)) * uWear.z;
-  lkSkin = wWarm * smoothstep(0.62, 0.78, wc.r) * smoothstep(0.14, 0.22, wSat) * (1.0 - smoothstep(0.42, 0.55, wSat)) * (1.0 - smoothstep(0.62, 0.72, wHue)) * (1.0 - wGold);
+  lkSkin = wWarm * smoothstep(0.46, 0.64, wc.r) * smoothstep(0.14, 0.22, wSat) * (1.0 - smoothstep(0.42, 0.55, wSat)) * (1.0 - smoothstep(0.62, 0.72, wHue)) * (1.0 - wGold);
   lkMetal = max(wGold, wSteel);
   // plate is darker than the white cloth over it
   diffuseColor.rgb *= 1.0 - 0.34 * wSteel * (1.0 - wGold);
