@@ -8,7 +8,7 @@
 ## 读图须知 · How to read this guide
 
 - **体力 HP** = 三国杀体力 × 100；主公（及影武者）额外 +100。<br>HP = the card game's health × 100; the Lord (and Body Double) get +100.
-- **带兵 Squad** = 基础 4 名 + 武将加成（主公再 +2）。<br>Squad = 4 base soldiers + the hero's bonus (+2 more as Lord).
+- **带兵 Squad** = 基础 4 名 + 武将加成（6、8 人局的主公再 +2）。<br>Squad = 4 base soldiers + the hero's bonus (+2 more as Lord at 6 or 8 players).
 - **Q / E** 为主动技能，**G** 为主公技——只有真正的主公才能使用；“被动主公技”无需按键，主公身份时自动生效。<br>Q / E are active abilities; **G** is the lord skill and only works for the real Lord. A “passive lord skill” needs no key: it simply applies while you are the Lord.
 - **伤害类型**：技能与锦囊伤害不算武器命中——八卦阵、仁王盾、藤甲的防弹效果只挡子弹，酒也只加倍武器命中；藤甲仍怕火，白银狮子仍限单次伤害（穿透伤害无视护甲）。<br>Ability and item damage is not a weapon hit: Bagua, Benevolent King Shield and Rattan Armor only stop bullets, and Wine only doubles weapon hits. Rattan still burns (fire ×2) and Silver Lion still caps single hits (piercing damage ignores armor).
 - **敌人 / enemy** = 你、你的士兵与召唤物以外的任何单位（身份是隐藏的！）。“武将”范围效果对所有武将生效，包括敌人。<br>“Enemy” means any unit that is not you, your soldiers or your summons — roles are hidden! Area effects on “heroes” hit every hero, enemies included.

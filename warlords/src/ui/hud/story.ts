@@ -98,9 +98,10 @@ export class StoryHud {
   onEvent(ev: GameEvent, now: number): boolean {
     switch (ev.t) {
       case 'quickchat': {
-        if (ev.id === 'followMe' && ev.who !== this.deps.view().localId()) this.rallyAt = now;
+        if (ev.id === 'followMe' && ev.who !== this.deps.view().localId() && !this.lordSideCaller(ev.who)) this.rallyAt = now;
         const s = speechOf(ev, (id) => this.heroOf(id));
-        if (!s) return false;
+        // (a host of another build echoes `accuse:3` without a name: nothing anyone could read)
+        if (!s) return /^(accuse|vouch|deny)\b/.test(ev.id);
         this.onSpeech(s, now);
         return true;
       }
@@ -133,6 +134,12 @@ export class StoryHud {
       this.accuser = s.who;
       this.lastObjective = -1;
       this.deps.sfx('flip');
+    }
+    // answered: the alarm is off
+    if (s.kind === 'deny' && s.who === me) {
+      this.accusedAt = -1e9;
+      this.accuser = null;
+      this.lastObjective = -1;
     }
     const weight = speechWeight(s, me, (id) => this.isCrown(id));
     if (weight) this.deps.feed.pushRow(this.speechRow(s, me, weight), now + (weight === 'me' ? 11 : 8));
@@ -265,6 +272,12 @@ export class StoryHud {
 
   private heroOf(id: EntityId): string | undefined {
     return this.player(id)?.heroId;
+  }
+
+  /** 「跟我来」 from the Lord, or from someone who passes for (or is known as) his man, is no push. */
+  private lordSideCaller(id: EntityId): boolean {
+    const p = this.player(id);
+    return this.isCrown(id) || p?.role === 'loyalist' || (p?.role === undefined && p?.claim === 'loyalist');
   }
 
   /** The crown everybody sees. */

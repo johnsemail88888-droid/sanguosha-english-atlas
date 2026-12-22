@@ -30,6 +30,7 @@ registerAbility({
     const cost = Math.max(0, param(ctx, 'hpCost', 40));
     if (self.hp <= cost) return deny(ctx, 'blocked');
     self.hp -= cost;
+    self.lastDamagedAt = sim.time; // (his own blood counts: no 休整 right after it)
     grantItems(sim, self, param(ctx, 'items', 2));
     sim.applyStatus(self.id, 'fireRateUp', param(ctx, 'duration', 5), {
       sourceId: self.id,

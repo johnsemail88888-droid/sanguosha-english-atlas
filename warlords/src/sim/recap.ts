@@ -8,6 +8,8 @@ import type { World } from './world';
 
 /** moments sent to the end screen at most (kills, claims and 指认 of a long match fit) */
 export const MAX_MOMENTS = 60;
+/** claims, 指认 and 担保 kept per hero (nobody floods the story) */
+const MAX_TALK = 40;
 /** a lie told less than this many seconds before the end / the reveal is no 影帝 */
 const LIAR_MIN = 45;
 
@@ -15,14 +17,22 @@ const pair = (a: EntityId, b: EntityId): number => a * 65536 + b;
 
 /** Would `role` be telling the truth about itself with this claim? (the crowns' claims are never lies to anyone) */
 export function claimIsLie(role: RoleId, claimed: RoleId): boolean {
-  if (role === claimed) return false;
-  return !((role === 'double' && (claimed === 'loyalist' || claimed === 'lord')) || (role === 'lord' && claimed === 'double'));
+  if (role === claimed || role === 'lord') return false;
+  return !(role === 'double' && (claimed === 'loyalist' || claimed === 'lord'));
 }
 
 export class MatchLog {
   readonly moments: RecapMoment[] = [];
   private readonly dmg = new Map<number, number>();
   private readonly downs = new Map<EntityId, number>();
+  private readonly talk = new Map<EntityId, number>();
+
+  private speaks(m: RecapMoment): void {
+    const n = this.talk.get(m.who) ?? 0;
+    if (n >= MAX_TALK) return;
+    this.talk.set(m.who, n + 1);
+    this.moments.push(m);
+  }
 
   note(w: World, ev: GameEvent): void {
     if (ev.privateTo !== undefined) return;
@@ -35,11 +45,11 @@ export class MatchLog {
         return;
       }
       case 'claim':
-        this.moments.push({ t, k: 'claim', who: ev.who, role: ev.role });
+        this.speaks({ t, k: 'claim', who: ev.who, role: ev.role });
         return;
       case 'quickchat':
         if ((ev.id === ACCUSE_CHAT || ev.id === VOUCH_CHAT) && ev.target !== undefined) {
-          this.moments.push({ t, k: ev.id === ACCUSE_CHAT ? 'accuse' : 'vouch', who: ev.who, on: ev.target, why: ev.why });
+          this.speaks({ t, k: ev.id === ACCUSE_CHAT ? 'accuse' : 'vouch', who: ev.who, on: ev.target, why: ev.why });
         }
         return;
       case 'edict':
@@ -161,10 +171,13 @@ function awardsFor(heroes: Entity[], moments: RecapMoment[], lines: RecapHero[],
   }
   if (liar) out.push({ id: 'bestLiar', who: liar.who, n: liar.n });
   // 神探: the most true 指认 of different heroes, before they were revealed
+  // (the 内奸 counts as caught; a bystander of 乱世 is neither caught nor wronged)
   const caught = new Map<EntityId, Set<EntityId>>();
   const blamed = new Map<EntityId, Set<EntityId>>();
   for (const m of moments) {
     if (m.k !== 'accuse' || m.on === undefined) continue;
+    const f = factionOf(heroes.find((e) => e.id === m.on)!.hero!.role);
+    if (!m.lie && f !== 'rebel' && f !== 'traitor') continue;
     const map = m.lie ? blamed : caught;
     const key = m.lie ? m.on : m.who;
     const val = m.lie ? m.who : m.on;

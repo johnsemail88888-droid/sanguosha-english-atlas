@@ -218,7 +218,7 @@ describe('objective line', () => {
   });
 
   it('rebels all dead: the Traitor’s turn; the 跟我来 call; accused', () => {
-    expect(objectiveFor({ ...base, role: 'traitor', rebelsLeft: 0, alive: 4 }).zh).toBe('反贼已灭，该你动手了');
+    expect(objectiveFor({ ...base, role: 'traitor', rebelsLeft: 0, alive: 4 }).zh).toBe('反贼已灭，先除旁人，主公留最后');
     expect(key({ rebelsLeft: 0 })).toBe('findTraitor');
     expect(key({ rally: true, role: 'rebel' })).toBe('joinPush');
     expect(key({ rally: true })).toBe('guardPush');

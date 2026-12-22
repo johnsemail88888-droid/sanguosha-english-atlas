@@ -19,7 +19,7 @@ A **third-person hero shooter** that fuses:
 - **带兵 (squad command)** — every hero leads AI soldiers of their kingdom and can order them
   (follow / hold / attack / charge, mark target).
 
-Target: **5–8 player matches (humans + bots), 8–12 minutes**, playable in a browser with zero
+Target: **5–8 player matches (humans + bots), 6–10 minutes**, playable in a browser with zero
 install, as a desktop app, single-player vs bots, and online with friends via a room code.
 
 ## 2. Tech & repository
@@ -132,7 +132,9 @@ since both crowns carry the lord's bonus), swapping in:
 ### Life, dying, rewards
 
 - HP = 三国杀 体力 × 100 (3 → 300, 4 → 400). Lord (and Double) +100 max HP in all counts.
-- No passive regen. Healing comes from 桃 / abilities.
+- **休整**: a standing hero who was hurt and then left alone for 10 s recovers 4 HP/s, up to half his max HP
+  (`sim/rules.ts REST_AFTER / REST_RATE / REST_CAP`; the clock restarts when he is hit, gets up from a knock
+  or pays HP with 苦肉). Beyond half, healing comes from 桃 / abilities only.
 - **濒死 (downed)** at 0 HP: bleed-out of **30 s** on the first knock in one life, **20 s** on the
   second, **12 s** from the third on (`sim/rules.ts BLEED_OUT_TIMES`); crawling at 25 % speed, cannot
   shoot. Anyone can revive with a 桃 (hold F on them, 1.5 s → 100 HP) — the bleed-out pauses while a
@@ -171,6 +173,22 @@ leaves a hero farther than 40 m that is not hurting the lord side to his loyalis
 burn someone laid is not read as an attack on whoever walks into it, and nobody is executed over
 a scuffle in the opening minute (bots stop at 35 % on a hero whose role they don't know).
 
+Bots leave a downed stranger alone until 4:00 (`heroBot.ts EARLY_MERCY`), unless he has just shot a crown:
+a new player's match should not end in its third minute. The bot rebels' shared push comes 205–290 s after
+the loot phase (`strategy.ts PUSH_AFTER_LOOT / PUSH_SPREAD`).
+
+### 指认 / 担保 / 喊冤 / 遗言 (`world.ts speakAbout`, `ai/talk.ts`)
+
+- A living hero may say 「X 是反贼」 (accuse) or 「X 是忠臣」 (vouch) about any living hero: quick-chat ids
+  `accuse:SEAT` / `vouch:SEAT`, or without a seat the hero under the crosshair. One line every 6 s
+  (`SPEAK_GAP`); 「冤枉！」 (`deny`) runs on its own 6 s clock. A claim can change once a second.
+- **遗言**: a dead hero may accuse or vouch once, within 40 s of his death (`WILL_TIME`).
+- A bot gives its reason (`why`: hitLord, killedLoyal, edict …; rebels and the 内奸 may lie). A player's line
+  carries a reason only when the host can vouch for it: 遗言, or he read that hero's 密诏.
+- Bots weigh a line by how much they trust the speaker (`beliefs.ts hearsay`): a stranger counts a little, a
+  known rebel's word counts the other way round, and repeating a line adds nothing.
+- `GameResult.recap` tells the story at the end (claims, 指认, 密诏, kills, damage, 称号), lies marked.
+
 ### Zone 烽火圈 (`sim/zone.ts`)
 
 | Phase | wait (s) | shrink (s) | radius → | dps outside | closes at |
@@ -182,7 +200,7 @@ a scuffle in the opening minute (bots stop at 35 % on a hero whose role they don
 | 4 | 45 | 40 | 25 | 30 | 9:10 |
 | 5 | 45 | 45 | 0 | 60 | 10:40 |
 
-The circle reaches 0 at 10:40 (paced for the 8–12 minute target); the 15:00 hard cap below is
+The circle reaches 0 at 10:40 (most matches end before the last two circles); the 15:00 hard cap below is
 only a backstop (collapse + escalating damage).
 
 Next center is random but inside the current circle, biased towards the map center.
@@ -192,8 +210,12 @@ Zone damage is type `zone` (ignores armor/dodge/shields; troops/NPCs take it too
 
 - ~40 tier-1 wooden 锦囊 crates (1–2 items, common/rare), ~12 tier-2 bronze crates in camps and
   important buildings (2–3 items incl. rare/epic weapons), ~60 ground loot spots.
-- **天降锦囊 airdrop** every 100 s from 2:00, announced and marked on the minimap; lands after a
-  12 s fall (visible smoke + flare): 1 legendary/epic weapon + armor or mount + 2 items.
+- **天降锦囊 airdrop** every 90 s from 1:40, announced and marked on the minimap; lands after a
+  12 s fall (visible smoke + flare): 1 legendary/epic weapon + armor or mount + items, and one **密诏**.
+  It lands at least 58 m from a living crown and takes 3 s to open. The 密诏 goes straight into the opener's
+  hand (a full hand lays down its commonest card).
+- **密诏**: used on a hero within 60 m it shows his role to the reader alone; everybody sees who read whom.
+  无懈可击 cancels it. The host sends that role only in the reader's own snapshot, without `VF_REVEALED`.
 - Picking up: walk over ammo/items auto-pickup if a slot is free; weapons/armor/mounts need F
   (swaps with current, dropping the old one beside you — never behind you, in front of the camera).
   Items stack up to `maxStack`. A card you discarded (X + slot) or swapped out with F is never
@@ -305,7 +327,7 @@ removed). Mounts: offensive −1 马 赤兔/大宛/紫骍 (+30–40 % speed); de
 
 ## 8. Troops & NPCs (带兵)
 
-- Squad size = `settings.troopsPerHero` (4) + hero `troopBonus` (+2 if Lord). Troop types by
+- Squad size = `settings.troopsPerHero` (4) + hero `troopBonus` (+2 for the Lord at 6 and 8 seats: `data/roles.ts LORD_SQUAD_BONUS`). Troop types by
   kingdom: 蜀 白毦兵 riflemen · 魏 虎豹骑 shield troopers (SMG, 120 HP) · 吴 解烦军 crossbow
   marksmen · 群 飞熊军 shotgun raiders. NPCs: 黄巾贼 (SMG), 黄巾力士 (melee brute), 南蛮勇士
   (spear rusher), 战象 (600 HP trampler), temporary militia/guards/crossbowmen from abilities.

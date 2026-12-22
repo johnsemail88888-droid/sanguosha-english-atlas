@@ -81,7 +81,7 @@ export function objectiveFor(i: ObjectiveInput): Objective {
   // ── the table changed ──
   if (role === 'traitor' && i.alive <= 2) return o('duel', '只剩主公，动手！', 'Only the Lord is left: finish it!', 'alert');
   if (noRebels) {
-    if (role === 'traitor') return o('yourTurn', '反贼已灭，该你动手了', 'No Rebels left: your turn to strike', 'go');
+    if (role === 'traitor') return o('yourTurn', '反贼已灭，先除旁人，主公留最后', 'No Rebels: others first, the Lord last', 'go');
     if (role === 'lord' || guard) return o('findTraitor', '反贼已灭，揪出内奸', 'No Rebels left: hunt the Traitor', 'go');
   }
   if (i.rally) {

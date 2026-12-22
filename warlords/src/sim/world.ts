@@ -205,6 +205,10 @@ export interface HeroRuntime {
   bountyKills: number;
   /** 指认 / 担保: when he last spoke up (SPEAK_GAP), and whether his 遗言 is spent */
   spokeAt?: number;
+  /** 「冤枉！」 has its own clock: an answer must not wait for one's last accusation */
+  deniedAt?: number;
+  /** 跳身份: when he last changed his claim (CLAIM_GAP) */
+  claimedAt?: number;
   willSpent?: boolean;
   baseMaxHp: number;
   appliedHpBonus: number;
@@ -276,8 +280,12 @@ const HARM_HALF_LIFE = 3;
 const MARK_TIME = 12;
 /** 指认 / 担保: seconds between one hero's lines (the chat stays readable) */
 const SPEAK_GAP = 6;
+/** seconds between two changes of one hero's claim */
+const CLAIM_GAP = 1;
 /** 遗言: a dead hero may still name one hero this long (s) after his death */
 export const WILL_TIME = 40;
+/** …and a little for the trip of a line sent in his last second */
+const WILL_GRACE = 1.5;
 /** …a bot takes this long (s) to say his */
 const BOT_WILL_DELAY = 2.5;
 /** a downed hero's F 「需要桃！」 call repeats at most this often (s) */
@@ -1147,7 +1155,8 @@ export class World implements SimExt, SimHost {
     // communication works in any state
     switch (a.a) {
       case 'claim':
-        if (a.role && ROLE_BY_ID[a.role] && a.role !== h.claim) {
+        if (a.role && ROLE_BY_ID[a.role] && a.role !== h.claim && (rt.claimedAt === undefined || this.time - rt.claimedAt >= CLAIM_GAP)) {
+          rt.claimedAt = this.time;
           h.claim = a.role;
           this.emit({ t: 'claim', who: e.id, role: a.role });
         }
@@ -1402,17 +1411,22 @@ export class World implements SimExt, SimHost {
     if (!m) return h.dead;
     const id = m[1];
     const isBot = this.slots.some((s) => s.entityId === e.id && s.isBot);
-    if (h.dead && (id === DENY_CHAT || rt.willSpent || rt.deathAt === undefined || this.time - rt.deathAt > WILL_TIME)) return true;
-    if (rt.spokeAt !== undefined && this.time - rt.spokeAt < SPEAK_GAP && !h.dead) return true;
+    if (h.dead && (id === DENY_CHAT || rt.willSpent || rt.deathAt === undefined || this.time - rt.deathAt > WILL_TIME + WILL_GRACE)) return true;
+    const last = id === DENY_CHAT ? rt.deniedAt : rt.spokeAt;
+    if (last !== undefined && this.time - last < SPEAK_GAP && !h.dead) {
+      this.emit({ t: 'sfx', name: 'abilityDenied', reason: 'tooSoon', privateTo: e.id });
+      return true;
+    }
     let t: Entity | undefined;
     if (isBot && a.target !== undefined) t = this.get(a.target);
     else if (m[2] !== undefined) t = this.heroList().find((x) => x.hero!.seat === Number(m[2]));
     else if (!h.dead) t = this.aimTarget(e, 150, { kinds: ['hero'], exclude: [e.id] });
     if (!t?.hero || t === e || t.hero.dead) {
-      this.emit({ t: 'sfx', name: 'abilityDenied', reason: 'noTarget', privateTo: e.id });
+      this.emit({ t: 'sfx', name: 'abilityDenied', reason: t?.hero?.dead ? 'fallen' : 'noTarget', privateTo: e.id });
       return true;
     }
-    rt.spokeAt = this.time;
+    if (id === DENY_CHAT) rt.deniedAt = this.time;
+    else rt.spokeAt = this.time;
     if (h.dead) rt.willSpent = true;
     // a player's reason is what everybody could see: his 遗言, or that he read this very hero's 密诏
     const why: AccuseWhy | undefined = h.dead ? 'will' : isBot ? a.why : id !== DENY_CHAT && h.intel?.[t.id] !== undefined ? 'edict' : undefined;

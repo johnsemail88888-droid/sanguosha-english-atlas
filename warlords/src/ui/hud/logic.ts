@@ -449,7 +449,7 @@ export class UiKeyDeduper {
 // ── refused cards / abilities ────────────────────────────────────────────────
 
 /** Reasons the sim gives for a refused card / ability ('sfx' abilityDenied / itemDenied). */
-export type DeniedReason = 'noTarget' | 'fullHp' | 'cap' | 'blocked' | 'needOther' | 'invalidTarget' | 'silenced' | 'outOfRange';
+export type DeniedReason = 'noTarget' | 'fullHp' | 'cap' | 'blocked' | 'needOther' | 'invalidTarget' | 'silenced' | 'outOfRange' | 'fallen' | 'tooSoon';
 
 /**
  * Warning text for a refused card / ability of ours (sfx 'itemDenied' /
@@ -465,6 +465,12 @@ export function deniedText(ev: { reason?: unknown; item?: unknown; ability?: unk
   switch (reason) {
     case 'noTarget':
       msg = { zh: '准星需对准目标', en: 'Aim at a target first' };
+      break;
+    case 'fallen':
+      msg = { zh: '他已经阵亡', en: 'Already fallen' };
+      break;
+    case 'tooSoon':
+      msg = { zh: '刚说过，稍等几秒', en: 'You just spoke: wait a moment' };
       break;
     case 'outOfRange':
       msg = { zh: '目标太远', en: 'Target out of range' };

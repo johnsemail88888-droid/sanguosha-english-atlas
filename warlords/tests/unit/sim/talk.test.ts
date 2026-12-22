@@ -59,6 +59,30 @@ describe('指认 / 担保', () => {
     expect(say(w, 1, `${ACCUSE_CHAT}:4`)).toHaveLength(0);
   });
 
+  it('「冤枉！」 never waits for one’s own last accusation; a second accusation is refused out loud', () => {
+    const w = table();
+    say(w, 1, `${ACCUSE_CHAT}:3`);
+    expect(say(w, 1, `${DENY_CHAT}:3`)).toEqual([expect.objectContaining({ id: DENY_CHAT, target: hero(w, 3).id })]);
+    const evs = act(w, 1, { a: 'quickchat', id: `${ACCUSE_CHAT}:2` });
+    expect(spoken(evs)).toHaveLength(0);
+    expect(evs).toContainEqual(expect.objectContaining({ t: 'sfx', name: 'abilityDenied', reason: 'tooSoon', privateTo: hero(w, 1).id }));
+  });
+
+  it('a flood of claims is throttled and never fills the story', () => {
+    const w = table();
+    for (let i = 0; i < TPS * 60; i++) {
+      w.setInput('p2', { ...emptyInput(seq++), actions: Array.from({ length: 12 }, (_, k) => ({ a: 'claim', role: k % 2 ? 'rebel' : 'loyalist' }) as InputAction) });
+      w.step();
+    }
+    expect(w.drainEvents().filter((e) => e.t === 'claim').length).toBeLessThanOrEqual(61);
+    say(w, 1, `${ACCUSE_CHAT}:2`);
+    w.dealDamage({ targetId: hero(w, 0).id, sourceId: hero(w, 2).id, amount: 1e4, type: 'true' });
+    for (let i = 0; i < TPS * 60 && !w.result(); i++) w.step();
+    const m = w.result()!.recap!.moments;
+    expect(m.filter((x) => x.k === 'claim').length).toBeLessThanOrEqual(40);
+    expect(m.some((x) => x.k === 'accuse' && x.who === hero(w, 1).id)).toBe(true);
+  });
+
   it('遗言: a dead hero names one hero, once, within 40 s — and says nothing else', () => {
     const w = table();
     const dead = hero(w, 3);
@@ -74,7 +98,7 @@ describe('指认 / 担保', () => {
     const late = hero(w, 4);
     w.dealDamage({ targetId: late.id, amount: 1e4, type: 'true' });
     for (let i = 0; i < TPS * 60 && !late.hero!.dead; i++) w.step();
-    stepN(w, TPS * 41);
+    stepN(w, TPS * 42);
     expect(say(w, 4, `${ACCUSE_CHAT}:2`)).toHaveLength(0);
   });
 });
@@ -139,6 +163,7 @@ describe('战报', () => {
     expect(claimIsLie('traitor', 'loyalist')).toBe(true);
     expect(claimIsLie('loyalist', 'loyalist')).toBe(false);
     expect(claimIsLie('double', 'loyalist')).toBe(false);
+    expect(claimIsLie('lord', 'loyalist')).toBe(false); // (his crown is there for all to see)
   });
 
   it('the result tells the story: claims, accusations, 密诏, kills — lies marked — and nothing before the end', () => {

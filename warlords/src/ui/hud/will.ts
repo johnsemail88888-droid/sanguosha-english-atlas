@@ -7,7 +7,7 @@ import { heroName, tx } from '../i18n';
 import type { PortraitCache } from '../widgets';
 import { BET_LABEL, BET_SIDES, betOf, placeBet, type BetSide } from './bet';
 
-/** sim/world.ts WILL_TIME (a test keeps them equal) */
+/** sim/world.ts WILL_TIME (a test keeps them equal; the host adds a moment for the trip) */
 export const WILL_SECS = 40;
 
 export type WillAct = 'accuse' | 'vouch';

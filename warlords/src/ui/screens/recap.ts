@@ -79,7 +79,7 @@ export function awardLine(a: AwardCard, name: (id: EntityId | undefined) => stri
         : tx('演了 {time}，脸都没红一下', 'Kept the act up for {time} without a blush', { time });
     }
     case 'detective':
-      return n > 1 ? tx('指认了 {n} 个人，个个说中', 'Named {n} heroes and was right about every one', { n }) : tx('一眼看穿，一指一个准', 'One look, one name, dead right');
+      return n > 1 ? tx('指认说中了 {n} 个人', 'Saw through {n} heroes', { n }) : tx('一眼看穿了一个', 'Saw right through one of them');
     case 'framed':
       return n > 1 ? tx('明明是自己人，却被 {n} 个人喊打', 'Loyal all along, and accused by {n} heroes', { n }) : tx('忠心耿耿，却被当成反贼', 'Loyal to the bone, called a Rebel anyway');
     case 'lordSlayer':
@@ -133,8 +133,9 @@ export function keyMoments(all: readonly RecapMoment[], max = KEY_MOMENTS): Reca
 
 export type MomentMark = 'lie' | 'true' | null;
 
-/** 谎 / ✓: only words can be true or false. */
-export function momentMark(m: RecapMoment): MomentMark {
+/** 谎 / ✓: only words can be true or false — and 「是反贼」 about the 内奸 or a bystander is neither. */
+export function momentMark(m: RecapMoment, onRole?: RoleId): MomentMark {
+  if (m.k === 'accuse' && !m.lie && onRole !== undefined && onRole !== 'rebel') return null;
   return m.k === 'claim' || m.k === 'accuse' || m.k === 'vouch' ? (m.lie ? 'lie' : 'true') : null;
 }
 
@@ -230,7 +231,7 @@ export function renderStory(result: GameResult & { recap: MatchRecap }, rows: re
   const all = keyMoments(recap.moments, Infinity);
   const list = h('ol', { class: 'tl-list' });
   const row = (m: RecapMoment): HTMLElement => {
-    const mark = momentMark(m);
+    const mark = momentMark(m, roleOf(m.on));
     const why = whyTag(m.why, en ? 'en' : 'zh');
     const mine = m.who === me || m.on === me;
     return h('li', { class: `tl-row k-${m.k}${mark ? ` ${mark}` : ''}${mine ? ' me' : ''}` },

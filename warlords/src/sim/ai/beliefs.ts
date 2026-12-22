@@ -102,6 +102,8 @@ export class Beliefs {
   private dirty = true;
   table: TableKnowledge | null = null;
   /** table base rates of the hidden roles among the unknown heroes */
+  /** 指认 / 担保 already weighed (speaker, hero, kind) */
+  private readonly heardLines = new Set<string>();
   private baseLoyal = 0.3;
   private baseRebel = 0.5;
 
@@ -316,6 +318,10 @@ export class Beliefs {
     const speaker = ev.actor !== undefined ? sim.get(ev.actor) : undefined;
     const target = sim.get(ev.target);
     if (!speaker?.hero || !target?.hero || speaker === self) return;
+    // saying it again proves nothing new (a 密诏 or a dying man's word is worth hearing once more)
+    const line = `${ev.kind}:${speaker.id}:${target.id}:${ev.why === 'edict' || ev.why === 'will' ? ev.why : ''}`;
+    if (this.heardLines.has(line)) return;
+    this.heardLines.add(line);
     const g = this.prof.evidenceGain;
     const blame = ev.kind === 'accuse';
     const w = g * HEARSAY[ev.why ?? 'said'];
@@ -328,7 +334,8 @@ export class Beliefs {
             : known === 'rebel'
               ? -0.6
               : 0
-          : Math.max(-0.25, Math.min(0.8, 0.15 + this.lordSideness(sim, self, speaker) - this.rebelness(sim, self, speaker)));
+          : // a stranger is worth a little; more (or nothing) as he stands out from the table's odds
+            Math.max(0, Math.min(0.8, 0.15 + this.lordSideness(sim, self, speaker) - this.baseLoyal - this.rebelness(sim, self, speaker) + this.baseRebel));
       const e = this.evOf(target.id);
       const add = w * Math.abs(trust);
       if (blame === trust > 0) e.anti += add;

@@ -1,5 +1,5 @@
 // Loot (GAME_SPEC §4 "Loot & airdrops"): crate contents, ground loot,
-// 天降锦囊 airdrops every 100 s from 2:00 with a 12 s fall, reward rolls.
+// 天降锦囊 airdrops every 90 s from 1:40 with a 12 s fall, reward rolls.
 //
 // Tables come from data/loot.ts (LOOT_TABLES / rollLoot). Drops that reference
 // ids this build does not know are replaced by a roll from a rarity-weighted

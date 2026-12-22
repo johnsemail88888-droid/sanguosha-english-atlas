@@ -9,7 +9,8 @@ import { VF_DEAD, VF_LORD, VF_REVEALED } from '../core/types';
 export function isSecretRole(e: Pick<ViewEntity, 'id' | 'flags' | 'role'> | undefined, myId: EntityId | null | undefined): boolean {
   if (!e || e.role === undefined || e.id === myId || e.flags & VF_DEAD) return false;
   // two crowns look alike to the table: 'double' on one of them is this viewer's own knowledge
-  if (e.role === 'double') return true;
+  // (without the crown his card was turned over: sim/snapshot.ts)
+  if (e.role === 'double') return (e.flags & VF_LORD) !== 0;
   return !(e.flags & (VF_REVEALED | VF_LORD));
 }
 
@@ -23,7 +24,7 @@ export function publicRole(e: Pick<ViewEntity, 'id' | 'flags' | 'role'> | undefi
 /** A player row's role is this viewer's secret (`ent`: his entity, for the flags; without it a living non-crown is). */
 export function isSecretPlayer(p: Pick<PublicPlayerView, 'entityId' | 'role' | 'alive'>, ent: Pick<ViewEntity, 'id' | 'flags' | 'role'> | undefined, myId: EntityId | null | undefined): boolean {
   if (p.role === undefined || !p.alive || p.entityId === myId) return false;
-  if (p.role === 'double') return true;
+  if (p.role === 'double') return ent ? (ent.flags & VF_LORD) !== 0 : true;
   if (p.role === 'lord') return false;
   return ent ? !(ent.flags & (VF_REVEALED | VF_LORD | VF_DEAD)) : true;
 }
