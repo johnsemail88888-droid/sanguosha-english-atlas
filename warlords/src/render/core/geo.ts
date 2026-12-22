@@ -48,6 +48,20 @@ function prim(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeomet
   return g;
 }
 
+/** Template that keeps the shape's own smooth normals (surfaces the shader shades round: SURF.lacquer / bronze). */
+function primSmooth(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let g = primCache.get(key);
+  if (!g) {
+    g = make();
+    const ng = g.index ? g.toNonIndexed() : g;
+    if (ng !== g) g.dispose();
+    ng.deleteAttribute('uv');
+    g = ng;
+    primCache.set(key, g);
+  }
+  return g;
+}
+
 export const PRIM = {
   /** 1×1×1 box centred at origin. */
   box: (): THREE.BufferGeometry => prim('box', () => new THREE.BoxGeometry(1, 1, 1)),
@@ -60,6 +74,21 @@ export const PRIM = {
   cone: (seg = 8): THREE.BufferGeometry => {
     const n = detailSegs(seg);
     return prim(`cone${n}`, () => new THREE.ConeGeometry(1, 1, n));
+  },
+  /** cone without its base disc (tips that sit on something). */
+  coneOpen: (seg = 8): THREE.BufferGeometry => {
+    const n = detailSegs(seg);
+    return prim(`coneo${n}`, () => new THREE.ConeGeometry(1, 1, n, 1, true));
+  },
+  /** open cylinder with smooth normals. */
+  cylSmooth: (seg = 8, top = 1): THREE.BufferGeometry => {
+    const n = detailSegs(seg);
+    return primSmooth(`cyls${n}_${top}`, () => new THREE.CylinderGeometry(top, 1, 1, n, 1, true));
+  },
+  /** unit sphere with smooth normals. */
+  sphereSmooth: (w = 8, h = 6): THREE.BufferGeometry => {
+    const [a, b] = [detailSegs(w), lowDetail ? Math.max(2, Math.ceil(h / 2)) : h];
+    return primSmooth(`sphs${a}_${b}`, () => new THREE.SphereGeometry(1, a, b));
   },
   /** unit sphere (radius 1). */
   sphere: (w = 8, h = 6): THREE.BufferGeometry => {
@@ -175,9 +204,12 @@ export interface GeoBuilderOptions {
   skinned?: boolean;
   /** write an extra float attribute named `extraName` using `extra` */
   extraName?: string;
+  /** vertices to make room for up front (big merged chunks: fewer regrow copies) */
+  capacity?: number;
 }
 
 const _v = new THREE.Vector3();
+const WHITE = new THREE.Color(1, 1, 1);
 const _n = new THREE.Vector3();
 const _nm = new THREE.Matrix3();
 const _mm = new THREE.Matrix4();
@@ -218,9 +250,9 @@ export function detailSegs(seg: number): number {
 }
 
 export class GeoBuilder {
-  private pos = new FloatBuf(3 * 1024);
-  private nrm = new FloatBuf(3 * 1024);
-  private clr = new FloatBuf(3 * 1024);
+  private pos: FloatBuf;
+  private nrm: FloatBuf;
+  private clr: FloatBuf;
   private skin: FloatBuf | null;
   private ext: FloatBuf | null;
   private stack: THREE.Matrix4[] = [new THREE.Matrix4()];
@@ -231,8 +263,12 @@ export class GeoBuilder {
   readonly extraName: string | null;
 
   constructor(opts: GeoBuilderOptions = {}) {
-    this.skin = opts.skinned ? new FloatBuf(1024) : null;
-    this.ext = opts.extraName ? new FloatBuf(1024) : null;
+    const cap = opts.capacity ?? 1024;
+    this.pos = new FloatBuf(3 * cap);
+    this.nrm = new FloatBuf(3 * cap);
+    this.clr = new FloatBuf(3 * cap);
+    this.skin = opts.skinned ? new FloatBuf(cap) : null;
+    this.ext = opts.extraName ? new FloatBuf(cap) : null;
     this.extraName = opts.extraName ?? null;
   }
 
@@ -259,8 +295,180 @@ export class GeoBuilder {
 
   /** Append a (non-indexed, normal-bearing) template geometry transformed by m. */
   add(src: THREE.BufferGeometry, m: THREE.Matrix4, color: ColorLike): this {
-    const c = col(color);
-    return this.addWith(src, m, () => c);
+    return this.addPlain(src, m, col(color), null);
+  }
+
+  /** One colour `c` for the whole template, or its own `colors` (rgb per vertex). */
+  private addPlain(src: THREE.BufferGeometry, m: THREE.Matrix4, c: THREE.Color, colors: Float32Array | null): this {
+    const P = src.getAttribute('position') as THREE.BufferAttribute;
+    const N = src.getAttribute('normal') as THREE.BufferAttribute | undefined;
+    // (plain float attributes only: every PRIM template; anything else takes the generic path)
+    if (!N || !(P.array instanceof Float32Array) || !(N.array instanceof Float32Array) || P.array.length !== P.count * 3 || N.array.length !== P.count * 3) {
+      const tmp = new THREE.Color();
+      return this.addWith(src, m, (_x, _y, _z, i) => (colors ? tmp.setRGB(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]) : c));
+    }
+    const count = P.count;
+    const world = _mm.multiplyMatrices(this.stack[this.stack.length - 1], m);
+    _nm.getNormalMatrix(world);
+    const e = world.elements;
+    const q = _nm.elements;
+    const flip = world.determinant() < 0;
+    this.pos.ensure(count * 3);
+    this.nrm.ensure(count * 3);
+    this.clr.ensure(count * 3);
+    const pa = this.pos.a;
+    const na = this.nrm.a;
+    const ca = this.clr.a;
+    const sp = P.array;
+    const sn = N.array;
+    const { r, g, b } = c;
+    let o = this.pos.n;
+    // flat templates repeat one normal over a triangle: transform it once
+    let lnx = NaN;
+    let lny = 0;
+    let lnz = 0;
+    let wx = 0;
+    let wy = 0;
+    let wz = 0;
+    for (let i = 0; i < count; i++) {
+      const j = (flip ? i - (i % 3) + FLIP_ORDER[i % 3] : i) * 3;
+      const x = sp[j];
+      const y = sp[j + 1];
+      const z = sp[j + 2];
+      pa[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      pa[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      pa[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      const nx = sn[j];
+      const ny = sn[j + 1];
+      const nz = sn[j + 2];
+      if (nx !== lnx || ny !== lny || nz !== lnz) {
+        lnx = nx;
+        lny = ny;
+        lnz = nz;
+        wx = q[0] * nx + q[3] * ny + q[6] * nz;
+        wy = q[1] * nx + q[4] * ny + q[7] * nz;
+        wz = q[2] * nx + q[5] * ny + q[8] * nz;
+        const k = 1 / (Math.sqrt(wx * wx + wy * wy + wz * wz) || 1);
+        wx *= k;
+        wy *= k;
+        wz *= k;
+      }
+      na[o] = wx;
+      na[o + 1] = wy;
+      na[o + 2] = wz;
+      if (colors) {
+        ca[o] = colors[j];
+        ca[o + 1] = colors[j + 1];
+        ca[o + 2] = colors[j + 2];
+      } else {
+        ca[o] = r;
+        ca[o + 1] = g;
+        ca[o + 2] = b;
+      }
+      o += 3;
+    }
+    this.pos.n = this.nrm.n = this.clr.n = o;
+    this.fillChannels(count);
+    return this;
+  }
+
+  /** Skin / extra channel values of the last `count` vertices. */
+  private fillChannels(count: number): void {
+    if (this.skin) {
+      this.skin.ensure(count);
+      this.skin.a.fill(this.bone, this.skin.n, this.skin.n + count);
+      this.skin.n += count;
+    }
+    if (this.ext) {
+      this.ext.ensure(count);
+      this.ext.a.fill(this.extra, this.ext.n, this.ext.n + count);
+      this.ext.n += count;
+    }
+  }
+
+  /** The live vertex arrays (positions / normals / colours / extra), for in-place passes over what was just added. */
+  arrays(): { pos: Float32Array; nrm: Float32Array; clr: Float32Array; ext: Float32Array | null } {
+    return { pos: this.pos.a, nrm: this.nrm.a, clr: this.clr.a, ext: this.ext?.a ?? null };
+  }
+
+  /** Four corners in the current frame, one colour each: a-b-c, a-c-d (counter-clockwise = front). */
+  quadC(
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+    dx: number, dy: number, dz: number,
+    ca: THREE.Color, cb: THREE.Color, cc: THREE.Color, cd: THREE.Color,
+  ): this {
+    const e = this.stack[this.stack.length - 1].elements;
+    const Ax = e[0] * ax + e[4] * ay + e[8] * az + e[12];
+    const Ay = e[1] * ax + e[5] * ay + e[9] * az + e[13];
+    const Az = e[2] * ax + e[6] * ay + e[10] * az + e[14];
+    const Bx = e[0] * bx + e[4] * by + e[8] * bz + e[12];
+    const By = e[1] * bx + e[5] * by + e[9] * bz + e[13];
+    const Bz = e[2] * bx + e[6] * by + e[10] * bz + e[14];
+    const Cx = e[0] * cx + e[4] * cy + e[8] * cz + e[12];
+    const Cy = e[1] * cx + e[5] * cy + e[9] * cz + e[13];
+    const Cz = e[2] * cx + e[6] * cy + e[10] * cz + e[14];
+    const Dx = e[0] * dx + e[4] * dy + e[8] * dz + e[12];
+    const Dy = e[1] * dx + e[5] * dy + e[9] * dz + e[13];
+    const Dz = e[2] * dx + e[6] * dy + e[10] * dz + e[14];
+    this.put3(Ax, Ay, Az, Bx, By, Bz, Cx, Cy, Cz, ca, cb, cc);
+    this.put3(Ax, Ay, Az, Cx, Cy, Cz, Dx, Dy, Dz, ca, cc, cd);
+    return this;
+  }
+
+  /** One world-space triangle with corner colours (flat normal). */
+  private put3(
+    Ax: number, Ay: number, Az: number,
+    Bx: number, By: number, Bz: number,
+    Cx: number, Cy: number, Cz: number,
+    ca: THREE.Color, cb: THREE.Color, cc: THREE.Color,
+  ): void {
+    const ux = Bx - Ax;
+    const uy = By - Ay;
+    const uz = Bz - Az;
+    const vx = Cx - Ax;
+    const vy = Cy - Ay;
+    const vz = Cz - Az;
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (l > 0) {
+      nx /= l;
+      ny /= l;
+      nz /= l;
+    }
+    this.pos.ensure(9);
+    this.nrm.ensure(9);
+    this.clr.ensure(9);
+    const o = this.pos.n;
+    const p = this.pos.a;
+    const n = this.nrm.a;
+    const c = this.clr.a;
+    p[o] = Ax;
+    p[o + 1] = Ay;
+    p[o + 2] = Az;
+    p[o + 3] = Bx;
+    p[o + 4] = By;
+    p[o + 5] = Bz;
+    p[o + 6] = Cx;
+    p[o + 7] = Cy;
+    p[o + 8] = Cz;
+    n[o] = n[o + 3] = n[o + 6] = nx;
+    n[o + 1] = n[o + 4] = n[o + 7] = ny;
+    n[o + 2] = n[o + 5] = n[o + 8] = nz;
+    c[o] = ca.r;
+    c[o + 1] = ca.g;
+    c[o + 2] = ca.b;
+    c[o + 3] = cb.r;
+    c[o + 4] = cb.g;
+    c[o + 5] = cb.b;
+    c[o + 6] = cc.r;
+    c[o + 7] = cc.g;
+    c[o + 8] = cc.b;
+    this.pos.n = this.nrm.n = this.clr.n = o + 9;
+    this.fillChannels(3);
   }
 
   /** Append with a per-vertex colour function receiving the LOCAL template position. */
@@ -314,34 +522,22 @@ export class GeoBuilder {
 
   /** Raw triangle in the current frame (counter-clockwise = front). */
   tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, color: ColorLike): this {
-    const top = this.stack[this.stack.length - 1];
-    const A = a.clone().applyMatrix4(top);
-    const B = b.clone().applyMatrix4(top);
-    const C = c.clone().applyMatrix4(top);
-    const n = new THREE.Vector3().subVectors(B, A).cross(new THREE.Vector3().subVectors(C, A)).normalize();
+    const e = this.stack[this.stack.length - 1].elements;
     const cc = col(color);
-    this.pos.ensure(9);
-    this.nrm.ensure(9);
-    this.clr.ensure(9);
-    this.skin?.ensure(3);
-    this.ext?.ensure(3);
-    for (const v of [A, B, C]) {
-      const o = this.pos.n;
-      this.pos.a[o] = v.x;
-      this.pos.a[o + 1] = v.y;
-      this.pos.a[o + 2] = v.z;
-      this.nrm.a[o] = n.x;
-      this.nrm.a[o + 1] = n.y;
-      this.nrm.a[o + 2] = n.z;
-      this.clr.a[o] = cc.r;
-      this.clr.a[o + 1] = cc.g;
-      this.clr.a[o + 2] = cc.b;
-      this.pos.n += 3;
-      this.nrm.n += 3;
-      this.clr.n += 3;
-      if (this.skin) this.skin.a[this.skin.n++] = this.bone;
-      if (this.ext) this.ext.a[this.ext.n++] = this.extra;
-    }
+    this.put3(
+      e[0] * a.x + e[4] * a.y + e[8] * a.z + e[12],
+      e[1] * a.x + e[5] * a.y + e[9] * a.z + e[13],
+      e[2] * a.x + e[6] * a.y + e[10] * a.z + e[14],
+      e[0] * b.x + e[4] * b.y + e[8] * b.z + e[12],
+      e[1] * b.x + e[5] * b.y + e[9] * b.z + e[13],
+      e[2] * b.x + e[6] * b.y + e[10] * b.z + e[14],
+      e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12],
+      e[1] * c.x + e[5] * c.y + e[9] * c.z + e[13],
+      e[2] * c.x + e[6] * c.y + e[10] * c.z + e[14],
+      cc,
+      cc,
+      cc,
+    );
     return this;
   }
 
@@ -372,6 +568,11 @@ export class GeoBuilder {
     return this.add(PRIM.cyl(seg, top), segmentMatrix(a, b, r), color);
   }
 
+  /** Cylinder between two points without end caps (rails, ropes, stakes whose ends are buried or tiny). */
+  pole(a: THREE.Vector3, b: THREE.Vector3, r: number, color: ColorLike, seg = 6, top = 1): this {
+    return this.add(PRIM.cyl(seg, top, true), segmentMatrix(a, b, r), color);
+  }
+
   /** Append another builder's output (already in world space of that builder) transformed by m. */
   merge(other: GeoBuilder, m?: THREE.Matrix4): this {
     const g = other.build();
@@ -384,9 +585,21 @@ export class GeoBuilder {
   addRaw(g: THREE.BufferGeometry, m: THREE.Matrix4): this {
     const ng = g.index ? g.toNonIndexed() : g;
     const cAttr = ng.getAttribute('color') as THREE.BufferAttribute | undefined;
+    if (ng === g && cAttr && cAttr.array instanceof Float32Array && cAttr.array.length === cAttr.count * 3) return this.addPlain(ng, m, WHITE, cAttr.array);
     const tmp = new THREE.Color(1, 1, 1);
     this.addWith(ng, m, (_x, _y, _z, i) => (cAttr ? tmp.setRGB(cAttr.getX(i), cAttr.getY(i), cAttr.getZ(i)) : tmp));
     if (ng !== g) ng.dispose();
+    return this;
+  }
+
+  /** Forget the triangles (and the frame), keep the buffers: one builder can serve chunk after chunk. */
+  reset(): this {
+    this.pos.n = this.nrm.n = this.clr.n = 0;
+    if (this.skin) this.skin.n = 0;
+    if (this.ext) this.ext.n = 0;
+    this.stack.length = 1;
+    this.extra = 0;
+    this.bone = 0;
     return this;
   }
 
@@ -411,10 +624,42 @@ export class GeoBuilder {
       g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
     }
     if (this.ext && this.extraName) g.setAttribute(this.extraName, new THREE.BufferAttribute(this.ext.view(), 1));
-    g.computeBoundingSphere();
-    g.computeBoundingBox();
+    setBounds(g, this.pos.a, this.pos.n);
     return g;
   }
+}
+
+/** Bounding box + sphere in two plain passes (as BufferGeometry computes them, without its per-vertex calls). */
+function setBounds(g: THREE.BufferGeometry, p: Float32Array, n: number): void {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let z1 = -Infinity;
+  for (let i = 0; i < n; i += 3) {
+    const x = p[i];
+    const y = p[i + 1];
+    const z = p[i + 2];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    if (z < z0) z0 = z;
+    if (z > z1) z1 = z;
+  }
+  const box = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+  const c = box.getCenter(new THREE.Vector3());
+  let r2 = 0;
+  for (let i = 0; i < n; i += 3) {
+    const dx = p[i] - c.x;
+    const dy = p[i + 1] - c.y;
+    const dz = p[i + 2] - c.z;
+    const d = dx * dx + dy * dy + dz * dz;
+    if (d > r2) r2 = d;
+  }
+  g.boundingBox = box;
+  g.boundingSphere = new THREE.Sphere(c, Math.sqrt(r2));
 }
 
 /** Lathe helper: revolve a profile (radius, y) pairs around Y into a template geometry. */

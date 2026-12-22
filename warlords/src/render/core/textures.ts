@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import type { Kingdom } from '../../core/types';
 import { KINGDOM_COLORS, KINGDOM_GLYPHS } from '../palette';
+import { buildInkAtlas } from './inkAtlas';
 import { makeRand } from './noise';
 
 export const CALLIGRAPHY_FONT = '"STKaiti","KaiTi","Kaiti SC","楷体","Noto Serif CJK SC","Source Han Serif SC",serif';
@@ -55,7 +56,7 @@ function toTexture(c: CanvasLike, srgb = true): THREE.CanvasTexture {
 }
 
 // ── Particle atlas ──────────────────────────────────────────────────────────
-/** Cells in the 4×4 particle atlas. */
+/** Cells of the 8×4 particle atlas (painted by ./inkAtlas.ts). */
 export const PT = {
   glow: 0,
   smoke: 1,
@@ -73,236 +74,64 @@ export const PT = {
   dust: 13,
   bagua: 14,
   note: 15,
+  /** a brush stroke along the particle's x axis (use with `align`): wet head, dry tail */
+  stroke: 16,
+  /** a big thrown ink splash (ground decals) */
+  splat: 17,
+  /** a flame tongue along the x axis (use with `align`) */
+  lick: 18,
+  /** uneven gold blades: muzzle and blast flashes */
+  flare: 19,
+  /** a torn paper talisman 符 */
+  talisman: 20,
+  leaf: 21,
+  scorch: 22,
+  splinter: 23,
+  // seals: a brushed frame with one glyph
+  sealWei: 24,
+  sealShu: 25,
+  sealWu: 26,
+  sealQun: 27,
+  sealFire: 28,
+  sealThunder: 29,
+  sealIce: 30,
+  sealBlade: 31,
 } as const;
 export type ParticleTex = (typeof PT)[keyof typeof PT];
 
 let atlas: THREE.Texture | null = null;
 
-export function particleAtlas(): THREE.Texture {
-  if (atlas) return atlas;
-  const S = 128;
-  const c = makeCanvas(S * 4, S * 4);
-  if (!c) return (atlas = whiteTexture());
-  const g = c.ctx;
-  const rand = makeRand(1234);
-  const cell = (i: number, draw: (cx: number, cy: number, r: number) => void): void => {
-    const x = (i % 4) * S;
-    const y = Math.floor(i / 4) * S;
-    g.save();
-    g.beginPath();
-    g.rect(x, y, S, S);
-    g.clip();
-    draw(x + S / 2, y + S / 2, S / 2);
-    g.restore();
-  };
-  const radial = (cx: number, cy: number, r: number, stops: [number, string][]): void => {
-    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r);
-    for (const [o, s] of stops) gr.addColorStop(o, s);
-    g.fillStyle = gr;
-    g.fillRect(cx - r, cy - r, r * 2, r * 2);
-  };
-  // 0 glow
-  cell(PT.glow, (cx, cy, r) =>
-    radial(cx, cy, r, [
-      [0, 'rgba(255,255,255,1)'],
-      [0.25, 'rgba(255,255,255,0.75)'],
-      [0.6, 'rgba(255,255,255,0.18)'],
-      [1, 'rgba(255,255,255,0)'],
-    ]),
-  );
-  // 1 smoke: several overlapping blobs
-  cell(PT.smoke, (cx, cy, r) => {
-    for (let i = 0; i < 9; i++) {
-      const a = rand() * Math.PI * 2;
-      const d = rand() * r * 0.35;
-      const rr = r * (0.35 + rand() * 0.3);
-      radial(cx + Math.cos(a) * d, cy + Math.sin(a) * d, rr, [
-        [0, 'rgba(255,255,255,0.55)'],
-        [0.6, 'rgba(255,255,255,0.25)'],
-        [1, 'rgba(255,255,255,0)'],
-      ]);
-    }
-  });
-  // 2 spark: bright hard dot
-  cell(PT.spark, (cx, cy, r) =>
-    radial(cx, cy, r * 0.9, [
-      [0, 'rgba(255,255,255,1)'],
-      [0.35, 'rgba(255,255,255,0.9)'],
-      [0.7, 'rgba(255,255,255,0.2)'],
-      [1, 'rgba(255,255,255,0)'],
-    ]),
-  );
-  // 3 ink splash: irregular blot + droplets
-  cell(PT.ink, (cx, cy, r) => {
+/** Coverage (0..1, top row first) of one calligraphy glyph drawn as large as a seal holds it. */
+function glyphCoverage(ch: string, size: number): Float32Array | null {
+  const K = 2; // drawn at twice the size, averaged down
+  const N = size * K;
+  const c = makeCanvas(N, N);
+  if (!c || !ch) return null;
+  try {
+    const g = c.ctx;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, N, N);
     g.fillStyle = '#fff';
-    g.beginPath();
-    const n = 18;
-    for (let i = 0; i <= n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const rr = r * (0.38 + rand() * 0.22 + (i % 3 === 0 ? rand() * 0.25 : 0));
-      const px = cx + Math.cos(a) * rr;
-      const py = cy + Math.sin(a) * rr;
-      if (i === 0) g.moveTo(px, py);
-      else g.lineTo(px, py);
-    }
-    g.fill();
-    for (let i = 0; i < 9; i++) {
-      const a = rand() * Math.PI * 2;
-      const d = r * (0.6 + rand() * 0.35);
-      g.beginPath();
-      g.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r * (0.03 + rand() * 0.06), 0, Math.PI * 2);
-      g.fill();
-    }
-  });
-  // 4 heart
-  cell(PT.heart, (cx, cy, r) => {
-    g.fillStyle = '#fff';
-    g.beginPath();
-    const s = r * 0.8;
-    g.moveTo(cx, cy + s * 0.75);
-    g.bezierCurveTo(cx - s * 1.2, cy - s * 0.1, cx - s * 0.6, cy - s * 0.95, cx, cy - s * 0.35);
-    g.bezierCurveTo(cx + s * 0.6, cy - s * 0.95, cx + s * 1.2, cy - s * 0.1, cx, cy + s * 0.75);
-    g.fill();
-  });
-  // 5 star (5 points)
-  cell(PT.star, (cx, cy, r) => {
-    g.fillStyle = '#fff';
-    g.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI) / 5;
-      const rr = i % 2 === 0 ? r * 0.85 : r * 0.36;
-      const px = cx + Math.cos(a) * rr;
-      const py = cy + Math.sin(a) * rr;
-      if (i === 0) g.moveTo(px, py);
-      else g.lineTo(px, py);
-    }
-    g.closePath();
-    g.fill();
-  });
-  // 6 ring
-  cell(PT.ring, (cx, cy, r) => {
-    g.strokeStyle = '#fff';
-    g.lineWidth = r * 0.14;
-    g.beginPath();
-    g.arc(cx, cy, r * 0.8, 0, Math.PI * 2);
-    g.stroke();
-  });
-  // 7 flame tongue
-  cell(PT.flame, (cx, cy, r) => {
-    const gr = g.createRadialGradient(cx, cy + r * 0.3, 0, cx, cy + r * 0.2, r * 0.9);
-    gr.addColorStop(0, 'rgba(255,255,255,1)');
-    gr.addColorStop(0.5, 'rgba(255,255,255,0.6)');
-    gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr;
-    g.beginPath();
-    g.moveTo(cx, cy - r * 0.95);
-    g.bezierCurveTo(cx + r * 0.2, cy - r * 0.4, cx + r * 0.75, cy + r * 0.1, cx + r * 0.5, cy + r * 0.6);
-    g.bezierCurveTo(cx + r * 0.3, cy + r * 0.95, cx - r * 0.3, cy + r * 0.95, cx - r * 0.5, cy + r * 0.6);
-    g.bezierCurveTo(cx - r * 0.75, cy + r * 0.1, cx - r * 0.2, cy - r * 0.4, cx, cy - r * 0.95);
-    g.fill();
-  });
-  // 8 snowflake
-  cell(PT.snow, (cx, cy, r) => {
-    g.strokeStyle = '#fff';
-    g.lineWidth = r * 0.09;
-    g.lineCap = 'round';
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI) / 3;
-      g.beginPath();
-      g.moveTo(cx - Math.cos(a) * r * 0.8, cy - Math.sin(a) * r * 0.8);
-      g.lineTo(cx + Math.cos(a) * r * 0.8, cy + Math.sin(a) * r * 0.8);
-      g.stroke();
-    }
-    radial(cx, cy, r * 0.4, [
-      [0, 'rgba(255,255,255,0.9)'],
-      [1, 'rgba(255,255,255,0)'],
-    ]);
-  });
-  // 9 petal / leaf
-  cell(PT.petal, (cx, cy, r) => {
-    g.fillStyle = '#fff';
-    g.beginPath();
-    g.ellipse(cx, cy, r * 0.35, r * 0.75, 0.5, 0, Math.PI * 2);
-    g.fill();
-  });
-  // 10 chevron (pointing down)
-  cell(PT.chevron, (cx, cy, r) => {
-    g.fillStyle = '#fff';
-    g.beginPath();
-    g.moveTo(cx - r * 0.8, cy - r * 0.45);
-    g.lineTo(cx, cy + r * 0.35);
-    g.lineTo(cx + r * 0.8, cy - r * 0.45);
-    g.lineTo(cx + r * 0.8, cy - r * 0.05);
-    g.lineTo(cx, cy + r * 0.75);
-    g.lineTo(cx - r * 0.8, cy - r * 0.05);
-    g.closePath();
-    g.fill();
-  });
-  // 11 shard (irregular triangle)
-  cell(PT.shard, (cx, cy, r) => {
-    g.fillStyle = '#fff';
-    g.beginPath();
-    g.moveTo(cx - r * 0.2, cy - r * 0.85);
-    g.lineTo(cx + r * 0.55, cy + r * 0.5);
-    g.lineTo(cx - r * 0.5, cy + r * 0.7);
-    g.closePath();
-    g.fill();
-  });
-  // 12 square
-  cell(PT.square, (cx, cy, r) => {
-    g.fillStyle = '#fff';
-    g.fillRect(cx - r * 0.55, cy - r * 0.55, r * 1.1, r * 1.1);
-  });
-  // 13 dust: faint noisy disc
-  cell(PT.dust, (cx, cy, r) => {
-    for (let i = 0; i < 14; i++) {
-      const a = rand() * Math.PI * 2;
-      const d = rand() * r * 0.45;
-      radial(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r * (0.25 + rand() * 0.3), [
-        [0, 'rgba(255,255,255,0.35)'],
-        [1, 'rgba(255,255,255,0)'],
-      ]);
-    }
-  });
-  // 14 bagua trigram ring
-  cell(PT.bagua, (cx, cy, r) => {
-    g.strokeStyle = '#fff';
-    g.lineWidth = r * 0.06;
-    g.beginPath();
-    g.arc(cx, cy, r * 0.85, 0, Math.PI * 2);
-    g.stroke();
-    g.fillStyle = '#fff';
-    for (let i = 0; i < 8; i++) {
-      g.save();
-      g.translate(cx, cy);
-      g.rotate((i * Math.PI) / 4);
-      for (let k = 0; k < 3; k++) {
-        const broken = ((i >> k) & 1) === 1;
-        const y = -r * (0.45 + k * 0.1);
-        if (broken) {
-          g.fillRect(-r * 0.2, y, r * 0.16, r * 0.05);
-          g.fillRect(r * 0.04, y, r * 0.16, r * 0.05);
-        } else g.fillRect(-r * 0.2, y, r * 0.4, r * 0.05);
+    g.font = `bold ${Math.round(N * 0.6)}px ${CALLIGRAPHY_FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(ch, N / 2, N * 0.52);
+    const d = g.getImageData(0, 0, N, N).data;
+    const out = new Float32Array(size * size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const o = (y * K * N + x * K) * 4;
+        out[y * size + x] = (d[o] + d[o + 4] + d[o + N * 4] + d[o + N * 4 + 4]) / 1020;
       }
-      g.restore();
     }
-  });
-  // 15 music note
-  cell(PT.note, (cx, cy, r) => {
-    g.fillStyle = '#fff';
-    g.beginPath();
-    g.ellipse(cx - r * 0.2, cy + r * 0.45, r * 0.25, r * 0.18, -0.4, 0, Math.PI * 2);
-    g.fill();
-    g.fillRect(cx - r * 0.0, cy - r * 0.7, r * 0.1, r * 1.15);
-    g.beginPath();
-    g.moveTo(cx + r * 0.1, cy - r * 0.7);
-    g.quadraticCurveTo(cx + r * 0.6, cy - r * 0.45, cx + r * 0.45, cy - r * 0.05);
-    g.lineTo(cx + r * 0.1, cy - r * 0.35);
-    g.fill();
-  });
-  atlas = toTexture(c, false);
-  atlas.generateMipmaps = true;
-  atlas.minFilter = THREE.LinearMipmapLinearFilter;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export function particleAtlas(): THREE.Texture {
+  if (!atlas) atlas = buildInkAtlas(glyphCoverage);
   return atlas;
 }
 

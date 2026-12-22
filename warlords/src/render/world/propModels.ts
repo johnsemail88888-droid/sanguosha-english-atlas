@@ -33,6 +33,8 @@ export const propModelPath = (t: GlbPropType): string => `assets/models/props/${
  * silhouette than every shipped model. Barricades: v0 sandbag wall → sandbags,
  * v1 拒马 → barricade; the v2 plank palisade keeps its procedural (textured)
  * stakes. Tents: v2 南蛮 hut → nanmanTent. Only the lion statue has a model.
+ * Trees, pines and bamboo have shipped models too, but the painted plants
+ * (world/foliage.ts, drawn by nature.ts) took their place: they are not loaded.
  */
 export function glbPropKind(p: MapProp): GlbPropType | null {
   switch (p.type) {
@@ -44,9 +46,6 @@ export function glbPropKind(p: MapProp): GlbPropType | null {
       return p.variant === 1 ? 'statue' : null;
     case 'crateStack':
     case 'rock':
-    case 'tree':
-    case 'pine':
-    case 'bamboo':
     case 'brazier':
       return p.type;
     default:
@@ -76,8 +75,8 @@ interface FitRule {
   flip?: boolean;
   /** use the prop width for depth too (round plants) */
   round: boolean;
-  /** tint mask: 0 whole model, 1 leaves (green texels), 2 cloth recolour (canvas → tint, crimson frame → dark tint) */
-  mask: 0 | 1 | 2;
+  /** tint mask: 0 whole model, 1 leaves (green texels), 2 cloth recolour (canvas → tint, crimson frame → dark tint), 3 mineral stone (ROCK_GLSL) */
+  mask: 0 | 1 | 2 | 3;
   wind: number;
   /** double-sided (thin leaves / cloth in the model) */
   doubleSided: boolean;
@@ -87,7 +86,7 @@ const FIT: Record<GlbPropType, FitRule> = {
   tree: { trunkPivot: true, w: 1.0, d: 1.0, h: 1.0, uniform: false, maxStretch: 1.35, sink: 0.03, yaw: 0, randomYaw: true, round: true, mask: 1, wind: 0.05, doubleSided: true },
   pine: { trunkPivot: true, w: 1.3, d: 1.3, h: 0.95, uniform: false, maxStretch: 1.6, sink: 0.03, yaw: 0, randomYaw: true, round: true, mask: 1, wind: 0.04, doubleSided: true },
   bamboo: { trunkPivot: true, w: 1.05, d: 1.05, h: 1.0, uniform: false, maxStretch: 2.2, sink: 0.08, yaw: 0, randomYaw: true, round: true, mask: 1, wind: 0.07, doubleSided: true },
-  rock: { trunkPivot: false, w: 1.0, d: 1.0, h: 1.2, uniform: false, maxStretch: 0, sink: 0.2, yaw: 0, randomYaw: false, round: false, mask: 0, wind: 0, doubleSided: false },
+  rock: { trunkPivot: false, w: 1.0, d: 1.0, h: 1.2, uniform: false, maxStretch: 0, sink: 0.2, yaw: 0, randomYaw: false, round: false, mask: 3, wind: 0, doubleSided: false },
   // the marquee's roof keeps most of its pitch (its bbox includes the guy ropes: body ≈ 0.75 of the width)
   tent: { trunkPivot: false, w: 1.2, d: 1.2, h: 1.0, uniform: false, maxStretch: 0, sink: 0.01, yaw: Math.PI, randomYaw: false, round: false, mask: 2, wind: 0, doubleSided: true },
   crateStack: { trunkPivot: false, w: 1.0, d: 1.0, h: 1.0, uniform: false, maxStretch: 0, sink: 0.01, yaw: 0, randomYaw: false, round: false, mask: 0, wind: 0, doubleSided: false },
@@ -399,6 +398,65 @@ export function clothRecolour(c: THREE.Color, tint: THREE.Color, out: THREE.Colo
 
 const f3 = (v: number): string => v.toFixed(3);
 
+/**
+ * Boulders in the mountains' pigments (scene/terrain.ts gCliff): the model's
+ * painting stays only as brushwork — its value, cut into a few washes — over
+ * ochre at the foot, ink-blue on the turned-away flanks and a malachite cap
+ * where the stone lies open to the sky; contours close in ink. A red tint
+ * (赤壁) turns the body to sandstone.
+ */
+const ROCK_GLSL = /* glsl */ `
+  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float v = pow(clamp(lum / 0.17, 0.0, 1.9), 0.72);
+  // washes: the value settles towards three tones, the joints stay dark lines
+  float tone = mix(v, (floor(v * 3.0) + smoothstep(0.30, 0.70, fract(v * 3.0)) + 0.15) / 3.0, 0.55);
+  float n1 = sin(vRock.x * 2.1 + vRock.y * 3.3) * sin(vRock.z * 2.4 - vRock.y * 1.7);
+  float n2 = sin(vRock.x * 6.3 - vRock.z * 4.1) * sin(vRock.z * 5.7 + vRock.y * 4.9);
+  float edge = n1 * 0.13 + n2 * 0.07;
+  vec3 wn = normalize(vRockN);
+  float up = smoothstep(0.26, 0.60, wn.y + edge * 1.3);
+  float flank = smoothstep(-0.5, 0.75, dot(wn.xz, vec2(0.86, -0.50)) + edge * 2.0);
+  float foot = 1.0 - smoothstep(0.05, 0.55, vRockH + edge);
+  vec3 body = mix(vec3(0.215, 0.200, 0.155), vec3(0.120, 0.160, 0.160), flank * 0.85);
+  body = mix(body, vec3(0.245, 0.165, 0.095), foot * 0.75);
+  float red = smoothstep(1.25, 1.7, vTint.r / max(vTint.g, 0.05));
+  body = mix(body, mix(vec3(0.40, 0.155, 0.085), vec3(0.33, 0.120, 0.075), flank), red);
+  vec3 cap = mix(vec3(0.120, 0.265, 0.165), vec3(0.235, 0.340, 0.165), smoothstep(0.55, 1.15, v));
+  body = mix(body, cap, up * (0.92 - 0.35 * red));
+  float facing = abs(dot(normalize(vNormal), normalize(vViewPosition)));
+  body *= mix(0.42, 1.0, smoothstep(0.06, 0.36, facing));
+  diffuseColor.rgb = body * tone * mix(dot(vTint, vec3(0.333)), 1.0, red * 0.6);`;
+
+/** Man-made models that stand on the ground: they get the contact shade the merged buildings have baked in. */
+const GROUNDED: ReadonlySet<GlbPropType> = new Set<GlbPropType>(['tent', 'crateStack', 'barricade', 'brazier', 'statue', 'sandbags', 'nanmanTent']);
+
+/**
+ * Ink-blue occlusion and a little splashed earth towards the foot of an
+ * instanced model, evaluated per vertex (height above the instance's base).
+ * `canvas`: camp colours weather like pigment on cloth — dustier, bleached on top.
+ */
+function addContactShade(m: THREE.Material, canvas: boolean): void {
+  const compile = m.onBeforeCompile;
+  m.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
+    compile.call(this, shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;').replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+{
+  float foot = max(0.0, position.y);
+  #ifdef USE_INSTANCING
+    foot *= length(instanceMatrix[1].xyz);
+  #endif
+  float k = 1.0 - (exp(-foot * 2.6) * 0.5 + exp(-foot * 0.7) * 0.14) * (1.0 - 0.65 * max(objectNormal.y, 0.0));
+${canvas ? '  k *= 1.0 + 0.22 * max(objectNormal.y, 0.0);\n' : ''}  vFoot = vec3(k * (0.8 + 0.2 * k), k, mix(k, sqrt(k), 0.4));
+}`,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;').replace('#include <roughnessmap_fragment>', `${canvas ? 'diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.25, 0.55, 0.2)) * vec3(0.95, 1.3, 1.05), 0.3);\n' : ''}diffuseColor.rgb *= vFoot;\n#include <roughnessmap_fragment>`);
+  };
+  const key = m.customProgramCacheKey;
+  m.customProgramCacheKey = () => `${key.call(m)}_foot`;
+}
+
 /** Prop material: the model's texture, selective instance tint, wind sway for plants. */
 function propMaterial(kind: GlbPropType, map: THREE.Texture | null): THREE.MeshStandardMaterial {
   const f = FIT[kind];
@@ -414,7 +472,12 @@ function propMaterial(kind: GlbPropType, map: THREE.Texture | null): THREE.MeshS
         `#include <common>
 uniform float uTime;
 uniform vec2 uWind;
-varying vec3 vTint;`,
+varying vec3 vTint;
+#if ${f.mask} == 3
+varying vec3 vRock;
+varying vec3 vRockN;
+varying float vRockH;
+#endif`,
       )
       // the instance colour is a selective tint (fragment), not a plain multiply
       .replace('#include <color_vertex>', `#include <color_vertex>
@@ -427,6 +490,17 @@ varying vec3 vTint;`,
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+#if ${f.mask} == 3
+{
+  mat4 rm = modelMatrix;
+  #ifdef USE_INSTANCING
+  rm = modelMatrix * instanceMatrix;
+  #endif
+  vRock = (rm * vec4(position, 1.0)).xyz;
+  vRockN = inverseTransformDirection(transformedNormal, viewMatrix);
+  vRockH = position.y;
+}
+#endif
 #if ${f.wind > 0 ? 1 : 0}
 {
   vec3 basePos = vec3(0.0);
@@ -441,7 +515,13 @@ varying vec3 vTint;`,
 #endif`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vTint;`)
+      .replace('#include <common>', `#include <common>
+varying vec3 vTint;
+#if ${f.mask} == 3
+varying vec3 vRock;
+varying vec3 vRockN;
+varying float vRockH;
+#endif`)
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
@@ -468,6 +548,8 @@ varying vec3 vTint;`,
   vec3 frameC = vTint * fShade * clamp(lum / ${f3(CLOTH.frameLum)}, 0.5, 1.4);
   c = mix(c, clothC, canvas * on);
   diffuseColor.rgb = mix(c, frameC, frame * on);
+#elif ${f.mask} == 3
+${f.mask === 3 ? ROCK_GLSL : ''}
 #else
 #if ${f.mask} == 1
   float mask = smoothstep(0.004, 0.03, c.g - max(c.r, c.b));
@@ -479,7 +561,8 @@ varying vec3 vTint;`,
 }`,
       );
   };
-  m.customProgramCacheKey = () => `prop_${kind}_v2${skyArtFogKey()}`;
+  m.customProgramCacheKey = () => `prop_${kind}_v3${skyArtFogKey()}`;
+  if (GROUNDED.has(kind)) addContactShade(m, kind === 'tent');
   return m;
 }
 
@@ -673,6 +756,8 @@ export interface BatchModel {
   /** camera distance (m) beyond which an instance switches to `lod` */
   lodDistance: number;
   material: THREE.Material;
+  /** shadow-map material of a model whose vertices are placed by its own shader (painted foliage) */
+  depthMaterial?: THREE.Material;
 }
 
 /** Matrices / tints / bounds of a prop model's instances (fitted to their MapProps). */
@@ -736,6 +821,7 @@ export class InstanceBatch {
       new PackedMesh(model.geometry, model.material, n, `${k}_shadow`, true),
       new PackedMesh(lod ?? model.geometry, model.material, lod ? n : 0, `${k}_far_shadow`, true),
     ];
+    if (model.depthMaterial) for (const p of this.packs) p.mesh.customDepthMaterial = model.depthMaterial;
     this.near = this.packs[0].mesh;
     this.far = lod ? this.packs[1].mesh : null;
     this.nearShadow = this.packs[2].mesh;

@@ -17,6 +17,36 @@ import { SKY } from '../palette';
 
 let installed = false;
 
+/**
+ * Aerial perspective: a thin, blue-tinted veil of the sky colour that starts long
+ * before the draw-distance fog and is thickest on the valley floor, so the ranges
+ * step back in tonal layers with mist lying at their feet (the empty bands between
+ * the ridges of an ink landscape). Shares the fog's direction / depth: a handful of
+ * extra instructions, no texture read. Characters get a fraction of it (FOG_MAX).
+ */
+export const AERIAL = {
+  /** metres in front of the camera that stay perfectly clear */
+  clear: 48,
+  /** density per metre beyond that */
+  density: 0.0033,
+  /** strongest share of the veil */
+  max: 0.55,
+  /** share left high above the valley floor, and the height (1/m) it thins out over */
+  high: 0.4,
+  thin: 0.03,
+  /** tint of the veil (× the sky colour behind) */
+  tint: [0.84, 0.98, 1.1],
+  /** characters: share of the veil they receive (they must stay readable) */
+  characters: 0.35,
+} as const;
+
+/** GLSL: the veil's share for a point `dist` m away at world height `wy`. */
+export const AERIAL_GLSL = /* glsl */ `
+float aerialShare(float dist, float wy) {
+  float a = 1.0 - exp(-max(dist - ${AERIAL.clear.toFixed(1)}, 0.0) * ${AERIAL.density.toFixed(5)});
+  return a * ${AERIAL.max.toFixed(3)} * mix(${AERIAL.high.toFixed(3)}, 1.0, exp(-max(wy - 3.0, 0.0) * ${AERIAL.thin.toFixed(4)}));
+}`;
+
 const lin = (hex: string): string => {
   const c = new THREE.Color(hex); // linear working space
   return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
@@ -64,6 +94,8 @@ export function installSkyFog(sunDir: THREE.Vector3): void {
   varying float vFogDepth;
   #ifdef FOG_VERTEX_COLOR
   varying vec3 vFogColor;
+  varying float vAerial;
+    ${AERIAL_GLSL}
     #ifdef SKY_ART_FOG
     ${skyArtLut}
     #else
@@ -77,7 +109,12 @@ export function installSkyFog(sunDir: THREE.Vector3): void {
 #ifdef USE_FOG
   vFogDepth = - mvPosition.z;
   #ifdef FOG_VERTEX_COLOR
-  vFogColor = fogSkyColorDir(normalize((vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz));
+  {
+    vec3 fogW = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;
+    float fogD = length(fogW);
+    vFogColor = fogSkyColorDir(fogW / max(fogD, 1e-3));
+    vAerial = aerialShare(fogD, cameraPosition.y + fogW.y);
+  }
   #else
   vFogView = mvPosition.xyz;
   #endif
@@ -94,11 +131,13 @@ export function installSkyFog(sunDir: THREE.Vector3): void {
   #endif
   #ifdef FOG_VERTEX_COLOR
   varying vec3 vFogColor;
+  varying float vAerial;
   vec3 fogSkyColor() {
     return vFogColor;
   }
   #else
   varying vec3 vFogView;
+    ${AERIAL_GLSL}
     #ifdef SKY_ART_FOG
     ${skyArtLut}
     #else
@@ -116,10 +155,21 @@ export function installSkyFog(sunDir: THREE.Vector3): void {
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
+  #ifdef FOG_VERTEX_COLOR
+    vec3 fogC = vFogColor;
+    float aerial = vAerial;
+  #else
+    vec3 fogW = (vec4(vFogView, 0.0) * viewMatrix).xyz;
+    float fogD = length(fogW);
+    vec3 fogC = fogSkyColorDir(fogW / max(fogD, 1e-3));
+    float aerial = aerialShare(fogD, cameraPosition.y + fogW.y);
+  #endif
   #ifdef FOG_MAX
     // characters: never fully swallowed by fog (a far hero must stay visible on every preset)
     fogFactor = min( fogFactor, FOG_MAX );
+    aerial *= ${AERIAL.characters.toFixed(2)};
   #endif
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogSkyColor(), fogFactor );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogC * vec3(${AERIAL.tint.map((t) => t.toFixed(3)).join(', ')}), aerial );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogC, fogFactor );
 #endif`;
 }
