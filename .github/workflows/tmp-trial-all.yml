@@ -1,0 +1,38 @@
+name: tmp combined trial check
+on:
+  push:
+    branches: [claude/trial-all]
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: preview, run: npx playwright test tmp-preview }
+          - { name: render, run: npx playwright test tests/e2e/render.spec.ts }
+          - { name: offline, run: npx playwright test game-offline }
+          - { name: controls, run: npx playwright test touch-controls }
+          - { name: match, run: npx playwright test game-mobile }
+    name: ${{ matrix.name }}
+    defaults:
+      run:
+        working-directory: warlords
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run build:headless
+      - run: ${{ matrix.run }}
+        env:
+          VITE_OFFICIAL_RELAY: ''
+          VITE_OFFICIAL_WEB: ''
