@@ -291,6 +291,11 @@ export class ChainField {
     }
   }
 
+  /** …and hangs whole again. */
+  mend(row: number): void {
+    for (const c of this.strands) if (c.row === row) Object.assign(c, { fromA: 0, fromB: 0, heat: 0, cut: -1, looseA: false, looseB: false, t: 0 });
+  }
+
   update(dt: number, state: Float32Array, water: number): void {
     if (!this.buf || !this.geo) return;
     const out = this.buf.array as Float32Array;

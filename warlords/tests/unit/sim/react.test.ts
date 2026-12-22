@@ -1089,3 +1089,36 @@ describe('cost', () => {
     expect(generateMap(7).things === undefined ? createWorld(makeInit(ROLES), { map: generateMap(7), ambient: false }).react : null).toBeNull();
   });
 });
+
+describe('a practice ground renews itself', () => {
+  it('a new fleet sails in, solid only once it is in line; grass and jars come back', () => {
+    const { w, r } = rig();
+    const boat = thing(r, 'boat-1');
+    for (const t of r.things.list) if (t.map.type === 'boat') r.things.heat(t, 9, undefined);
+    const sunk = until(() => r.things.list.filter((t) => t.map.type === 'boat').every((t) => t.dead), w, 60);
+    expect(sunk).toBe(true);
+    stepN(w, S * 47);
+    expect(boat.dead).toBe(false);
+    expect(boat.arrives).toBeGreaterThan(0);
+    expect(boat.ent.pos.x).toBeLessThan(boat.map.x - 10);
+    const deck = (): number => groundAt(w.cw, boat.map.x, boat.map.z - 1.5, 3);
+    expect(deck()).toBeLessThan(0.5);
+    // it cannot be lit on the way
+    r.things.heat(boat, 9, undefined);
+    expect(boat.burning).toBe(false);
+    stepN(w, S * 12);
+    expect(boat.ent.pos.x).toBeCloseTo(boat.map.x, 3);
+    expect(deck()).toBeGreaterThan(1);
+    expect(thing(r, 'chain:boat-1:boat-2').dead).toBe(false);
+    r.things.heat(boat, 9, undefined);
+    expect(boat.burning).toBe(true);
+  });
+});
+
+function until(ok: () => boolean, w: { step(): void }, secs: number): boolean {
+  for (let i = 0; i < secs * 30; i++) {
+    if (ok()) return true;
+    w.step();
+  }
+  return ok();
+}

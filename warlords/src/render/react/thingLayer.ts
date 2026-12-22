@@ -294,7 +294,7 @@ export class ThingLayer {
         r.away = AWAY_TIME[r.t.type] ? 1 : 0;
       } else this.events.broke(r);
       if (r.t.type === 'chain') this.chains.cut(r.i, undefined, undefined, first);
-    } else if (!now.broken) r.brokenFor = -1;
+    } else if (!now.broken && r.brokenFor >= 0) this.renew(r);
     if (now.burning && !was.burning && !first) this.events.caught(r);
     r.look = now;
     const keeps = THINGS[r.t.type].keeps;
@@ -321,6 +321,13 @@ export class ThingLayer {
     this.moved[r.i * 3] = e.x - this.state[o + T.x];
     this.moved[r.i * 3 + 1] = e.y - this.state[o + T.y];
     this.moved[r.i * 3 + 2] = e.z - this.state[o + T.z];
+  }
+  /** A new one in its place (practice grounds). */
+  private renew(r: ThingRow): void {
+    r.brokenFor = -1;
+    r.burn = r.char = r.away = r.wet = r.open = r.burnt = 0;
+    r.cuts = r.drop = r.dropV = r.swing = r.swingV = 0;
+    if (r.t.type === 'chain') this.chains.mend(r.i);
   }
   /** feather colour (0xrrggbb) of the hero whose arrows lead in a thing; set by the layer, which knows the heroes */
   featherOf: (owner: number | undefined) => number = () => 0xe4dcc8;

@@ -90,10 +90,12 @@ export function syncThingColliders(cw: CollisionWorld, ents: readonly ViewEntity
   const things = cw.map.things;
   if (!things) return;
   for (const v of ents) {
-    if (v.kind !== 'thing' || v.name === undefined || thingIsOpen(v) === off.has(v.name)) continue;
+    if (v.kind !== 'thing' || v.name === undefined) continue;
     const t = things.find((m) => m.id === v.name);
     if (!t?.col) continue;
-    const gone = thingIsOpen(v);
+    // (a boat still sailing to its place is not there yet either)
+    const gone = thingIsOpen(v) || Math.abs(v.x - t.x) + Math.abs(v.z - t.z) > 0.3;
+    if (gone === off.has(v.name)) continue;
     if (gone) off.add(v.name);
     else off.delete(v.name);
     setRange(cw, t.col[0], t.col[1], !gone);

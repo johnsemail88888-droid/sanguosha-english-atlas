@@ -76,7 +76,7 @@ export class ThingRules {
       ent.thing = { id: m.id, type: m.type };
       const mat = MATERIALS[m.mat ?? def.mat];
       const t: ThingRt = {
-        i: this.list.length, map: { ...m }, def, mat, ent, dead: false, burning: false, opened: false, wetUntil: -1, heat: 0, warmed: false, lighter: undefined, reach: 0,
+        i: this.list.length, map: { ...m }, def, mat, ent, dead: false, deadAt: 0, arrives: 0, burning: false, opened: false, wetUntil: -1, heat: 0, warmed: false, lighter: undefined, reach: 0,
         litAt: 0, fuel: def.fuel ?? mat.fuel, fuel0: def.fuel ?? mat.fuel, dps: def.dps ?? mat.dps, kept: 0, from: new Map(), owed: 0, owedTo: undefined, readyAt: 0, stickAt: 0, smokeAt: 0, fall: 0, links: [], chains: [], ends: [], near: [], cells: [], touched: false, view: null,
       };
       this.list.push(t);
@@ -181,7 +181,7 @@ export class ThingRules {
     const { w } = r;
     this.anyBurning = false;
     for (const t of this.list) {
-      if (t.dead) continue;
+      if (t.dead || t.arrives > 0) continue;
       if (t.opened && t.map.type === 'altar' && !this.pendingWind && w.time >= t.readyAt) this.setOpened(t, false);
       if (t.opened && t.map.type === 'qin' && w.time >= t.readyAt) this.setOpened(t, false);
       if (t.wetUntil > 0 && !this.isWet(t)) {
@@ -201,7 +201,7 @@ export class ThingRules {
 
   // ── fire ────────────────────────────────────────────────────────────────
   heat(t: ThingRt, amount: number, src: EntityId | undefined, reach = FIRE_REACH): void {
-    if (t.dead || t.burning || !(amount > 0) || !Number.isFinite(t.mat.ignite) || t.fall > 0) return;
+    if (t.dead || t.burning || t.arrives > 0 || !(amount > 0) || !Number.isFinite(t.mat.ignite) || t.fall > 0) return;
     if (this.isWet(t)) {
       t.wetUntil -= amount;
       if (this.r.w.time >= t.smokeAt) {
@@ -344,7 +344,7 @@ export class ThingRules {
   // ── shots and blasts ────────────────────────────────────────────────────
   shot(from: Vec3, dir: Vec3, dist: number, hit: RayHit | null, damage: number, type: DamageType, src: EntityId | undefined, first = true): void {
     for (const t of this.hanging) {
-      if (t.dead || t.fall > 0) continue;
+      if (t.dead || t.fall > 0 || t.arrives > 0) continue;
       const p = t.ent.pos;
       if (raySphere(from, dir, { x: p.x, y: p.y + t.map.sy / 2, z: p.z }, 0.45, dist) >= 0) this.drop(t, src);
     }
@@ -389,7 +389,7 @@ export class ThingRules {
   }
 
   private strike(t: ThingRt, damage: number, type: DamageType, src: EntityId | undefined, dir: Vec3, round = true): void {
-    if (t.dead) return;
+    if (t.dead || t.arrives > 0) return;
     const { w } = this.r;
     if (type === 'fire') this.heat(t, 0.5, src);
     if (t.map.type === 'gong') {
@@ -411,6 +411,8 @@ export class ThingRules {
       }
     }
     if (!Number.isFinite(t.def.hp) || !(damage > 0)) return;
+    // …and is none the worse for it: a straw man falls to blades, blasts and fire
+    if (t.def.keeps && round) return;
     if (t.map.type === 'ropeBridge') {
       // rope gives way strand by strand: two guns are hardly faster than one, and you hear it coming
       t.owed = Math.min(MAX_BRIDGE_DPS, t.owed + damage);
@@ -499,6 +501,7 @@ export class ThingRules {
   private finish(t: ThingRt): void {
     const { w } = this.r;
     t.dead = true;
+    t.deadAt = w.time;
     t.burning = false;
     t.fall = 0;
     t.opened = false;
@@ -519,7 +522,27 @@ export class ThingRules {
     t.ent.ownerId = undefined;
   }
 
-  private solid(t: ThingRt, on: boolean): void {
+  /** It stands again as on the first day (maps with `renews`; renew.ts). Not solid yet. */
+  restore(t: ThingRt): void {
+    t.dead = t.burning = t.opened = t.warmed = false;
+    t.heat = t.fall = t.owed = t.readyAt = 0;
+    t.wetUntil = -1;
+    t.fuel = t.fuel0;
+    t.lighter = undefined;
+    this.clearStraw(t);
+    t.ent.hp = t.ent.maxHp;
+    t.ent.pos = { x: t.map.x, y: t.map.y, z: t.map.z };
+    this.changed(t);
+  }
+
+  /** Where it is drawn while it sails in. */
+  shift(t: ThingRt, x: number, z: number): void {
+    t.ent.pos.x = t.map.x + x;
+    t.ent.pos.z = t.map.z + z;
+    this.changed(t);
+  }
+
+  solid(t: ThingRt, on: boolean): void {
     const col = t.map.col;
     if (!col || col[1] === 0) return;
     const { w } = this.r;

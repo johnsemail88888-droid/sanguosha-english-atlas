@@ -22,6 +22,7 @@ import type { World } from '../world';
 import { heroDef } from '../defs';
 import { FIRE_REACH, GROUND_MATERIAL, KINDLE_TIME, MATERIALS, MAX_BLAZES, MAX_CLOUDS, WET_GROUND_TIME, WET_TIME, windFactors } from './materials';
 import type { MaterialDef } from './materials';
+import { Renewal } from './renew';
 import { ThingRules } from './thingRules';
 
 // standing in it hurts; brains step out (ai/perception.ts). The rules here do the hurting themselves.
@@ -111,6 +112,7 @@ export class Reactions {
   readonly wind: Entity;
   windSpeed: number;
 
+  private readonly renew: Renewal | null = null;
   private readonly mats: (MaterialDef | null)[];
   private readonly mat: Uint8Array;
   private readonly state: Uint8Array;
@@ -165,6 +167,15 @@ export class Reactions {
     this.wind.thing = { id: 'wind', type: 'wind' };
     this.setWind(this.wind.yaw, this.windSpeed);
     this.things = new ThingRules(this);
+    if (map.renews) this.renew = new Renewal(this, map.renews);
+  }
+
+  /** Fresh grass on burnt ground (renew.ts). */
+  regrow(i: number): void {
+    if (this.state[i] !== BURNT) return;
+    this.state[i] = FRESH;
+    this.heat[i] = 0;
+    this.mat[i] = this.water[i] && GROUND[this.map.ground?.mat[i] ?? 0] !== 'reed' ? 0 : (this.map.ground?.mat[i] ?? 0);
   }
 
   static wanted(map: MapData): boolean {
@@ -176,6 +187,7 @@ export class Reactions {
     const { w } = this;
     if (this.strikes.length > 0) this.runStrikes();
     this.things.move();
+    this.renew?.move();
     if (this.clouds.length > 0) this.moveClouds();
     if (w.tick % PULSE_TICKS === 0) this.hurt();
     if (w.tick % THINK_TICKS !== 0) return;
@@ -185,6 +197,7 @@ export class Reactions {
     this.burnGround();
     this.warmGround();
     this.things.think(THINK_DT);
+    this.renew?.think();
   }
 
   /** Is anything going on at all? (tests, profiling) */
@@ -391,6 +404,7 @@ export class Reactions {
 
   private endFire(f: Fire, next: typeof FRESH | typeof BURNT): void {
     this.state[f.cell] = next;
+    if (next === BURNT) this.renew?.burnt(f.cell);
     this.reach[f.cell] = 0;
     this.fireAt.delete(f.cell);
     this.w.removeEntity(f.ent.id);

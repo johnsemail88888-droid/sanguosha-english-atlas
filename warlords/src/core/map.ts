@@ -148,6 +148,8 @@ export interface MapData {
   /** ground that burns, hides or rustles (absent: bare) */
   ground?: GroundGrid;
   things?: MapThing[];
+  /** practice grounds: what is broken or burnt comes back this many seconds later (a real battlefield stays as it is) */
+  renews?: number;
   /** wind at the start: blows TOWARD yaw (as every yaw: forward = −sin, −cos, so π/2 = toward −x), m/s (0–12) */
   wind?: { yaw: number; speed: number };
 }

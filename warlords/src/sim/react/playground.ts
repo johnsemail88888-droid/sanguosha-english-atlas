@@ -54,7 +54,7 @@ export function playground(): MapData {
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) heights[r * n + c] = height(-PLAY_SIZE / 2 + c * 2, -PLAY_SIZE / 2 + r * 2);
   const map: MapData = {
     seed: 1, nameZh: '演武场', nameEn: 'Proving Ground', size: PLAY_SIZE, res, heights, waterLevel: PLAY_WATER, props: [], colliders: [],
-    lordSpawn: { x: 0, y: 0, z: 46 }, spawns: [], lootSpots: [], crateSpots: [], camps: [], regions: [], wind: { yaw: WIND_YAW, speed: 6 },
+    lordSpawn: { x: 0, y: 0, z: 46 }, spawns: [], lootSpots: [], crateSpots: [], camps: [], regions: [], wind: { yaw: WIND_YAW, speed: 6 }, renews: 45,
   };
   const g = (x: number, z: number): number => terrainHeight(map, x, z);
   map.lordSpawn.y = g(0, 46);

@@ -226,7 +226,7 @@ export class CharacterAnimator {
     w.air = approach(w.air, has(VF_AIRBORNE) && !mounted ? 1 : 0, 10, dt);
     w.stun = approach(w.stun, has(VF_STUNNED), 8, dt);
     w.dance = approach(w.dance, has(VF_DANCING), 6, dt);
-    w.channel = approach(w.channel, has(VF_CHANNELING) && !mounted ? 1 : 0, 8, dt);
+    w.channel = approach(w.channel, (has(VF_CHANNELING) || has(VF_OPENED)) && !mounted ? 1 : 0, 8, dt);
     w.frozen = approach(w.frozen, has(VF_FROZEN), 8, dt);
     // dodge roll: timer-driven, triggered on the rising edge of VF_DODGING
     if (has(VF_DODGING) && this.dodgeT < 0) {

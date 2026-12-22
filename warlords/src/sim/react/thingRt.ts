@@ -12,6 +12,9 @@ export interface ThingRt {
   /** its entity (kind 'thing'): what everybody sees */
   ent: Entity;
   dead: boolean;
+  /** when it broke; and until when its replacement is still sailing in (renew.ts) */
+  deadAt: number;
+  arrives: number;
   burning: boolean;
   /** open gate, drummed altar, played qin */
   opened: boolean;

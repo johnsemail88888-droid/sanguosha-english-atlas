@@ -5,7 +5,7 @@
 //
 //   r  kindle: about to burn (0..1 over the 0.6 s of warning)
 //   g  heat: burning now (0..1, eased in and out with the fuel)
-//   b  char: burnt (0..1, never goes back)
+//   b  char: burnt (0..1, goes back only where the ground renews)
 //   a  glow: the heat of the cells around, for the light a fire throws on the ground beside it
 import * as THREE from 'three';
 import { GROUND, GROUND_CELL, type MapData } from '../../core/map';
@@ -140,10 +140,15 @@ export class GroundState {
   private dirty = false;
   private since = 1;
   private readonly size: number;
+  /** practice grounds: burnt grass grows back after so many seconds (MapData.renews) */
+  private readonly renews: number;
+  private readonly burntFor: Float32Array | null;
+  private slow = 0;
 
   constructor(map: MapData) {
     const g = map.ground;
     this.size = map.size;
+    this.renews = map.renews ?? 0;
     this.cols = g ? g.cols : Math.ceil(map.size / GROUND_CELL);
     this.rows = g ? g.rows : this.cols;
     const n = this.cols * this.rows;
@@ -151,6 +156,7 @@ export class GroundState {
     this.kindle = new Float32Array(n);
     this.heat = new Float32Array(n);
     this.char = new Float32Array(n);
+    this.burntFor = this.renews > 0 ? new Float32Array(n) : null;
     this.want = new Float32Array(n);
     this.wantKindle = new Float32Array(n);
     this.live = new Int32Array(n);
@@ -228,6 +234,25 @@ export class GroundState {
     }
   }
 
+  /** The green comes back over a few seconds (looked at twice a second). */
+  private grow(age: Float32Array, dt: number): void {
+    this.slow += dt;
+    if (this.slow < 0.5) return;
+    const step = this.slow;
+    this.slow = 0;
+    for (let i = 0; i < age.length; i++) {
+      if (this.char[i] <= 0 || this.isLive[i]) {
+        age[i] = 0;
+        continue;
+      }
+      age[i] += step;
+      if (age[i] < this.renews) continue;
+      this.char[i] = Math.max(0, this.char[i] - step / 4);
+      this.write(i);
+      this.dirty = true;
+    }
+  }
+
   end(dt: number): void {
     let n = 0;
     for (let k = 0; k < this.liveN; k++) {
@@ -244,6 +269,7 @@ export class GroundState {
       this.dirty = true;
     }
     this.liveN = n;
+    if (this.burntFor) this.grow(this.burntFor, dt);
     this.since += dt;
     if (this.dirty && this.since >= UPLOAD_EVERY) {
       this.since = 0;
