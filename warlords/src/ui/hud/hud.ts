@@ -18,10 +18,11 @@ import { mountTouchControls, shouldUseTouch, type TouchControls } from '../touch
 import { button, keyCap } from '../widgets';
 import { controlsFor, touchControlCells } from '../screens/help';
 import { AbilityBar, SquadPanel, TopBar, VitalsPanel, WeaponPanel } from './panels';
-import { ChannelBar, DamageDirection, DuelBar, InteractPromptView, KillStamp, SquadFocusWarning, ZoneWarning } from './combat';
-import { Crosshair, HitMarker, LootCompare, SightOverlay, WeaponCard, aimViewOf, hitDamageKind } from './aim';
+import { ChannelBar, CrossWords, DamageDirection, DuelBar, InteractPromptView, KillStamp, SquadFocusWarning, ZoneWarning } from './combat';
+import { Crosshair, HitMarker, LootCompare, SightOverlay, WeaponCard, aimViewOf } from './aim';
 import { AimMarks } from './aimMarks';
 import { DamageNumbers } from './damageNumbers';
+import { HitFeel } from './hitFeel';
 import { DeathCard, DownedPanel, KnockStamp, ReviveMarkers, ReviveRing, SpectatePanel, killerSnapshot } from './fallen';
 import { DamageLog, HelpCalls, MARKER_RANGE, bledOut, downedMarkers, knownFriends, type DownedMarker } from './deathlog';
 import { Announcer, ChatBox, KillFeed, PickupStrip, type FeedParty } from './feed';
@@ -32,6 +33,7 @@ import { UiKeyDeduper, cycleSpectate, deniedText, entityLabel } from './logic';
 import { KillCauses } from './killcause';
 import { LinkStatus, silentSecs } from './connstatus';
 import { prewarmWeapons } from '../artIcons';
+import { StoryHud } from './story';
 import type { HudFrame } from './types';
 import { trackViewport } from './viewport';
 import { gpuWarnDismissed, gpuWarning, isMac, perfLines } from '../perfcheck';
@@ -80,6 +82,9 @@ export class Hud {
   /** what you look through while aiming (scope lens, red dot, iron sights, the bow's draw) — ./aim.ts */
   private readonly sight = new SightOverlay();
   private readonly hitMark = new HitMarker();
+  private readonly words = new CrossWords();
+  /** which marker / number / word / arc / stamp a combat event brings up — ./hitFeel.ts */
+  private readonly feel: HitFeel;
   /** holdover ladder, impact diamond, blocked shot, 方天 lock brackets / warning — ./aimMarks.ts */
   private readonly marks = new AimMarks();
   /** the stat card of a weapon that just came into your hands */
@@ -124,6 +129,8 @@ export class Hud {
   private readonly scoreboard: Scoreboard;
   private readonly bigmap: BigMap;
   private readonly wheel: Wheel;
+  /** 指认 / 密诏 / 遗言 / the objective line (hud/story.ts) */
+  private readonly story: StoryHud;
   private readonly pause: PauseMenu;
   private readonly controlsBox: HTMLElement;
   private readonly minimapCanvas: HTMLCanvasElement;
@@ -237,9 +244,10 @@ export class Hud {
     };
     this.crosshair = new Crosshair(() => settings.get().fov);
     this.dmg = new DamageNumbers(this.handle.worldToScreen ? (p) => this.handle.worldToScreen?.(p) ?? null : undefined);
+    this.feel = new HitFeel({ view: () => this.view, mark: this.hitMark, numbers: this.dmg, arcs: this.dmgDir, words: this.words, stamp: this.killStamp });
     this.interact = new InteractPromptView(() => this.handle.input.pushAction({ a: 'interact' }));
     this.deathCard = new DeathCard(ctx.portraits, () => this.deathCard.hide(), () => this.confirmLeave());
-    this.spectate = new SpectatePanel((dir) => this.cycleSpectate(dir), (id) => this.nameOf(id), ctx.portraits, () => this.deathCard.reopen(), () => this.confirmLeave());
+    this.spectate = new SpectatePanel((dir) => this.cycleSpectate(dir), (id) => this.nameOf(id), ctx.portraits, () => this.deathCard.reopen(), () => this.confirmLeave(), () => this.ctx.sessionKind === 'online');
     this.rvMarks = new ReviveMarkers(this.handle.worldToScreen ? (p) => this.handle.worldToScreen?.(p) ?? null : undefined, (id) => this.nameOf(id));
     this.rvRing = new ReviveRing((id) => this.nameOf(id));
     this.chat = new ChatBox(
@@ -247,11 +255,24 @@ export class Hud {
       () => this.closeOverlay('chat'),
       () => this.isTouch(),
     );
+    this.story = new StoryHud({
+      view: () => this.view,
+      mode: () => this.session.lobby?.settings.mode,
+      isTouch: () => this.isTouch(),
+      aimTarget: () => this.handle.aimTarget?.() ?? null,
+      send: (id) => this.handle.input.pushAction({ a: 'quickchat', id }),
+      sfx: (n) => this.ctx.sfx(n),
+      portraits: ctx.portraits,
+      feed: this.feed,
+      chat: this.chat,
+      announcer: this.announcer,
+    });
     this.bigmap = new BigMap(this.view.map, () => this.closeOverlay('map'));
     this.wheel = new Wheel(
       (c) => this.pickWheel(c),
       () => this.closeOverlay('wheel'),
       () => this.isTouch(),
+      ctx.portraits,
     );
     const online = (): boolean => this.ctx.sessionKind === 'online';
     this.pause = new PauseMenu(
@@ -313,6 +334,7 @@ export class Hud {
       this.crosshair.el,
       this.marks.el,
       this.hitMark.el,
+      this.words.el,
       this.skillAim.el,
       this.skillFeed.el,
       this.selfCc.el,
@@ -323,6 +345,7 @@ export class Hud {
       this.minimapWrap,
       this.feed.el,
       this.announcer.el,
+      this.story.edict.el,
       this.zoneWarn.el,
       this.duel.el,
       this.channel.el,
@@ -462,6 +485,7 @@ export class Hud {
     this.rvMarks.relabel();
     this.rvRing.relabel();
     this.deathCard.relabel();
+    this.story.relabel();
     this.zoneWarn.relabel();
     this.duel.relabel();
     this.scoreboard.relabel();
@@ -567,6 +591,8 @@ export class Hud {
     this.lootCmp.update(f, prompt, scoped || aim.blend > 0.3);
     this.channel.update(f);
     this.updateFallen(f, now);
+    this.story.update(f);
+    this.top.setObjective(this.story.objective);
     this.zoneWarn.update(f);
     this.focusWarn.update(f, now, (id) => {
       const c = id !== undefined ? this.view.get(id) : undefined;
@@ -609,7 +635,7 @@ export class Hud {
     if (this.overlay === 'map') this.bigmap.draw(this.markerInput(f), now);
     if ((this.scoreboardHeld || this.scoreboardToggled) && now - this.lastScore > 0.25) {
       this.lastScore = now;
-      this.scoreboard.update(f.players, f.me, this.view.localId());
+      this.scoreboard.update(f.players, f.me, this.view.localId(), (id) => this.view.get(id));
     }
     this.handleDeath(f, now);
   }
@@ -627,6 +653,9 @@ export class Hud {
     const dying = !!f.me?.dead && (now < this.deathCamUntil || this.pendingSpectate !== undefined);
     this.spectate.update(f, this.deathCard.isOpen, this.deathCard.hasRecap, dying);
     this.deathCard.updateSoul(f.me?.dead ? f.me.soul : undefined);
+    // 遗言 / 押宝: on the death card while it is open, else in the spectate panel
+    const slot = this.deathCard.isOpen ? this.deathCard.slot : this.spectate.slot;
+    if (this.story.will.el.parentElement !== slot) slot.appendChild(this.story.will.el);
   }
 
   /** The held / hovered skill's tooltip and hint, first-ready tips, closing cast results, control effects on you. */
@@ -761,25 +790,12 @@ export class Hud {
     }
     for (const ev of evs) {
       try {
+        // the crosshair marker, damage numbers, arcs, words and the kill stamp
+        this.feel.onEvent(ev, myId, now);
+        // 指认 / 密诏 / 遗言: who says what about whom
+        if (this.story.onEvent(ev, now)) continue;
         switch (ev.t) {
           case 'hit': {
-            const mine = ev.src !== undefined && ev.src === myId;
-            const bySquad = ev.src !== undefined && squad.has(ev.src);
-            if ((mine || bySquad) && ev.target !== myId) {
-              // numbers float over the target's head (damageNumbers.ts puts them to its right), never on the aim point
-              const tv = this.view.get(ev.target);
-              const at = tv ? { x: tv.x, y: tv.y + 2.2, z: tv.z } : ev.pos;
-              // a dodge / 八卦: grey 「闪」 (merged numbers per target: ./damageNumbers.ts)
-              if (ev.blocked === 'dodge') this.dmg.hit(ev.target, 0, 'dodge', at, now, mine);
-              else if (ev.blocked) this.dmg.spawn(t(`hud.blocked.${ev.blocked}`), 'blocked', at, now);
-              // (a knock / kill shows the whole shot, not just the HP that was left: ev.full)
-              else if (ev.amount > 0) this.dmg.hit(ev.target, ev.full ?? ev.amount, hitDamageKind(ev, mine), at, now, mine);
-              if (mine && !ev.blocked && ev.amount > 0) this.hitMark.hit(ev.head ? 'head' : 'hit');
-            }
-            if (ev.target === myId && ev.src !== undefined && ev.src !== myId && ev.amount > 0) {
-              const src = this.view.get(ev.src);
-              if (src) this.dmgDir.add({ x: src.x, y: src.y, z: src.z }, now);
-            }
             // the death recap: what hit you, with what, how hard
             if (myId !== null && ev.target === myId && ev.amount > 0 && !ev.blocked) {
               const cause = ev.src !== undefined && ev.src !== myId ? this.causes.causeOf(myId, ev.src, now) : null;
@@ -809,13 +825,14 @@ export class Hud {
             const aboutMe = ev.target === myId;
             const mine = ev.src !== undefined && ev.src === myId;
             const victim = entityLabel(this.view, ev.target, lang);
-            if (mine && !aboutMe) this.hitMark.hit('down');
             if ((aboutMe || mine) && victim?.kind === 'hero') {
               this.feed.push(this.party(ev.src, lang), this.toParty(victim), { downed: true, mine, aboutMe, now, cause: this.causes.causeOf(ev.target, ev.src, now) });
             }
             // 击倒 (amber) — not the 斩 kill stamp: he can still be revived
             if (mine && !aboutMe && victim?.kind === 'hero') {
-              this.knockStamp.show(heroName(victim.heroId));
+              // (a 斩 stamp still up: one more line on it, never a second stamp over it)
+              if (this.killStamp.up(now)) this.killStamp.note(tx('击倒 {name}', 'Knocked {name}', { name: heroName(victim.heroId) }), now);
+              else this.knockStamp.show(heroName(victim.heroId));
             }
             if (aboutMe) {
               this.myDownedBy = ev.src;
@@ -916,11 +933,8 @@ export class Hud {
     this.feed.push(killer, victim, { mine, aboutMe, now, cause });
     this.helpCalls.forget(ev.target);
     this.knockedByMe.delete(ev.target);
-    if (mine && !aboutMe) {
-      // 击杀 (a kill for good) — the amber 击倒 stamp only said he was down
-      this.killStamp.show(`${tx('击杀 ', 'Eliminated ')}${heroName(victim.heroId)}${victim.role ? tx(`（${roleName(victim.role)}）`, ` (${roleName(victim.role)})`) : ''}`, victim.heroId);
-      this.hitMark.hit('kill');
-    }
+    // (his 斩 stamp is up — ./hitFeel.ts: the 击倒 one under it goes)
+    if (mine && !aboutMe) for (const a of this.knockStamp.el.getAnimations?.() ?? []) a.cancel();
     if (aboutMe) {
       // kept as a reference: the name is rendered (and re-rendered) in the current language
       this.spectate.killer = killer && ev.killer !== undefined ? { entityId: ev.killer } : { zone: true };
@@ -1084,9 +1098,10 @@ export class Hud {
         ev.stopPropagation();
         this.swallowed.add(ev.code);
       };
-      if (this.overlay === 'wheel' && /^(Digit|Numpad)[1-9]$/.test(ev.code)) {
+      if (this.overlay === 'wheel' && /^(Digit|Numpad)[0-9]$/.test(ev.code)) {
         consume();
-        this.wheel.pickIndex(Number(ev.code.slice(-1)) - 1);
+        // 1–9, then 0 for the tenth
+        this.wheel.pickIndex((Number(ev.code.slice(-1)) + 9) % 10);
         return;
       }
       // V while dead: watch from his eye / over his shoulder
@@ -1253,6 +1268,7 @@ export class Hud {
     this.overlay = o;
     this.el.dataset.overlay = o;
     if (o === 'chat') this.chat.setOpen(true);
+    if (o === 'wheel') this.wheel.open(this.story.wheelContext(performance.now() / 1000));
     if (o === 'controls') this.renderControls();
     // every menu needs a free cursor: the pause menu too (its buttons are unclickable
     // under pointer lock). The pointerlockchange that follows finds the menu already
@@ -1323,7 +1339,7 @@ export class Hud {
     setClass(this.el, 'show-score', on);
     if (on) {
       const f = this.readFrame(performance.now() / 1000, 0);
-      this.scoreboard.update(f.players, f.me, this.view.localId());
+      this.scoreboard.update(f.players, f.me, this.view.localId(), (id) => this.view.get(id));
     }
   }
 
@@ -1407,13 +1423,18 @@ export class Hud {
   }
 
   private showGuide(): void {
+    // (it speaks to your role: a guest's first snapshot may still be on its way)
+    if (!this.view.local()) {
+      this.guidePending = true;
+      return;
+    }
     // touch: the card is fitted (it cannot scroll) by frame()
     const card = createGuideCard(this.isTouch(), () => {
       if (this.guide === card) this.guide = null;
       delete this.el.dataset.guide;
       if (this.guideTimer !== null) clearTimeout(this.guideTimer);
       this.guideTimer = null;
-    });
+    }, this.view.local()?.role, { players: this.view.players(), mode: this.session.lobby?.settings.mode });
     this.guide = card;
     this.guideFit = '';
     this.guideRefits = 0;

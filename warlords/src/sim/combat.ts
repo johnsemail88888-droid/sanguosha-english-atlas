@@ -515,6 +515,8 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
   // negated entirely: by armor (藤甲 vs troops…) or by an ability / multiplier (空城…)
   if (!(amount > 0)) return blockedEvent(armorBlocked ? 'armor' : 'invuln');
 
+  /** this hit used up the last of the shield (the 'hit' event's broke: the shooter's shield-break cue) */
+  let broke = false;
   // 5. shield (无双: only the hero's own hits pierce — not its troops / turrets / summons)
   if (!isZone && !isTrue && target.shield > 0) {
     const pierceFrac = src?.hero ? Math.min(1, Math.max(0, w.modifiers(src.id).shieldPierce)) : 0;
@@ -525,6 +527,7 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
     res.absorbed = absorbed;
     if (target.shield <= 1e-6) {
       target.shield = 0;
+      broke = absorbed > 0;
       w.removeStatus(target.id, 'shield');
     }
   }
@@ -563,6 +566,8 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
     blocked: res.blocked,
     ...(full > 0 ? { full: Math.round(full * 10) / 10 } : null),
     ...(soak >= 0.05 ? { soak: Math.round(soak * 10) / 10 } : null),
+    ...(credit?.hero && credit !== target && unitShooter(w, src) ? { squad: true as const } : null),
+    ...(broke ? { broke: true as const } : null),
   });
   // stats: HP actually removed (finishing a downed hero only shortens its bleed-out)
   if (credit?.hero && credit !== target && !h?.downed) credit.hero.stats.damage += res.dealt;

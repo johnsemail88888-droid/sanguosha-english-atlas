@@ -13,6 +13,7 @@ import { abilityArt, roleCardBadge, setArt } from '../artIcons';
 import { ORDER_GLYPH, ORDER_KEYS, ORDER_SEQUENCE, RARITY_COLOR, ROLE_GLYPH, glyphInk, inkOn, kingdomColor, roleColor, statusInfo } from '../theme';
 import { magatama, type PortraitCache } from '../widgets';
 import { abilityReady, aliveCount, cooldownFraction, filledTicks, hpTicks, hudAbilities, maxDodgeCharges, zoneStatus, type AbilitySlotView } from './logic';
+import type { Objective } from './objective';
 import type { HudFrame } from './types';
 import { linkChipText, type LinkAction, type LinkChip } from './connstatus';
 
@@ -591,6 +592,9 @@ export class SquadPanel {
 export class TopBar {
   readonly el: HTMLElement;
   private readonly roleChip: HTMLElement;
+  /** 「眼下该做什么」 (hud/objective.ts), in the chip under the role's goal */
+  private readonly now = h('span', { class: 'rc-now sg-hidden', aria: { live: 'polite' } });
+  private nowKey = '';
   private readonly clock: HTMLElement;
   private readonly alive: HTMLElement;
   private readonly zonePhase: HTMLElement;
@@ -626,6 +630,18 @@ export class TopBar {
       this.roleChip,
       h('div', { class: 'hud-topcenter' }, this.zoneBox, this.matchInfo, this.linkEl),
     );
+  }
+
+  /** The line that says what to do now (null: none). */
+  setObjective(o: Objective | null): void {
+    const k = o ? `${o.key}|${o.zh}|${getLang()}` : '';
+    if (k === this.nowKey) return;
+    this.nowKey = k;
+    setClass(this.now, 'sg-hidden', !o);
+    if (!o) return;
+    this.now.dataset.tone = o.tone;
+    setText(this.now, tx(o.zh, o.en));
+    if (typeof this.now.animate === 'function') this.now.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
   }
 
   /** The link chip (null hides it): replaced in place, never stacked. */
@@ -685,6 +701,7 @@ export class TopBar {
             h('b', null, roleName(role)),
             h('span', { class: 'goal' }, def ? tx(def.goalZh, def.goalEn) : ''),
             me?.bountyTargetId !== undefined ? h('span', { class: 'bounty' }, t('hud.bountyTarget', { name: this.bountyName(me.bountyTargetId) })) : null,
+            this.now,
           ),
         );
         this.roleChip.style.setProperty('--rc', roleColor(role));

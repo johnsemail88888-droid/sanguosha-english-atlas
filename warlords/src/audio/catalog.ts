@@ -27,10 +27,12 @@ import {
   heal,
   heartbeat,
   hurt,
+  hurtHead,
   impact,
   IMPACT_VARIANTS,
   itemUse,
   killConfirm,
+  knockConfirm,
   KINGDOM_VARIANTS,
   lightning,
   pickup,
@@ -49,7 +51,7 @@ import {
   zoneHorn,
   zoneTick,
 } from './recipes/world';
-import { announce, armorTick, chat, headshot, hitmarker, lockTone, lockWarn, ui, UI_SOUNDS } from './recipes/ui';
+import { announce, armorTick, assist, chat, headshot, hitmarker, lockTone, lockWarn, shieldBreak, shieldTick, ui, UI_SOUNDS } from './recipes/ui';
 
 export type Bus = 'world' | 'ui';
 
@@ -104,14 +106,19 @@ export const SFX = {
   downed: def({ recipe: downed, profile: 'medium', gain: 0.6, group: 'big', priority: 3, pitchJitter: 0 }),
   deathGong: def({ recipe: deathGong, bus: 'ui', gain: 0.55, group: 'big', priority: 4, pitchJitter: 0 }),
   unitDeath: def({ recipe: unitDeath, profile: 'medium', gain: 0.45, group: 'misc', priority: 1, pitchJitter: 0.1 }),
-  killConfirm: def({ recipe: killConfirm, bus: 'ui', gain: 1, group: 'headshot', priority: 4, pitchJitter: 0 }),
+  killConfirm: def({ recipe: killConfirm, bus: 'ui', gain: 1, group: 'kill', priority: 5, pitchJitter: 0 }),
+  /** you downed a hero (only you hear it; `downed` is the thud at his place) */
+  knockConfirm: def({ recipe: knockConfirm, bus: 'ui', gain: 0.9, group: 'knock', priority: 5, pitchJitter: 0 }),
+  assist: def({ recipe: assist, bus: 'ui', gain: 0.7, group: 'assist', priority: 4, pitchJitter: 0 }),
   zoneHorn: def({ recipe: zoneHorn, bus: 'ui', gain: 0.55, group: 'big', priority: 4, pitchJitter: 0 }),
   plane: def({ recipe: plane, profile: 'aircraft', gain: 0.33, group: 'big', priority: 3, pitchJitter: 0 }),
   airdropThud: def({ recipe: airdropThud, profile: 'loud', gain: 0.8, group: 'big', priority: 3 }),
   status: def({ recipe: status, profile: 'medium', gain: 0.5, group: 'status', variants: STATUS_VARIANTS }),
-  reward: def({ recipe: reward, bus: 'ui', gain: 0.55, group: 'big', priority: 4, pitchJitter: 0, variants: ['reward', 'penalty'] }),
+  reward: def({ recipe: reward, bus: 'ui', gain: 0.55, group: 'reward', priority: 4, pitchJitter: 0, variants: ['reward', 'penalty'] }),
   claim: def({ recipe: claim, bus: 'ui', gain: 0.6, group: 'ui', priority: 3, pitchJitter: 0.04 }),
   hurt: def({ recipe: hurt, gain: 0.6, group: 'hurt', priority: 4, pitchJitter: 0.06 }),
+  /** a round took you in the head: on top of `hurt` */
+  hurtHead: def({ recipe: hurtHead, gain: 0.6, group: 'hurtHead', priority: 5, pitchJitter: 0.03 }),
   heartbeat: def({ recipe: heartbeat, bus: 'ui', gain: 0.55, group: 'ui', priority: 5, pitchJitter: 0 }),
   tinnitus: def({ recipe: tinnitus, bus: 'ui', gain: 1, group: 'ui', priority: 4, pitchJitter: 0 }),
   zoneTick: def({ recipe: zoneTick, gain: 0.4, group: 'hurt', priority: 3 }),
@@ -124,8 +131,10 @@ export const SFX = {
   command: def({ recipe: command, bus: 'ui', gain: 0.7, group: 'ui', priority: 4, pitchJitter: 0, variants: COMMAND_VARIANTS }),
   ui: def({ recipe: ui, bus: 'ui', gain: 1, group: 'ui', groupByVariant: true, priority: 5, pitchJitter: 0.01, variants: UI_SOUNDS }),
   headshot: def({ recipe: headshot, bus: 'ui', gain: 0.9, group: 'headshot', priority: 4, pitchJitter: 0.02 }),
-  hitmarker: def({ recipe: hitmarker, bus: 'ui', gain: 0.8, group: 'hitmarker', priority: 4, pitchJitter: 0.05 }),
-  armorTick: def({ recipe: armorTick, bus: 'ui', gain: 0.7, group: 'hitmarker', priority: 4, pitchJitter: 0.05 }),
+  hitmarker: def({ recipe: hitmarker, bus: 'ui', gain: 0.8, group: 'hitmarker', priority: 4, pitchJitter: 0.012 }), // (little jitter: the climb of a hit chain must be heard)
+  armorTick: def({ recipe: armorTick, bus: 'ui', gain: 0.7, group: 'armorTick', priority: 4, pitchJitter: 0.05 }),
+  shieldTick: def({ recipe: shieldTick, bus: 'ui', gain: 0.75, group: 'shieldTick', priority: 4, pitchJitter: 0.012 }),
+  shieldBreak: def({ recipe: shieldBreak, bus: 'ui', gain: 0.8, group: 'shieldBreak', priority: 5, pitchJitter: 0.02 }),
   lockWarn: def({ recipe: lockWarn, bus: 'ui', gain: 0.8, group: 'ui', priority: 5, pitchJitter: 0 }),
   lockTone: def({ recipe: lockTone, bus: 'ui', gain: 0.7, group: 'ui', priority: 4, pitchJitter: 0 }),
   chat: def({ recipe: chat, bus: 'ui', gain: 0.8, group: 'ui', priority: 3, pitchJitter: 0 }),

@@ -48,7 +48,7 @@ export const LOADING_TIPS: readonly LoadingTip[] = [
     ],
   },
   { zh: '烽火圈外每秒都会受到伤害，且无视护甲与闪避。', en: 'The zone burns you every second outside, ignoring armor and dodges.' },
-  { zh: '天降锦囊每 100 秒降落一次，里面有传说级武器。', en: 'Airdrops land every 100 s and carry legendary weapons.' },
+  { zh: '天降锦囊每 90 秒降落一次，里面有传说级武器，还有能查人身份的「密诏」。', en: 'Airdrops land every 90 s with a legendary weapon and a Secret Edict that reads one hero’s role.' },
   {
     zh: 'Ctrl / Alt（Mac：⌥ Option）闪避翻滚有短暂无敌时间。',
     en: 'Ctrl / Alt (Mac: ⌥ Option) dodge-rolls grant brief invulnerability.',

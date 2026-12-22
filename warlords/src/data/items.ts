@@ -184,6 +184,26 @@ export const ITEMS: ItemDef[] = [
     aiHint: 'offense',
   },
   {
+    id: 'mizhao',
+    nameZh: '密诏',
+    nameEn: 'Secret Edict',
+    sgsCard: '密诏',
+    kind: 'trick',
+    descZh: '对准 60 米内一名武将使用：只有你会看到他的真实身份（所有人都会知道你查了谁）。之后说真话还是撒谎，由你决定。',
+    descEn: 'Use it on a hero within 60 m: only you learn their true role (everyone sees whom you read). Tell the truth about it, or lie.',
+    rarity: 'legendary',
+    useTime: 0,
+    targeting: 'enemy',
+    range: 60,
+    maxStack: 1,
+    // impl: never on a hero whose role the user already knows (kept). 无懈可击 on the target spends the
+    //   card without an answer. Found only in the 天降锦囊 airdrops (sim/loot.ts rollAirdrop).
+    params: { range: 60 },
+    icon: '诏',
+    color: '#d9b13b',
+    aiHint: 'utility',
+  },
+  {
     id: 'jiedao',
     nameZh: '借刀杀人',
     nameEn: 'Borrowed Blade (Hack)',

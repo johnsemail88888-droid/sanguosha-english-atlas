@@ -689,7 +689,7 @@ test('pause: single player really pauses (menu, settings), releases the pointer;
   await page.keyboard.press('Escape');
   await expect(page.locator('.pm-cards .pc-list.held .pc-card').first()).toBeVisible();
   await page.locator('.pc-all-toggle').click();
-  await expect(page.locator('.pm-cards .pc-list.all .pc-card')).toHaveCount(20);
+  await expect(page.locator('.pm-cards .pc-list.all .pc-card')).toHaveCount(21);
   await expect(page.locator('.pm-cards .pc-list.all .pc-card[data-item="shandian"] .desc')).toContainText('雷');
   expect(errors).toEqual([]);
   await ctx.close();

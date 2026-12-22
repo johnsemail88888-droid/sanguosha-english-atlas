@@ -115,8 +115,9 @@ export function roleVisibleTo(w: World, viewer: Entity | undefined, target: Enti
   if (w.result() || h.roleRevealed || h.dead) return h.role;
   if (viewer && viewer.id === target.id) return h.role;
   if (h.role === 'lord') return 'lord';
-  if (h.role === 'double') return viewer?.hero?.role === 'lord' ? 'double' : 'lord';
-  return undefined;
+  if (h.role === 'double') return viewer?.hero?.role === 'lord' ? 'double' : (viewer?.hero?.intel?.[target.id] ?? 'lord');
+  // read in a 密诏: only this viewer sees it (no VF_REVEALED — the HUD shows it as his own secret)
+  return viewer?.hero?.intel?.[target.id];
 }
 
 function subOf(e: Entity): string {
@@ -184,7 +185,8 @@ export function viewEntity(w: World, e: Entity): ViewEntity {
     if (h.dodgingUntil > now) v.flags |= VF_DODGING;
     if (h.channel) v.flags |= VF_CHANNELING;
     if (h.mount) v.flags |= VF_MOUNTED;
-    if (h.role === 'lord' || h.role === 'double') v.flags |= VF_LORD | VF_REVEALED;
+    // (a 影武者 whose card was turned over and who came back by 招魂 fools nobody: no crown any more)
+    if (h.role === 'lord' || (h.role === 'double' && (!h.roleRevealed || h.dead))) v.flags |= VF_LORD | VF_REVEALED;
     if (h.roleRevealed || h.dead) v.flags |= VF_REVEALED;
     const rt = w.heroRt(e.id);
     if (rt && now - rt.lastFireAt <= FIRING_FLAG_TIME) v.flags |= VF_FIRING;

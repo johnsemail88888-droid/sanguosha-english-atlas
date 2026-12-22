@@ -220,6 +220,16 @@ export const THROTTLE_RULES: Record<string, ThrottleRule> = {
   zap: { minGap: 0.03, maxConcurrent: 4 },
   hitmarker: { minGap: 0.035, maxConcurrent: 2 },
   headshot: { minGap: 0.06, maxConcurrent: 2 },
+  // cues that come on top of a hit tick / headshot / death gong: each in its own group, so none
+  // is ever dropped because the other just started
+  armorTick: { minGap: 0.035, maxConcurrent: 2 },
+  shieldTick: { minGap: 0.035, maxConcurrent: 2 },
+  shieldBreak: { minGap: 0.08, maxConcurrent: 2 },
+  knock: { minGap: 0.05, maxConcurrent: 2 },
+  kill: { minGap: 0.03, maxConcurrent: 3 },
+  assist: { minGap: 0.1, maxConcurrent: 1 },
+  reward: { minGap: 0.1, maxConcurrent: 2 },
+  hurtHead: { minGap: 0.1, maxConcurrent: 2 },
   hurt: { minGap: 0.1, maxConcurrent: 2 },
   heal: { minGap: 0.12, maxConcurrent: 3 },
   status: { minGap: 0.06, maxConcurrent: 4 },
