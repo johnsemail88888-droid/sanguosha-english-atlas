@@ -19,20 +19,30 @@ test('parts', async ({ browser, browserName }) => {
       const one = () => { r.frame(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
       const time = (n: number) => { for (let i = 0; i < 3; i++) one(); const ts: number[] = []; for (let i = 0; i < n; i++) { const a = performance.now(); one(); ts.push(performance.now() - a); } ts.sort((a, b) => a - b); return ts[ts.length >> 1]!; };
       for (let i = 0; i < 15; i++) one();
-      const groups = new Map<string, any[]>();
-      r.scene.traverse((o: any) => { if (!o.isMesh && !o.isPoints) return; const m = Array.isArray(o.material) ? o.material[0] : o.material; const k = `${m.name || m.type}`; (groups.get(k) ?? groups.set(k, []).get(k)!).push(o); });
-      const out: string[] = [];
-      const base0 = time(31);
-      for (const [k, list] of groups) {
-        const was = list.map((o) => o.layers.mask); list.forEach((o) => (o.layers.mask = 0));
-        const t = time(11); list.forEach((o, i) => (o.layers.mask = was[i]));
-        out.push(`${(base0 - t).toFixed(1)} ${k} x${list.length}`);
+      let mat: any = null;
+      r.scene.traverse((o: any) => { const m = Array.isArray(o.material) ? o.material[0] : o.material; if (m?.name === 'terrain') mat = m; });
+      const base = mat.__b ?? (mat.__b = mat.onBeforeCompile); const key = mat.__k ?? (mat.__k = mat.customProgramCacheKey);
+      const V: Record<string, (s: string) => string> = {
+        full: (s) => s,
+        noart: (s) => s.replace('#ifdef WORLD_TEX\n{', '#ifdef NOPE\n{'),
+        nocliff: (s) => s.replace('if (layer > 1.5 && layer < 2.5) return gCliff(', 'if (layer > 1.5 && layer < 2.5) return vec3(0.3); if (false) return gCliff('),
+        flatonly1: (s) => s.replace('if (wB > 0.015) cB', 'if (false) cB'),
+        nofrac: (s) => s.replace('if (detW > 0.01) {', 'if (false) {'),
+        gmlod: (s) => s.replace(/textureGrad\(uGroundMap, ([^;]*?), [^;]*?\);/g, 'textureLod(uGroundMap, $1, 0.0);'),
+        noaerial: (s) => s.replace(/float aerial = [^;]*;/g, 'float aerial = 0.0;'),
+        nopairs: (s) => s.replace('if (m > 0.98) return b;', 'return b;'),
+        norelief: (s) => s.replace('if (dist < 26.0) {', 'if (false) {'),
+      };
+      const names = Object.keys(V); const acc: Record<string, number[]> = {};
+      for (let round = 0; round < 3; round++) for (const n of names) {
+        mat.onBeforeCompile = (s: any, rr: any) => { base.call(mat, s, rr); s.fragmentShader = V[n]!(s.fragmentShader); };
+        mat.customProgramCacheKey = () => key.call(mat) + n; mat.needsUpdate = true;
+        (acc[n] ??= []).push(time(13));
       }
-      const sm = r.renderer.shadowMap.enabled; const auto = r.renderer.shadowMap.autoUpdate; r.renderer.shadowMap.autoUpdate = false; const noShadowPass = time(15); r.renderer.shadowMap.autoUpdate = auto;
-      const base1 = time(31);
-      return { base0, base1, shadowPass: base1 - noShadowPass, sm, out: out.sort((a, b) => parseFloat(b) - parseFloat(a)).slice(0, 14) };
+      mat.onBeforeCompile = base; mat.customProgramCacheKey = key; mat.needsUpdate = true;
+      return { out: names.map((n) => `${n} ${acc[n]!.map((x) => x.toFixed(1)).join('/')}`), px: [gl.drawingBufferWidth, gl.drawingBufferHeight] };
     }, { c });
-    console.log(`PART ${label} ${name} base ${res.base0.toFixed(1)} / ${res.base1.toFixed(1)} shadowpass ${res.shadowPass.toFixed(1)} :: ${res.out.join(' | ')}`);
+    console.log(`PART ${label} ${name} ${res.px.join('x')} :: ${res.out.join(' | ')}`);
   }
   await g.ctx.close(); await srv.close();
 });
