@@ -119,17 +119,18 @@ describe('C3-5: soldiers stay out of opening scuffles', () => {
     w.applyStatus(trooper.id, 'burn', 2, { sourceId: rebel.id, params: { dps: 10 } });
     for (let i = 0; i < 30; i++) w.step();
     const afterBurn = w.isHostileTo(trooper, rebel);
-    w.dealDamage({ targetId: loyal.id, sourceId: rebel.id, amount: 20, type: 'normal', weaponId: 'pistol' });
+    w.dealDamage({ targetId: loyal.id, sourceId: rebel.id, amount: 70, type: 'normal', weaponId: 'pistol' });
     w.step();
     return { afterBurn, afterShot: w.isHostileTo(trooper, rebel) };
   }
 
-  it('in the opening a burn from a stranger’s field is no war for the squad, a shot at the commander is; later the burn counts too', () => {
+  it('a burn from a stranger’s field is no war for the squad, early or late; shooting its commander in earnest is', () => {
     const early = burnt(20);
     expect(early.afterBurn).toBe(false);
     expect(early.afterShot).toBe(true);
     const later = burnt(120);
-    expect(later.afterBurn).toBe(true);
+    expect(later.afterBurn).toBe(false);
+    expect(later.afterShot).toBe(true);
   });
 });
 

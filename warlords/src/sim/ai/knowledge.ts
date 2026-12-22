@@ -222,3 +222,14 @@ export function tableKnowledge(sim: SimApi, viewer: Entity): TableKnowledge {
     nonNeutralOthersAlive: Math.max(0, nonNeutral),
   };
 }
+
+/** Open war: every living hero's card lies face up (吴打魏, or a table where everybody has come back once). */
+export function openWar(sim: SimApi): boolean {
+  let n = 0;
+  for (const e of sim.heroes()) {
+    if (!e.hero || e.hero.dead) continue;
+    if (!e.hero.roleRevealed && !wearsCrown(sim, e)) return false;
+    n++;
+  }
+  return n > 1;
+}

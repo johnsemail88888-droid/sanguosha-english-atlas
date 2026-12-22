@@ -45,8 +45,8 @@ import { zonePhaseStart } from '../zone';
 import type { BotMode, BotView } from './botTypes';
 import { findCover } from './cover';
 import type { DifficultyProfile } from './difficulty';
-import { mapTempo, openWar } from './tempo';
-import { aliveCrowns, ownBountyTarget, realLordFor, roleKnownTo, wearsCrown } from './knowledge';
+import { mapTempo } from './tempo';
+import { aliveCrowns, openWar, ownBountyTarget, realLordFor, roleKnownTo, wearsCrown } from './knowledge';
 
 export interface Objective {
   mode: BotMode;
@@ -412,7 +412,7 @@ export class RoleStrategy {
     }
     if (v.now - this.warAt >= 1) {
       this.warAt = v.now;
-      this.war = openWar(v);
+      this.war = openWar(v.sim);
     }
   }
 

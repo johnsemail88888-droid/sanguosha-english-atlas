@@ -82,7 +82,7 @@ and without a nameplate.
 
 ## Small maps
 On a ground under 200 m with things the bots' clocks and distances shrink with its size (`ai/tempo.ts`), and the idle go
-where the shooting is. When every living role is public (`openWar`) everybody attacks from the first second.
+where the shooting is. When every living role is public (`knowledge.ts openWar`) everybody attacks from the first second.
 
 ## For map makers
 Keep a bridge at least 4 m wide, or centre it on an odd metre: paths use a 2 m grid. A gate must close its gap.
