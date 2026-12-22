@@ -528,6 +528,8 @@ export class ReactLayer {
     for (const ev of evs) {
       if (ev.t !== 'react') continue;
       const p = _a.set(ev.pos.x, ev.pos.y, ev.pos.z);
+      const r = this.things.about(ev.id, ev.pos.x, ev.pos.z);
+      const type = r?.t.type;
       switch (ev.k) {
         case 'ignite':
           this.fx.burst(p, { count: this.low ? 5 : 10, tex: PT.lick, color: COL.fire, color1: COL.fireEnd, speed: [1, 3.4], up: 1, life: [0.3, 0.6], size: [0.35, 0.75], gravity: -3, drag: 1.5, align: true });
@@ -537,13 +539,16 @@ export class ReactLayer {
           this.douse(p);
           break;
         case 'snap':
-          this.things.cut(ev.pos.x, ev.pos.z);
+          if (r && type === 'ropeBridge') this.things.cut(r, ev.pos.x, ev.pos.z);
+          else if (type && type !== 'lantern' && type !== 'boat') break; // (a crate or a straw man giving way: broke() has it)
+          else if (r) p.y = r.t.y + r.t.sy;
           this.fx.burst(p, { count: 14, tex: PT.splinter, color: COL.rope, speed: [2, 6], up: 0.6, life: [0.4, 0.8], size: [0.12, 0.1], additive: false, alpha: 1, gravity: 9, spin: 14 });
           this.fx.burst(p, { count: 5, tex: PT.dust, color: COL.dust, speed: [0.5, 1.6], up: 0.6, life: [0.5, 0.9], size: [0.3, 0.9], additive: false, alpha: 0.5, drag: 2 });
           this.fx.shakeAt(p, 0.25, 18);
           break;
         case 'creak':
-          this.things.shake(ev.pos.x, ev.pos.z);
+          // (a rope of the bridge has gone: she hangs lower on that side)
+          if (r && type === 'ropeBridge') this.things.cut(r, ev.pos.x, ev.pos.z);
           this.fx.burst(p, { count: 4, tex: PT.splinter, color: COL.wood, speed: [0.5, 2], up: 0.4, life: [0.4, 0.7], size: [0.08, 0.07], additive: false, alpha: 1, gravity: 9, spin: 10 });
           break;
         case 'collapse':
@@ -553,15 +558,18 @@ export class ReactLayer {
           this.shock(p);
           break;
         case 'ring':
-          this.things.strike(ev.pos.x, ev.pos.z);
+          if (r) this.things.strike(r);
+          if (r) p.y = r.t.y + r.t.sy * 0.5;
           this.fx.fx.ring(_b.set(p.x, p.y + 0.1, p.z), { color: COL.ringGold, radius0: 0.4, radius1: 9, life: 1.1, inner: 0.93, alpha: 0.45 });
           this.fx.fx.ring(_b.set(p.x, p.y + 0.1, p.z), { color: COL.ringGold, radius0: 0.2, radius1: 6, life: 1.4, inner: 0.95, alpha: 0.25 });
           break;
         case 'spill':
+          if (type !== undefined && type !== 'oilJar') break;
           this.fx.burst(p, { count: 16, tex: PT.splat, color: COL.oil, speed: [2, 5], up: 0.7, life: [0.4, 0.7], size: [0.16, 0.3], additive: false, alpha: 0.95, gravity: 11 });
           break;
         case 'windWarn':
           this.warnUntil = this.lastTime + 4;
+          if (r) this.things.strike(r, 1.6);
           break;
         case 'windTurn':
           break; // (the wind itself says so: WindField.aim)

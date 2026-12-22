@@ -242,7 +242,7 @@ export class ThingLayer {
     for (const m of this.cloth) m.material = this.mats.get(look, true);
   }
 
-  /** The row an entity belongs to: the thing of its kind standing where it stands (things do not swap places). */
+  /** The row an entity belongs to: the thing of its name, or the one of its kind standing where it stands. */
   rowFor(e: ViewEntity): ThingRow | null {
     const known = this.rowOf.get(e.id);
     if (known !== undefined && (known === null || known.t.type === e.sub)) return known;
@@ -250,6 +250,10 @@ export class ThingLayer {
     let bd = 6 * 6;
     for (const r of this.rows) {
       if (r.t.type !== e.sub || (r.id !== -1 && r.id !== e.id)) continue;
+      if (e.name !== undefined && e.name === r.t.id) {
+        best = r;
+        break;
+      }
       const d = (r.t.x - e.x) ** 2 + (r.t.z - e.z) ** 2;
       if (d < bd) {
         bd = d;
@@ -296,38 +300,33 @@ export class ThingLayer {
   private readonly met = new Set<number>();
   private readonly moved: Float32Array;
 
-  /** A rope of a bridge was cut at `x, z` / a gong or drum was struck. */
-  cut(x: number, z: number): void {
-    const r = this.nearest(x, z, ['ropeBridge'], 40);
-    if (!r) return;
-    const c = Math.cos(r.t.rot);
-    const s = Math.sin(r.t.rot);
-    r.side = (x - r.t.x) * c - (z - r.t.z) * s >= 0 ? 1 : -1;
-    r.cuts = Math.min(2, r.cuts + 1);
-    r.swingV += 2.2;
-  }
-  strike(x: number, z: number, power = 1): void {
-    const r = this.nearest(x, z, ['gong', 'altar', 'lantern'], 4);
-    if (r) r.swingV += (r.t.type === 'altar' ? 1.2 : 3.4) * power;
-  }
-  /** A step or a shot on the planks. */
-  shake(x: number, z: number): void {
-    const r = this.nearest(x, z, ['ropeBridge'], 24);
-    if (r) r.swingV += 0.5;
-  }
-
-  nearest(x: number, z: number, types: readonly string[], within: number): ThingRow | null {
+  /** The row an event is about: by its entity, or the thing standing there. */
+  about(id: number | undefined, x: number, z: number): ThingRow | null {
+    if (id !== undefined) for (const r of this.rows) if (r.id === id) return r;
     let best: ThingRow | null = null;
-    let bd = within * within;
+    let bd = Infinity;
     for (const r of this.rows) {
-      if (!types.includes(r.t.type)) continue;
       const d = (r.t.x - x) ** 2 + (r.t.z - z) ** 2;
-      if (d < bd) {
+      const reach = Math.max(r.t.sx, r.t.sz) / 2 + 2.5;
+      if (d < bd && d < reach * reach) {
         bd = d;
         best = r;
       }
     }
     return best;
+  }
+
+  /** A rope of a bridge was cut at `x, z` / a gong or drum was struck. */
+  cut(r: ThingRow, x: number, z: number): void {
+    const c = Math.cos(r.t.rot);
+    const s = Math.sin(r.t.rot);
+    const along = (x - r.t.x) * c - (z - r.t.z) * s;
+    if (Math.abs(along) > 1) r.side = along > 0 ? 1 : -1;
+    r.cuts = Math.min(2, r.cuts + 1);
+    r.swingV += 2.2;
+  }
+  strike(r: ThingRow, power = 1): void {
+    if (r.t.type === 'gong' || r.t.type === 'altar' || r.t.type === 'lantern') r.swingV += (r.t.type === 'altar' ? 1.2 : 3.4) * power;
   }
 
   update(dt: number, time: number, windAt: (x: number, z: number, out: WindSample) => WindSample): void {

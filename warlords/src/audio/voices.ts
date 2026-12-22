@@ -236,7 +236,11 @@ export const THROTTLE_RULES: Record<string, ThrottleRule> = {
   ability: { minGap: 0.05, maxConcurrent: 4 },
   ui: { minGap: 0.03, maxConcurrent: 4 },
   'ui:hover': { minGap: 0.05, maxConcurrent: 2 },
-  loop: { minGap: 0, maxConcurrent: 12 },
+  /** things breaking, catching, hissing (audio/react.ts gates each kind by itself) */
+  react: { minGap: 0.02, maxConcurrent: 6 },
+  reactBig: { minGap: 0.05, maxConcurrent: 5 },
+  straw: { minGap: 0.04, maxConcurrent: 4 },
+  loop: { minGap: 0, maxConcurrent: 14 },
   big: { minGap: 0.1, maxConcurrent: 3 },
   misc: { minGap: 0.03, maxConcurrent: 6 },
 };

@@ -16,6 +16,7 @@ import type { ViewSource } from '../view';
 import type { ReactStats } from '../react/reactLayer';
 import { REACT_CAMS, camPose, parseCam } from './reactCameras';
 import { ReactLive } from './reactLive';
+import { renderReactSound, wavBytes, type ReactCut } from './reactSound';
 import { ReactTimeline, TIMELINE_END } from './reactTimeline';
 
 export interface ReactShotInfo {
@@ -31,6 +32,8 @@ declare global {
     __reactAt?: (t: number, cam?: string) => ReactShotInfo;
     /** the same, and the picture as a data URL */
     __reactShot?: (t: number, cam?: string, type?: string, quality?: number) => string;
+    /** the sound of seconds t0…t1 (WAV, base64) from the cameras of `cuts` ([from second, camera]…), and its levels */
+    __reactSound?: (t0: number, t1: number, cuts: ReactCut) => Promise<{ wav: string; peak: number; rms: number }>;
   }
 }
 
@@ -81,6 +84,14 @@ export function startReactPreview(canvas: HTMLCanvasElement, params: URLSearchPa
   window.__reactShot = (t, cam, type = 'image/jpeg', quality = 0.9) => {
     window.__reactAt?.(t, cam);
     return canvas.toDataURL(type, quality);
+  };
+
+  window.__reactSound = async (t0, t1, cuts) => {
+    const { buffer, stats } = await renderReactSound(t0, t1, cuts);
+    const bytes = wavBytes(buffer);
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { wav: btoa(s), peak: stats.peak, rms: stats.rms };
   };
 
   const keys = new Set<string>();

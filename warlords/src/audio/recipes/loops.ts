@@ -180,7 +180,80 @@ const shield: LoopRecipe = (v, o) => {
   v.chain(shim, sg, v.out);
 };
 
-export const LOOPS = { flamer, fire, zone, storm, arrows, rocket, heal, shield } as const;
+// ── beds: one voice each for a whole burning field or the open air (audio/react.ts moves and balances them) ──
+/** The body of a big fire: a deep unsteady roar. */
+const blaze: LoopRecipe = (v) => {
+  const t = v.t;
+  const end = t + LOOP_MAX;
+  const n = v.noise('brown', t, end);
+  const lp = v.filter('lowpass', 360, 0.8);
+  const g = v.gain(0);
+  fadeIn(v, g, 0.55, 0.5);
+  // three slow waves out of step: it breathes and never repeats
+  for (const [f, a] of [[0.31, 0.12], [0.83, 0.09], [2.7, 0.06]] as const) {
+    const l = v.osc('sine', f * v.rnd(0.9, 1.1), t, end);
+    const lg = v.gain(a);
+    l.connect(lg).connect(g.gain);
+  }
+  v.chain(n, lp, g, v.out);
+  const m = v.noise('pink', t, end);
+  const bp = v.filter('bandpass', 620, 0.5);
+  const mg = v.gain(0);
+  fadeIn(v, mg, 0.2, 0.5);
+  const fl = v.osc('sine', 5.1, t, end);
+  const fg = v.gain(0.045);
+  fl.connect(fg).connect(mg.gain);
+  v.chain(m, bp, mg, v.out);
+};
+
+/** What crackles in it: heard close by, over the roar. */
+const crackling: LoopRecipe = (v) => {
+  crackleLayer(v, 0.62, 1100, 0.85);
+  crackleLayer(v, 0.4, 2400, 1.35);
+  const n = v.noise('white', v.t, v.t + LOOP_MAX);
+  const hp = v.filter('highpass', 4200, 0.7);
+  const g = v.gain(0);
+  fadeIn(v, g, 0.035, 0.4);
+  v.chain(n, hp, g, v.out);
+};
+
+/** Open air: a soft broad rush that swells with the gusts. */
+const wind: LoopRecipe = (v) => {
+  const t = v.t;
+  const end = t + LOOP_MAX;
+  const n = v.noise('pink', t, end, 0.8);
+  const bp = v.filter('bandpass', 420, 0.45);
+  const sway = v.osc('sine', 0.17, t, end);
+  const sg = v.gain(170);
+  sway.connect(sg).connect(bp.frequency);
+  const g = v.gain(0);
+  fadeIn(v, g, 0.42, 1.2);
+  const l = v.osc('sine', 0.29, t, end);
+  const lg = v.gain(0.14);
+  l.connect(lg).connect(g.gain);
+  v.chain(n, bp, g, v.out);
+};
+
+/** A strong wind sings in ropes and eaves: two thin wandering whistles. */
+const howl: LoopRecipe = (v) => {
+  const t = v.t;
+  const end = t + LOOP_MAX;
+  const n = v.noise('white', t, end);
+  for (const [f, wob, peak] of [[510, 0.13, 0.55], [770, 0.21, 0.34]] as const) {
+    const bp = v.filter('bandpass', f, 24);
+    const l = v.osc('sine', wob, t, end);
+    const lg = v.gain(f * 0.18);
+    l.connect(lg).connect(bp.frequency);
+    const g = v.gain(0);
+    fadeIn(v, g, peak, 1);
+    const a = v.osc('sine', wob * 1.7, t, end);
+    const ag = v.gain(peak * 0.5);
+    a.connect(ag).connect(g.gain);
+    v.chain(n, bp, g, v.out);
+  }
+};
+
+export const LOOPS = { blaze, crackling, wind, howl, flamer, fire, zone, storm, arrows, rocket, heal, shield } as const;
 
 export type LoopName = keyof typeof LOOPS;
 
