@@ -1,0 +1,120 @@
+name: tmp shots
+on:
+  push:
+    branches: [claude/mobile-controls]
+permissions:
+  contents: write
+concurrency:
+  group: tmp-shots
+  cancel-in-progress: true
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: trial, ref: '', run: 'npx playwright test trial' }
+          - { name: controls, ref: '', run: 'npx playwright test touch-controls' }
+          - { name: harness, ref: '', run: 'npx playwright test ui-harness -g "touch|phone|NP-11|PLATFORM"' }
+          - { name: match, ref: '', run: 'npx playwright test game-mobile' }
+    defaults:
+      run:
+        working-directory: warlords
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - run: npx playwright install --with-deps chromium webkit
+      - if: matrix.name == 'trial'
+        run: |
+          cat > tests/e2e/trial.spec.ts <<'T'
+          import { test, chromium } from '@playwright/test';
+          import http from 'node:http';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { execSync } from 'node:child_process';
+          const T: Record<string, string> = { '.html': 'text/html', '.glb': 'model/gltf-binary', '.webp': 'image/webp', '.json': 'application/json', '.png': 'image/png' };
+          test('trial page in a sandboxed frame', async () => {
+            test.setTimeout(900000);
+            const env = { ...process.env, VITE_OFFICIAL_RELAY: '', VITE_OFFICIAL_WEB: '' };
+            execSync('npx vite build && npx vite build --mode single', { env, stdio: 'inherit' });
+            const srv = http.createServer((q, r) => {
+              const u = new URL(q.url!, 'http://x').pathname;
+              if (u === '/host.html') { r.setHeader('content-type', 'text/html'); r.end('<body style="margin:0"><iframe style="border:0;width:100vw;height:100vh" allow="fullscreen" sandbox="' + new URL(q.url!, 'http://x').searchParams.get('s') + '" src="/t/index.html"></iframe>'); return; }
+              const f = u === '/t/index.html' ? 'dist-single/index.html' : path.join('dist', u.replace('/t/', ''));
+              if (!u.startsWith('/t/') || !fs.existsSync(f)) { r.statusCode = 404; r.end(); return; }
+              r.setHeader('content-type', T[path.extname(f)] ?? 'application/octet-stream');
+              r.setHeader('content-security-policy', "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; font-src 'self' data:");
+              r.end(fs.readFileSync(f));
+            }).listen(5301);
+            const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+            const errs = new Set<string>();
+            for (const [n, w, h, l, bt, t] of [['pm', 956, 440, 62, 20, 20], ['framed', 832, 300, 0, 0, 0]] as const) {
+              const ctx = await b.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, locale: 'zh-CN' });
+              const p = await ctx.newPage();
+              p.on('pageerror', (e) => errs.add('PAGEERROR ' + e.message));
+              await p.goto('http://localhost:5301/host.html?s=' + encodeURIComponent('allow-scripts allow-same-origin allow-forms allow-popups'));
+              const f = p.frameLocator('iframe');
+              await f.locator('.sg-menu-btn.primary').waitFor({ timeout: 90000 });
+              await f.locator('body').evaluate((e, [l, bt, t]) => { const s = document.createElement('style'); s.textContent = `.sg-root { --sal: ${l}px !important; --sar: ${l}px !important; --sab: ${bt}px !important; --sat: ${t}px !important; }`; document.head.append(s); }, [l, bt, t]);
+              await p.waitForTimeout(2500);
+              await p.screenshot({ path: test.info().outputPath(`${n}-title.png`) });
+              await f.locator('.sg-menu-btn.primary').click();
+              await f.locator('[data-screen="single"] .sg-btn.gold').click();
+              await f.locator('.sg-select:not(.waiting) .grid .sg-hcard').first().waitFor({ timeout: 120000 });
+              await f.locator('.sg-select .grid .sg-hcard').first().click();
+              await p.screenshot({ path: test.info().outputPath(`${n}-select.png`) });
+              await f.locator('.detail-actions .sg-btn').click({ timeout: 5000 }).catch(() => undefined);
+              await f.locator('.sg-touch .fire').waitFor({ timeout: 300000 });
+              await p.waitForTimeout(6000);
+              await p.screenshot({ path: test.info().outputPath(`${n}-start.png`) });
+              const x = f.locator('.hud-guide .gd-x');
+              if (await x.count()) await x.click();
+              await p.waitForTimeout(9000);
+              await p.screenshot({ path: test.info().outputPath(`${n}-idle.png`) });
+              const cdp = await ctx.newCDPSession(p);
+              const c = (await f.locator('.sg-touch .fire').boundingBox())!;
+              const st = (await f.locator('.sg-touch .stick-base').boundingBox())!;
+              const s0 = { id: 1, x: st.x + st.width / 2, y: st.y + st.height / 2 };
+              await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [s0] });
+              await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...s0, y: s0.y - 40 }] });
+              await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...s0, y: s0.y - 40 }, { id: 2, x: c.x + c.width / 2, y: c.y + c.height / 2 }] });
+              await p.waitForTimeout(2500);
+              await p.screenshot({ path: test.info().outputPath(`${n}-fight.png`) });
+              await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+              await f.locator('.sg-touch .ads').dispatchEvent('pointerdown', { pointerId: 9, pointerType: 'touch', bubbles: true });
+              await f.locator('.sg-touch .ads').dispatchEvent('pointerup', { pointerId: 9, pointerType: 'touch', bubbles: true });
+              await p.waitForTimeout(2500);
+              await p.screenshot({ path: test.info().outputPath(`${n}-aim.png`) });
+              await ctx.close();
+            }
+            console.log('TRIALERRS', JSON.stringify([...errs], null, 1));
+            await b.close();
+            srv.close();
+          });
+          T
+      - run: ${{ matrix.run }}
+        env:
+          VITE_OFFICIAL_RELAY: ''
+          VITE_OFFICIAL_WEB: ''
+      - if: always()
+        working-directory: .
+        env:
+          NAME: ${{ matrix.name }}
+          TOKEN: ${{ github.token }}
+        run: |
+          B=tmp-mobile-shots-$NAME
+          mkdir out && cd out && git init -q -b "$B"
+          find ../warlords/test-results -name '*.png' | while read -r f; do cp "$f" "$(basename "$f")"; done
+          git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A && git commit -qm "screenshots (temporary)" --allow-empty
+          git push -qf "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" "$B"

@@ -3,19 +3,33 @@
 import { describe, expect, it } from 'vitest';
 import type { PrivateHeroView, ViewEntity } from '../../../src/core/types';
 import { VF_OPENED } from '../../../src/core/types';
-import { touchScopeSens } from '../../../src/game/input';
+import { LOOK_RAD_PER_PX, touchScopeSens } from '../../../src/game/input';
 import { DEFAULT_SETTINGS, cleanTouchLayouts } from '../../../src/game/settings';
 import { TOUCH_CONTROLS } from '../../../src/ui/screens/help';
 import { aimHintText } from '../../../src/ui/hud/skills';
 import { nearbyLoot } from '../../../src/ui/hud/nearbyLoot';
 import { TOUCH_CONTROLS_IDS, TOUCH_CONTROL_NAMES, keepIn, placeAt } from '../../../src/ui/touchLayout';
-import { ADS_TAP_MS, RUN_LOCK_DIST, adsAfter, leftFireShown, onRunLock, stickVector } from '../../../src/ui/touch';
+import { ADS_TAP_MS, RUN_LOCK_DIST, adsAfter, leftFireShown, lookGain, TOUCH_LOOK_SCALE, onRunLock, stickVector } from '../../../src/ui/touch';
 import { ABILITY_BY_ID } from '../../../src/data';
 
 describe('a stored place on another screen', () => {
   it('keeps the whole control inside, and leaves an unmeasured one at its share', () => {
     expect(keepIn(0.95, 120)).toBe('clamp(60.0px, 95.00%, max(60.0px, calc(100% - 60.0px)))');
     expect(keepIn(0.5, 0)).toBe('50.00%');
+  });
+});
+
+describe('turning with the thumb', () => {
+  const deg = (px: number, v: number, aiming = false): number => (px * TOUCH_LOOK_SCALE * lookGain(v, aiming) * LOOK_RAD_PER_PX * 180) / Math.PI;
+  it('a slow drag is 1:1, a flick turns further, aimed much less', () => {
+    expect(lookGain(0.1, false)).toBe(1);
+    expect(lookGain(3, false)).toBeCloseTo(1.9);
+    expect(lookGain(3, true)).toBeCloseTo(1.35);
+    for (let v = 0; v < 2; v += 0.05) expect(lookGain(v + 0.05, false)).toBeGreaterThanOrEqual(lookGain(v, false));
+  });
+  it('a half turn takes under half a phone (956 px wide), a slow correction stays fine', () => {
+    expect(deg(400, 2)).toBeGreaterThan(180);
+    expect(deg(10, 0.1)).toBeLessThan(3);
   });
 });
 

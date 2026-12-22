@@ -29,7 +29,18 @@ import type { LootRow } from './hud/nearbyLoot';
 export const LONG_PRESS_MS = 450;
 
 /** Pixels of finger drag → look delta multiplier (mouse-equivalent pixels). */
-export const TOUCH_LOOK_SCALE = 1.6;
+export const TOUCH_LOOK_SCALE = 2.1;
+
+/**
+ * Speed acceleration (settings: 转身加速): a slow drag aims 1:1, a flick turns further, so a half turn
+ * fits under one thumb. `v`: the finger's speed in CSS px / ms; aimed, the gain stays small.
+ */
+export function lookGain(v: number, aiming: boolean): number {
+  const t = Math.min(1, Math.max(0, (v - 0.35) / 1.25));
+  return 1 + t * t * (3 - 2 * t) * (aiming ? 0.35 : 0.9);
+}
+/** How long after the last shot, sight or hit the HUD stays in its fight look (s). */
+export const FIGHT_HOLD = 3;
 /** Joystick radius in CSS px. */
 const STICK_R = 56;
 /** the ring's drawn size (styles/touch.ts .stick-base), CSS px */
@@ -208,7 +219,18 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       console.warn('[touch] pushAction failed', err);
     }
   };
-  const look = (dx: number, dy: number): void => sink.addLook(dx * TOUCH_LOOK_SCALE, dy * TOUCH_LOOK_SCALE);
+  let lookAt = 0;
+  let lookSpeed = 0;
+  const look = (dx: number, dy: number): void => {
+    const now = performance.now();
+    const dt = now - lookAt;
+    lookAt = now;
+    // (after a rest the finger starts slow again; two events of one frame count as one frame)
+    const v = Math.hypot(dx, dy) / Math.min(40, Math.max(8, dt));
+    lookSpeed = dt > 90 ? v * 0.5 : lookSpeed + (v - lookSpeed) * 0.5;
+    const k = TOUCH_LOOK_SCALE * (settings.get().touchAccel ? lookGain(lookSpeed, adsOn || holdAiming) : 1);
+    sink.addLook(dx * k, dy * k);
+  };
 
   // ── buttons ────────────────────────────────────────────────────────────────
   /** static buttons re-labelled on a language change */
@@ -790,6 +812,8 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     cleanup.push(() => window.removeEventListener('devicemotion', onMotion));
   }
 
+  // iOS: no magnifier on a long press, no page swipe from the screen's edge, no pinch between two thumbs
+  if (!opts.edit) el.addEventListener('touchstart', (ev) => ev.cancelable && ev.preventDefault(), { passive: false });
   const noMenu = (ev: Event): void => ev.preventDefault();
   el.addEventListener('contextmenu', noMenu);
   cleanup.push(() => el.removeEventListener('contextmenu', noMenu));
@@ -911,11 +935,21 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
     });
   };
   let itemLang = getLang();
+  let fightAt = -Infinity;
+  let lastHp = 0;
+  /** Firing, sights up or just hit: the HUD shows only what a fight needs (styles: .fighting). */
+  const updateFight = (me: PrivateHeroView): void => {
+    const now = performance.now();
+    if (firing > 0 || adsOn || me.hp + me.shield < lastHp - 3) fightAt = now;
+    lastHp = me.hp + me.shield;
+    setClass(container, 'fighting', !me.dead && !me.downed && now - fightAt < FIGHT_HOLD * 1000);
+  };
 
   return {
     el,
     update(me) {
       if (!me) return;
+      if (!opts.edit) updateFight(me);
       activeSlot = me.activeSlot;
       lastMe = me;
       const wid = me.weapons[me.activeSlot]?.id;
@@ -1032,7 +1066,7 @@ export function mountTouchControls(container: HTMLElement, sink: InputSink, opts
       if (holdAimTimer !== null) clearTimeout(holdAimTimer);
       sink.setHeld('ads', false);
       for (const c of cleanup) c();
-      container.classList.remove('free-look', 'loot-open');
+      container.classList.remove('free-look', 'loot-open', 'fighting');
       sink.setTouchMode(false);
       el.remove();
     },

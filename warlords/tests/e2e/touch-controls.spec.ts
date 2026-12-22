@@ -30,7 +30,7 @@ test.afterAll(async () => {
   await server?.close();
 });
 
-type Insets = { l: number; r: number; b: number };
+type Insets = { l: number; r: number; b: number; t?: number };
 interface Opened {
   page: Page;
   errors: string[];
@@ -45,7 +45,7 @@ async function open(query: string, w: number, h: number, ins: Insets = { l: 0, r
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`${URL}?screen=hud&touch=1&input=real&${query}`);
   // a test browser has no notch: the page's own inset variables stand in for env(safe-area-inset-*)
-  await page.addStyleTag({ content: `.sg-root { --sal: ${ins.l}px !important; --sar: ${ins.r}px !important; --sab: ${ins.b}px !important; }` });
+  await page.addStyleTag({ content: `.sg-root { --sal: ${ins.l}px !important; --sar: ${ins.r}px !important; --sab: ${ins.b}px !important; --sat: ${ins.t ?? 0}px !important; }` });
   await expect(page.locator('.sg-touch .fire')).toBeVisible({ timeout: 30_000 });
   const x = page.locator('.hud-guide .gd-x');
   if (await x.count()) await x.click();
@@ -176,6 +176,12 @@ const SCREENS: readonly [string, number, number, Insets][] = [
   ['iphone', 844, 390, { l: 47, r: 47, b: 21 }],
   ['iphone-pro', 852, 393, { l: 59, r: 59, b: 21 }],
   ['iphone-max', 932, 430, { l: 59, r: 59, b: 21 }],
+  // iPhone 17 Pro Max (956×440): the whole glass; Safari's bar on top; the page in a frame between
+  // the notches under two bars; an app's own bar over the top of the page
+  ['17-pro-max', 956, 440, { l: 62, r: 62, b: 20, t: 20 }],
+  ['17-pro-max-safari', 956, 370, { l: 62, r: 62, b: 20 }],
+  ['17-pro-max-framed', 832, 300, { l: 0, r: 0, b: 0 }],
+  ['17-pro-max-app-bar', 956, 440, { l: 62, r: 62, b: 20, t: 56 }],
   ['plain', 844, 390, { l: 0, r: 0, b: 0 }],
   ['tablet-small', 1024, 768, { l: 0, r: 0, b: 20 }],
   ['tablet-large', 1366, 1024, { l: 0, r: 0, b: 20 }],
@@ -189,7 +195,7 @@ async function checkLayout(o: Opened, at: string, w: number, h: number, ins: Ins
   const all = await rects(page, CONTROLS);
   const problems: string[] = [];
   for (const r of all) {
-    if (r.x < ins.l - 1 || r.x + r.width > w - ins.r + 1 || r.y < -1 || r.y + r.height > h + 1) problems.push(`${at}: ${r.cls} off the safe area`);
+    if (r.x < ins.l - 1 || r.x + r.width > w - ins.r + 1 || r.y < (ins.t ?? 0) - 1 || r.y + r.height > h + 1) problems.push(`${at}: ${r.cls} off the safe area`);
     if (r.width < 28 || r.height < 28) problems.push(`${at}: ${r.cls} too small (${r.width.toFixed(0)}×${r.height.toFixed(0)})`);
   }
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (overlap(all[i], all[j])) problems.push(`${at}: ${all[i].cls} over ${all[j].cls}`);

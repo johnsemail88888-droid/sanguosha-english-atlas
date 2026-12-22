@@ -180,6 +180,7 @@ export function createSettingsPanel(ctx: UiCtx, initialTab: SettingsTab, onClose
         if (v !== 'own') upd(TOUCH_PRESETS[v]);
         renderBody();
       }, { name: tx('触屏灵敏度', 'Touch sensitivity') })),
+      field(tx('转身加速', 'Fast flicks'), toggle(st.touchAccel, (v) => upd({ touchAccel: v }), tx('转身加速', 'Fast flicks')), tx('慢慢滑时精细瞄准，快速一甩转得更多。', 'A slow drag aims finely; a quick flick turns further.')),
       sens(tx('镜头 · 不开镜', 'Look, not aiming'), 'touchLook', 0.3, 3),
       sens(tx('镜头 · 机瞄 / 红点', 'Look, iron / red dot'), 'touchAds', 0.3, 2),
       sens(tx('镜头 · 2–3 倍', 'Look, 2–3×'), 'touchAds2', 0.3, 2),

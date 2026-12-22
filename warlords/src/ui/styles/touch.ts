@@ -10,19 +10,33 @@ export const TOUCH_CSS = /* css */ `
 .sg-root { --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px); --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
 /* menus, dialogs and toasts keep clear of the notch; the match itself fills the glass */
 .sg-screen-layer, .sg-modal-layer { left: var(--sal); right: var(--sar); }
-.sg-hud.touch, .sg-touch, .hud-scopebtn { --sx: max(var(--sal), var(--sar)); --sb: min(var(--sab), 14px); --b: clamp(44px, 12vmin, 62px); }
+.sg-hud.touch, .sg-touch, .hud-scopebtn { --sx: max(var(--sal), var(--sar)); --sb: min(var(--sab), 14px); --b: clamp(44px, 12vmin, 62px); --stick-x: clamp(70px, 16vmin, 110px); --stick-h: clamp(80px, 22vmin, 130px); --mm: ${u(210)}; }
+/* --t0: the first line under the top edge (a browser or app bar may lie over the page there) */
+.sg-hud.touch, .sg-touch { --t0: max(${u(16)}, calc(var(--sat) + 4px)); --tb: var(--b); --stick-top: calc(var(--stick-h) + 60px); }
+/* long phones held sideways (iPhone Pro Max 956×440: 5.9 px to a millimetre): bigger buttons, the stick and
+   the fire button further in, where the thumbs rest */
+@media (min-width: 800px) and (max-height: 500px) {
+  .sg-hud.touch, .sg-touch, .hud-scopebtn { --b: clamp(44px, 13.2vmin, 60px); --stick-x: clamp(70px, 18vmin, 90px); --stick-h: clamp(80px, 24vmin, 110px); }
+}
+/* the same phone inside a page with its own bars (≈ 300 px left): the map gives way to the buttons */
+@media (max-height: 345px) {
+  .sg-hud.touch, .sg-touch { --mm: 96px; --stick-h: 76px; }
+  .sg-hud.touch .mm-region, .sg-touch .viewb { display: none; }
+  .sg-hud.touch .hud-chat:not(.open) { display: none; }
+}
 
 /* ── the HUD round the controls (touch) ─────────────────── */
-.sg-hud.touch .hud-top { left: calc(${u(16)} + var(--sx)); right: calc(${u(16)} + var(--sx)); }
-.sg-hud.touch .hud-minimap { right: calc(${u(16)} + var(--sx)); }
-.sg-hud.touch .hud-touchbar { left: calc(${u(16)} + var(--sx)); }
+.sg-hud.touch .hud-top { top: var(--t0); left: calc(${u(16)} + var(--sx)); right: calc(${u(16)} + var(--sx)); }
+.sg-hud.touch .hud-minimap { top: var(--t0); right: calc(${u(16)} + var(--sx)); width: var(--mm); }
+.sg-hud.touch .mm-ring { width: var(--mm); height: var(--mm); }
+.sg-hud.touch .hud-touchbar { left: calc(${u(16)} + var(--sx)); top: calc(var(--t0) + 40px); }
 /* the two weapons are bottom centre now, with their rounds: the panel top right goes */
 .sg-hud.touch .hud-weapon { display: none; }
 /* the chat log starts right of the left fire button */
-.sg-hud.touch .hud-chat { left: calc(${b(1.65)} + var(--sx)); max-width: 34vw; }
+.sg-hud.touch .hud-chat { top: calc(var(--t0) + 92px); left: calc(${b(1.65)} + var(--sx)); max-width: 34vw; }
 .sg-hud.touch .hud-chat.open { left: calc(${u(16)} + var(--sx)); max-width: 44vw; }
-.sg-hud.touch .hud-feed { right: calc(${u(250)} + var(--sx)); top: calc(${u(16)} + 50px); max-width: 34vw; }
-@media (min-width: 901px) { .sg-hud.touch .hud-feed { top: ${u(16)}; max-width: min(30vw, calc(50vw - ${u(250)} - var(--sx) - 92px)); } }
+.sg-hud.touch .hud-feed { right: calc(var(--mm) + ${u(40)} + var(--sx)); top: calc(var(--t0) + 50px); max-width: 34vw; }
+@media (min-width: 901px) { .sg-hud.touch .hud-feed { top: var(--t0); max-width: min(30vw, calc(50vw - ${u(250)} - var(--sx) - 92px)); } }
 .sg-hud.touch.loot-open .hud-feed .kf:nth-last-child(n + 3) { display: none; }
 /* phones: two lines end above the eye */
 @media (max-width: 900px) { .sg-hud.touch .hud-feed .kf:nth-last-child(n + 3) { display: none; } }
@@ -30,7 +44,7 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud.touch .hud-sktips { bottom: calc(${b(0.95)} + 62px + var(--sb)); }
 .sg-hud.touch .hud-sktips .tip { max-width: calc(100vw - 2 * var(--sx) - ${b(9)}); overflow: hidden; white-space: nowrap; }
 .sg-hud.touch.loot-open .hud-sktips { visibility: hidden; }
-@media (max-width: 760px) { .sg-hud.touch .hud-touchbar { top: calc(${u(16)} + 43px); } }
+@media (max-width: 760px) { .sg-hud.touch .hud-touchbar { top: calc(var(--t0) + 43px); } }
 /* vitals: over the weapons and cards, on the same centre line */
 .sg-hud.touch { --iw: calc(var(--b) * 2.8 + 12px); --gw: calc(var(--b) * 3.3 + 5px); --barw: calc(var(--iw) + var(--gw) + 8px); }
 .sg-hud.touch .hud-left { left: calc(var(--sx) + max(var(--stick-x) + 62px, min(50% - var(--sx) - var(--barw) / 2, 100% - 2 * var(--sx) - ${b(4.72)} - var(--barw)))); transform: none; bottom: calc(${b(0.95)} + 14px + var(--sb)); }
@@ -48,22 +62,30 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud.touch .hud-scopebtn { right: calc(${b(4.7)} + var(--sx)); }
 .sg-hud.touch .hud-breathbtn { bottom: calc(${b(2.6)} + var(--sb)); }
 .sg-hud.touch .hud-zoombtn { bottom: calc(${b(2.6)} + 64px + var(--sb)); }
-.sg-hud.touch .hud-guide { right: calc(${b(4.7)} + var(--sx)); top: calc(${u(16)} + 50px); max-height: calc(100% - ${u(16)} - 50px - ${b(2.35)} - var(--sb)); }
+.sg-hud.touch .hud-guide { right: calc(${b(4.7)} + var(--sx)); top: calc(var(--t0) + 50px); max-height: calc(100% - var(--t0) - 50px - ${b(2.35)} - var(--sb)); }
 .sg-hud.touch[data-lord-btn] .hud-guide { right: calc(${b(4.7)} + var(--sx)); }
 .sg-hud.touch { --gl: 42%; }
 /* (first two matches only) the card needs the room: the eye and the view switch wait until it is closed */
 .sg-hud.touch[data-guide] .sg-touch :is(.eye, .viewb) { visibility: hidden; }
 /* a phone: a strip in two columns above the crosshair, between the menu buttons and the minimap; clipped even in tight type → the column below */
 @media (min-width: 761px) and (max-height: 500px) {
-  .sg-hud.touch[data-lord-btn] .hud-guide:not(.fit-wide), .sg-hud.touch .hud-guide:not(.fit-wide) { left: calc(${u(16)} + 238px + var(--sx)); right: calc(${u(210)} + ${u(16)} + 8px + var(--sx)); top: 54px; max-height: calc(50% - 54px - 24px); }
+  .sg-hud.touch[data-lord-btn] .hud-guide:not(.fit-wide), .sg-hud.touch .hud-guide:not(.fit-wide) { left: calc(${u(16)} + 238px + var(--sx)); right: calc(var(--mm) + ${u(16)} + 8px + var(--sx)); top: calc(var(--t0) + 45px); max-height: calc(50% - var(--t0) - 45px - 22px); }
   .sg-hud.touch .hud-guide:not(.fit-wide) .gd-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
   .sg-hud.touch .hud-guide:not(.fit-wide) .gd-claim { margin: 0.2em 0 0; }
   .sg-hud.touch:is([data-guide="on"], [data-guide="fit-tight"]) .hud-interact { left: 50%; transform: translateX(-50%); }
   .sg-hud.touch:is([data-guide="on"], [data-guide="fit-tight"]) .hud-zonewarn { left: 50%; transform: translateX(-50%); top: calc(50% + 34px); }
 }
-.sg-hud.touch .hud-guide.fit-wide { top: calc(${u(16)} + 45px); right: calc(${b(4.35)} + var(--sx)); max-height: calc(100% - ${u(16)} - 45px - ${b(2.8)} - var(--sb)); }
+.sg-hud.touch .hud-guide.fit-wide { top: calc(var(--t0) + 45px); right: calc(${b(4.35)} + var(--sx)); max-height: calc(100% - var(--t0) - 45px - ${b(2.8)} - var(--sb)); }
 /* the last step may reach down to the health bar (over the status icons) */
-.sg-hud.touch .hud-guide.fit-lean { left: max(36%, calc(${u(16)} + 235px + var(--sx))); max-height: calc(100% - ${u(16)} - 45px - ${b(2.38)} - var(--sb)); }
+.sg-hud.touch .hud-guide.fit-lean { left: max(36%, calc(${u(16)} + 235px + var(--sx))); max-height: calc(100% - var(--t0) - 45px - ${b(2.38)} - var(--sb)); }
+
+/* ── in a fight (firing, aiming, hit): what is only read steps back, the thumbs' buttons stay ── */
+.sg-hud.touch :is(.hud-chat, .hud-touchbar, .role-chip, .mm-region, .hud-feed .kf), .sg-touch :is(.order, .mark, .viewb) { transition: opacity 0.25s; }
+.sg-hud.touch.fighting :is(.hud-chat:not(.open), .mm-region, .hud-sktips, .hud-pickups, .hud-announce) { opacity: 0; }
+.sg-hud.touch.fighting .hud-feed .kf:nth-last-child(n + 2) { opacity: 0; }
+.sg-hud.touch.fighting:not([data-overlay="wheel"], [data-overlay="chat"], [data-overlay="map"], .show-score) .hud-touchbar { opacity: 0.4; }
+.sg-hud.touch.fighting .role-chip { opacity: 0.5; }
+.sg-hud.touch.fighting .sg-touch :is(.order, .mark, .viewb) { opacity: 0.45; }
 
 /* ── overlay ───────────────────────────────────────────── */
 .sg-touch { position: absolute; inset: 0; z-index: 5; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -77,7 +99,7 @@ export const TOUCH_CSS = /* css */ `
 
 /* ── stick ─────────────────────────────────────────────── */
 /* its resting place: the HUD's --stick-x / --stick-top (the pickup lines keep off the ring) say the same */
-.sg-touch .stick-base { left: clamp(70px, 16vmin, 110px); top: calc(100% - clamp(80px, 22vmin, 130px)); width: 120px; height: 120px; border-radius: 50%; translate: -50% -50%; border: 2px solid rgba(245, 220, 152, 0.4); background: radial-gradient(circle, rgba(0, 0, 0, 0.28) 55%, rgba(0, 0, 0, 0.08)); opacity: 0.6; pointer-events: none; }
+.sg-touch .stick-base { left: var(--stick-x); top: calc(100% - var(--stick-h)); width: 120px; height: 120px; border-radius: 50%; translate: -50% -50%; border: 2px solid rgba(245, 220, 152, 0.4); background: radial-gradient(circle, rgba(0, 0, 0, 0.28) 55%, rgba(0, 0, 0, 0.08)); opacity: 0.6; pointer-events: none; }
 .sg-touch .stick-base:is(.active, .running) { opacity: 1; z-index: 2; }
 .sg-touch .stick-base.sprint { border-color: #ff9a6a; }
 .sg-touch .stick-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%; transform: translate(-50%, -50%); background: radial-gradient(circle at 35% 30%, #f5dc98, #8c6a26); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); }
@@ -112,21 +134,21 @@ export const TOUCH_CSS = /* css */ `
 .sg-touch .tbtn.aiming { border-color: #fff; box-shadow: 0 0 0 3px rgba(255, 207, 106, 0.55); }
 
 /* right hand: fire inside, aim / jump / dodge down the edge, reload under it, the skills round it */
-.sg-touch .fire { width: ${b(1.62)}; height: ${b(1.62)}; right: ${b(1.5)}; bottom: ${b(1.3)}; background: rgba(150, 30, 20, 0.5); border-color: #ffb08a; border-width: 2px; }
+.sg-touch .fire { width: ${b(1.62)}; height: ${b(1.62)}; right: ${b(1.5)}; bottom: ${b(1.4)}; background: rgba(150, 30, 20, 0.5); border-color: #ffb08a; border-width: 2px; }
 .sg-touch .ads { width: ${b(1.1)}; height: ${b(1.1)}; right: ${b(0.22)}; bottom: ${b(3.02)}; }
 .sg-touch .jump { right: ${b(0.27)}; bottom: ${b(1.82)}; }
 .sg-touch .dodge { right: ${b(0.42)}; bottom: ${b(0.2)}; }
 .sg-touch .reload { right: ${b(1.78)}; bottom: ${b(0.2)}; width: ${b(0.95)}; height: ${b(0.95)}; }
 .sg-touch .ab-q { right: ${b(3.45)}; bottom: ${b(1.05)}; width: ${b(1.1)}; height: ${b(1.1)}; }
 .sg-touch .ab-e { right: ${b(3.2)}; bottom: ${b(2.4)}; width: ${b(1.1)}; height: ${b(1.1)}; }
-.sg-touch .ab-lord { right: ${b(1.75)}; bottom: ${b(3.2)}; width: ${b(1.05)}; height: ${b(1.05)}; border-color: #f2c14e; }
+.sg-touch .ab-lord { right: ${b(1.75)}; bottom: ${b(3.3)}; width: ${b(1.05)}; height: ${b(1.05)}; border-color: #f2c14e; }
 /* under the minimap's shoulder: the eye (free look), the view switch beside it */
-.sg-touch .eye { right: calc(${u(210)} + ${u(16)} + 4px); top: calc(${u(16)} + ${u(150)}); width: ${b(0.86)}; height: ${b(0.86)}; }
-.sg-touch .viewb { right: calc(${u(210)} + ${u(16)} + 10px + ${b(0.86)}); top: calc(${u(16)} + ${u(158)}); width: ${b(0.72)}; height: ${b(0.72)}; opacity: 0.8; }
+.sg-touch .eye { right: calc(var(--mm) + ${u(16)} + 4px); top: calc(var(--t0) + var(--mm) * 0.71); width: ${b(0.86)}; height: ${b(0.86)}; }
+.sg-touch .viewb { right: calc(var(--mm) + ${u(16)} + 10px + ${b(0.86)}); top: calc(var(--t0) + var(--mm) * 0.75); width: ${b(0.72)}; height: ${b(0.72)}; opacity: 0.8; }
 /* left hand: the second fire button over the stick, the squad's order and the marker beside it */
-.sg-touch .fire-l { width: ${b(1.2)}; height: ${b(1.2)}; left: ${b(0.2)}; top: calc(100% - clamp(80px, 22vmin, 130px) - 64px - ${b(1.2)}); background: rgba(150, 30, 20, 0.42); border-color: #ffb08a; }
-.sg-touch .order { left: ${b(1.65)}; top: calc(100% - clamp(80px, 22vmin, 130px) - 64px - ${b(0.86)}); width: ${b(0.86)}; height: ${b(0.86)}; background: rgba(46, 139, 87, 0.45); }
-.sg-touch .mark { left: ${b(2.62)}; top: calc(100% - clamp(80px, 22vmin, 130px) - 64px - ${b(0.86)}); width: ${b(0.86)}; height: ${b(0.86)}; }
+.sg-touch .fire-l { width: ${b(1.2)}; height: ${b(1.2)}; left: ${b(0.2)}; top: calc(100% - var(--stick-h) - 64px - ${b(1.2)}); background: rgba(150, 30, 20, 0.42); border-color: #ffb08a; }
+.sg-touch .order { left: ${b(1.65)}; top: calc(100% - var(--stick-h) - 64px - ${b(0.86)}); width: ${b(0.86)}; height: ${b(0.86)}; background: rgba(46, 139, 87, 0.45); }
+.sg-touch .mark { left: ${b(2.62)}; top: calc(100% - var(--stick-h) - 64px - ${b(0.86)}); width: ${b(0.86)}; height: ${b(0.86)}; }
 
 /* something to do here (打开 / 救援 / 招魂 / 呼救): the button comes up over the skills */
 .sg-touch .interact { right: ${b(3.0)}; bottom: ${b(3.65)}; width: ${b(1.12)}; height: ${b(1.12)}; background: rgba(46, 125, 72, 0.85); border-color: #c8f0cf; color: #f2fff4; box-shadow: 0 0 10px rgba(140, 230, 160, 0.45); }
@@ -154,7 +176,7 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud:has(:is(.hud-scope, .hud-sight).on) .loot-list { opacity: 0.35; }
 
 /* ── bottom centre: cards, then the two weapons ────────── */
-.sg-touch .tc { --iw: calc(var(--b) * 2.8 + 12px); --gw: calc(var(--b) * 3.3 + 5px); --barw: calc(var(--iw) + var(--gw) + 8px); --bl: max(clamp(70px, 16vmin, 110px) + 62px, min(50% - var(--barw) / 2, 100% - ${b(4.72)} - var(--barw))); }
+.sg-touch .tc { --iw: calc(var(--b) * 2.8 + 12px); --gw: calc(var(--b) * 3.3 + 5px); --barw: calc(var(--iw) + var(--gw) + 8px); --bl: max(var(--stick-x) + 62px, min(50% - var(--barw) / 2, 100% - ${b(4.72)} - var(--barw))); }
 .sg-touch .item-bar { left: var(--bl); bottom: 6px; width: var(--iw); display: flex; gap: 4px; }
 .sg-touch .gun-bar { left: calc(var(--bl) + var(--iw) + 8px); bottom: 6px; width: var(--gw); display: flex; gap: 5px; }
 .sg-touch :is(.item-bar, .gun-bar).moved { bottom: auto; }
@@ -203,5 +225,5 @@ export const TOUCH_CSS = /* css */ `
 .sg-tedit .te-bar label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .sg-tedit .te-bar input[type="range"] { width: clamp(80px, 14vw, 130px); }
 .sg-tedit .te-bar .off { opacity: 0.4; pointer-events: none; }
-.sg-tedit .te-map { position: absolute; top: ${u(16)}; right: calc(${u(16)} + var(--sx)); width: ${u(210)}; height: ${u(210)}; border-radius: 50%; border: 2px solid rgba(214, 173, 82, 0.5); display: grid; place-items: center; color: rgba(255, 255, 255, 0.6); font-size: 12px; }
+.sg-tedit .te-map { position: absolute; top: var(--t0); right: calc(${u(16)} + var(--sx)); width: var(--mm); height: var(--mm); border-radius: 50%; border: 2px solid rgba(214, 173, 82, 0.5); display: grid; place-items: center; color: rgba(255, 255, 255, 0.6); font-size: 12px; }
 `;

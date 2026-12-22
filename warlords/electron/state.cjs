@@ -75,6 +75,7 @@ const REMOTE_SETTINGS = {
   touchLayoutSlot: oneOf(0, 1, 2),
   aimAssist: oneOf('off', 'low', 'standard'),
   touchFireRelease: isBool,
+  touchAccel: isBool,
   gyro: oneOf('off', 'scoped', 'always'),
   gyroGain: isNum,
   invertY: isBool,

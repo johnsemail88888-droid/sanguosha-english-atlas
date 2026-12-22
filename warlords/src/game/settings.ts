@@ -109,6 +109,8 @@ export interface UserSettings {
   aimAssist: 'off' | 'low' | 'standard';
   /** touch, sniper / bows / DMRs: holding fire raises the sights, letting go shoots */
   touchFireRelease: boolean;
+  /** a quick flick turns further than a slow drag */
+  touchAccel: boolean;
   /** touch: steer the aim with the phone's gyro — off / while aimed through a scope or sight / always */
   gyro: 'off' | 'scoped' | 'always';
   gyroGain: number;
@@ -160,6 +162,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   touchLayoutSlot: 0,
   aimAssist: 'standard',
   touchFireRelease: false,
+  touchAccel: true,
   gyro: 'off',
   gyroGain: 1.4,
   invertY: false,
