@@ -1250,7 +1250,7 @@ test('PLATFORM-5/6/9/10 phones: touch labels, emblem captions, card captions, th
     await expect.poll(problems, { message: at }).toEqual([]);
     const labels = await readLabels();
     expect(labels).toHaveLength(6);
-    if (lang === 'zh') expect(labels.slice(2).map((l) => l.text)).toEqual(['桃', '酒', '杀', '闪']);
+    if (lang === 'zh') expect(labels.filter((l) => /\bitem\b/.test(l.cls)).map((l) => l.text)).toEqual(['桃', '酒', '杀', '闪']);
     await guide.locator('.gd-x').click();
     await expect(guide).toHaveCount(0);
     expect(errors, at).toEqual([]);

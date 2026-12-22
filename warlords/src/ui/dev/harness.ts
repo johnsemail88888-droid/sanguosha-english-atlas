@@ -171,7 +171,7 @@ export function mountMockGame(container: HTMLElement, view: ViewSource, opts: Mo
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     // sample input like the render loop does: queued actions reach the "sim" once per frame
-    const frame = real ? real.sample({ pick: () => aim }) : state.frame(aim);
+    const frame = real ? real.sample({ pick: () => aim, view }) : state.frame(aim);
     if (frame.actions.length) actions.push(...frame.actions);
     view.pushInput(frame);
     view.update(dt);

@@ -135,7 +135,8 @@ export const TOUCH_CSS = /* css */ `
 /* narrow phones: it would reach the crosshair — over the skill buttons instead */
 @media (max-width: 760px) { .sg-touch .loot-list { right: ${b(3.0)}; bottom: ${b(3.54)}; width: calc(50vw - var(--sx) - ${b(3.0)} - 34px); --lrh: 29px; gap: 3px; height: 61px; } }
 /* a phone's rows are short: the name says enough, only a swap is spelled out */
-@media (max-width: 960px) { .sg-touch .lr { gap: 4px; padding-right: 5px; } .sg-touch .lr.take .lr-v { display: none; } }
+@media (max-width: 760px) { .sg-touch .lr > .lr-art { display: none; } }
+@media (max-width: 960px) { .sg-touch .loot-list > .lr { gap: 4px; padding-right: 5px; } .sg-touch .lr > .lr-art.weapon { width: 28px; } .sg-touch .lr.take .lr-v { display: none; } }
 /* a button that opens / revives stands over part of the narrow list: the rows end left of it */
 @media (max-width: 760px) { .sg-touch .tc:has(> .interact:not(.idle)) .loot-list { right: ${b(4.2)}; width: calc(50vw - var(--sx) - ${b(4.2)} - 34px); } }
 .sg-touch .lr { --rc: #d6ad52; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; flex: none; height: var(--lrh); padding: 0 7px 0 5px; border-radius: 6px; background: linear-gradient(90deg, rgba(18, 12, 7, 0.86), rgba(18, 12, 7, 0.66)); border: 1px solid rgba(214, 173, 82, 0.45); border-left: 3px solid var(--rc); color: #f5ead0; font-size: max(11px, ${b(0.25)}); touch-action: none; }

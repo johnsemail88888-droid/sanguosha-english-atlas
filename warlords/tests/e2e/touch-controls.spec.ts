@@ -52,6 +52,9 @@ async function open(query: string, w: number, h: number, ins: Insets = { l: 0, r
   return { page, errors, close: () => ctx.close() };
 }
 
+/** Reduced motion gives every style change a 1 ms transition: measure once it has run. */
+const still = (page: Page): Promise<void> => page.waitForTimeout(150);
+
 interface Rect {
   cls: string;
   x: number;
@@ -182,6 +185,7 @@ async function checkLayout(o: Opened, at: string, w: number, h: number, ins: Ins
   const { page } = o;
   if (loot) await dropLoot(page);
   await expect(page.locator('.sg-touch .lr').first()).toBeVisible();
+  await still(page);
   const all = await rects(page, CONTROLS);
   const problems: string[] = [];
   for (const r of all) {
@@ -361,9 +365,7 @@ test('skills: hold, turn, let go to cast; let go on 取消 to drop', async () =>
   const slot = await page.evaluate(async () => {
     const m = (await import(/* @vite-ignore */ '/src/game/input.ts' as string)) as { aimSlotsFor(l: unknown): string[] };
     const v = (window as unknown as { __ui: { deps: { lastSession: { view: { local(): unknown } } } } }).__ui.deps.lastSession.view;
-    const me = v.local() as { cooldowns: Record<string, number> };
-    for (const k of Object.keys(me.cooldowns)) me.cooldowns[k] = 0;
-    return m.aimSlotsFor(me).find((x) => x !== 'lord') ?? null;
+    return m.aimSlotsFor(v.local()).find((x) => x !== 'lord') ?? null;
   });
   expect(slot, 'the sample hero has an aimed skill').not.toBeNull();
   const b = await centre(page, `.sg-touch .ab-${slot}`);
@@ -488,6 +490,7 @@ test('the other schemes and aim modes', async () => {
   await expect(page.locator('.sg-touch .fire-l')).toBeHidden();
   // a layout saved on another screen: the control stays whole on this one
   await set({ touchLayouts: [{ stick: { x: 0.1, y: 0.95, s: 1.4, o: 1 }, fire: { x: 0.99, y: 0.99, s: 1.2, o: 1 } }, {}, {}] });
+  await still(page);
   for (const r of await rects(page, '.sg-touch .stick-base, .sg-touch .fire')) {
     expect(r.x, r.cls).toBeGreaterThanOrEqual(-1);
     expect(r.x + r.width, r.cls).toBeLessThanOrEqual(845);
@@ -521,6 +524,7 @@ test('自定义按键: drag, size, save; the match follows; 全部还原 puts it
   await expect(page.locator('.sg-tedit .te-name')).toHaveText('右手开火');
   const size = page.locator('.sg-tedit .te-bar input[type="range"]').first();
   await size.fill('1.3');
+  await still(page);
   const big = (await page.locator('.sg-tedit .fire').boundingBox())!;
   await page.screenshot({ path: test.info().outputPath('editor-moved.png') });
   await page.locator('.sg-tedit .te-save').tap();
@@ -528,6 +532,7 @@ test('自定义按键: drag, size, save; the match follows; 全部还原 puts it
   await page.locator('.sg-settings .set-foot .sg-btn.gold').tap();
   await page.locator('.pm-box .sg-btn', { hasText: '继续' }).tap();
   await expect(page.locator('.sg-touch .fire')).toBeVisible();
+  await still(page);
   const inMatch = (await page.locator('.sg-hud .fire').first().boundingBox())!;
   expect(Math.abs(inMatch.x - big.x)).toBeLessThan(2);
   expect(Math.abs(inMatch.width - big.width)).toBeLessThan(2);
