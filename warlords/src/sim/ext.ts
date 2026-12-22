@@ -6,6 +6,8 @@
 import type { Vec3 } from '../core/math';
 import type { DamageType, DeniedReason, Entity, EntityId, GameEvent, GameMode, StatusId, StatusInstance, WeaponInstance, ZoneView } from '../core/types';
 import type { WeaponDef } from '../data/types';
+import type { NavGrid } from './map/nav';
+import type { Reactions } from './react/reactions';
 import type { AbilityCtx, AbilityImpl, DamageHookCtx, DamageRequest, DamageResult, ItemCtx, ItemImpl, RayHit, SimApi } from './api';
 
 /**
@@ -288,6 +290,12 @@ export interface SimExt extends SimApi {
   findPath(from: Vec3, to: Vec3, requesterId?: EntityId): Vec3[] | null;
   /** is `e` visible to `viewer` (stealth beyond 6 m hides it unless revealed) */
   canSee(viewer: Entity, e: Entity): boolean;
+  /** lineOfSight for eyes: smoke and steam block it too */
+  sightLine(a: Vec3, b: Vec3): boolean;
+  /** the elements and the map's things (null on a map without them) */
+  readonly react: Reactions | null;
+  /** nav grid as it is now: decks that sank are gone from it, open gates are open */
+  navGrid(): NavGrid | null;
   /** current 烽火圈 state */
   zoneView(): ZoneView;
 

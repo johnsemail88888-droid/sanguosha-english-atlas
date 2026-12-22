@@ -8,6 +8,7 @@ import type { Entity } from '../../core/types';
 import type { SimApi } from '../api';
 import { ext } from '../ext';
 import { troopDef } from '../defs';
+import { curious } from './elements';
 import { dist2d, hasLineOfSight, hazardEscape, isTargetable, pickTarget, scanJitter } from './perception';
 import { fleeFrom, steerTo } from './steer';
 import type { NpcBrain, UnitIntent } from './types';
@@ -148,6 +149,11 @@ export class BasicNpcBrain implements NpcBrain {
     if (summoned) {
       const s = sim.get(npc.summonerId);
       if (s && s.alive && !s.hero?.dead) steerTo(sim, self, s.pos, ai, out, 4);
+      return out;
+    }
+    const noise = curious(sim, self);
+    if (noise) {
+      steerTo(sim, self, noise, ai, out, 3);
       return out;
     }
     // idle patrol around home (guarding the camp's loot)

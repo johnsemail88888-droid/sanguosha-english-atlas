@@ -42,6 +42,26 @@ export const MAX_BLAZES = 48;
 /** smoke and steam clouds at once */
 export const MAX_CLOUDS = 12;
 
+/** after water: seconds a person / a patch of ground stays wet */
+export const WET_TIME = 12;
+export const WET_GROUND_TIME = 15;
+/** share of fire damage a wet body takes; a wet body does not catch fire */
+export const WET_FIRE_MUL = 0.5;
+/** wind the numbers here are made for (m/s) */
+export const WIND_REF = 6;
+
+/** How fast (× heat) and how far (× metres of reach) fire goes against `along` = cos(angle to the wind). */
+export function windFactors(along: number, speed: number): { heat: number; cost: number } {
+  const k = Math.min(1.5, Math.max(0, speed) / WIND_REF);
+  const down = 2.5 - 1.5 * Math.min(1, k);
+  const side = 2.5 + 0.3 * k;
+  const up = 2.5 + 2.5 * k;
+  return {
+    heat: Math.max(0.15, 1 + k * along * (along > 0 ? 0.5 : 0.65)),
+    cost: along > 0 ? side + (down - side) * along : side + (up - side) * -along,
+  };
+}
+
 export const GROUND_MATERIAL: Record<GroundMaterial, Material | null> = {
   none: null,
   grass: 'grass',
@@ -85,7 +105,7 @@ export const THINGS: Record<ThingType, ThingDef> = {
   crate: { mat: 'wood', nameZh: '木箱', nameEn: 'Crates', hp: 250 },
   tent: { mat: 'cloth', nameZh: '营帐', nameEn: 'Tent', hp: Infinity },
   banner: { mat: 'cloth', nameZh: '军旗', nameEn: 'Banner', hp: Infinity },
-  ropeBridge: { mat: 'wood', nameZh: '索桥', nameEn: 'Rope bridge', hp: 220 },
+  ropeBridge: { mat: 'wood', nameZh: '索桥', nameEn: 'Rope bridge', hp: 500 },
   gong: { mat: 'iron', nameZh: '铜锣', nameEn: 'Gong', hp: Infinity, use: 0, useZh: '敲锣', useEn: 'Strike' },
   altar: { mat: 'stone', nameZh: '祭坛', nameEn: 'Altar', hp: Infinity, use: 3, useZh: '擂鼓借东风', useEn: 'Drum for the east wind' },
   qin: { mat: 'wood', nameZh: '琴', nameEn: 'Qin', hp: 60, use: 0.5, useZh: '抚琴', useEn: 'Play' },

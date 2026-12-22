@@ -76,7 +76,7 @@ export function playground(): MapData {
     t('oil-2', 'oilJar', -12, 38, [0.8, 0.9, 0.8]),
     t('crate-1', 'crate', 18, 38, [2.4, 1.8, 2.4]),
     t('gong', 'gong', 24, 36, [1.6, 2, 0.5]),
-    t('bridge', 'ropeBridge', 44, RIVER_Z, [34, 2.6, 2.6], { y: 1.5, rot: Math.PI / 2 }),
+    t('bridge', 'ropeBridge', 45, RIVER_Z, [34, 2.6, 2.6], { y: 1.5, rot: Math.PI / 2 }),
   ]);
   const p = (type: MapProp['type'], x: number, z: number, sx: number, sy: number, sz: number, rot = 0, variant = 0): MapProp => ({ type, x, y: g(x, z), z, rot, sx, sy, sz, variant });
   const props: MapProp[] = [

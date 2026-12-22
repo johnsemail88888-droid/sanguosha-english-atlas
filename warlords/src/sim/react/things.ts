@@ -2,8 +2,12 @@
 // sim (collision, reactions), the generators and the renderer. Anything a thing loses when it breaks is
 // taken out of the collision world by its MapThing.col range.
 import type { Collider, GroundGrid, GroundMaterial, MapData, MapProp, MapThing, PropType } from '../../core/map';
+import type { ViewEntity } from '../../core/types';
+import { VF_DEAD, VF_OPENED } from '../../core/types';
 import { GROUND, GROUND_CELL } from '../../core/map';
 import { propColliders } from '../map/props';
+import { setRange } from '../physics';
+import type { CollisionWorld } from '../physics';
 
 /** Things that are built like an existing prop (same mesh proportions, same volumes). */
 export const THING_AS_PROP: Partial<Record<MapThing['type'], { type: PropType; variant: number }>> = {
@@ -45,14 +49,36 @@ export function thingColliders(t: MapThing): Collider[] {
   }
 }
 
-/** Put the things on the map: their volumes go to MapData.colliders (call once, before the nav grid is built). */
+/** Put things on the map (after those already there): their volumes go to MapData.colliders. Before the nav grid is built. */
 export function addThings(map: MapData, things: readonly MapThing[]): void {
-  map.things = things.map((t) => {
+  const added = things.map((t): MapThing => {
     const cs = thingColliders(t);
     const first = map.colliders.length;
     map.colliders.push(...cs);
     return { ...t, col: [first, cs.length] };
   });
+  map.things = [...(map.things ?? []), ...added];
+}
+
+/** Is there nothing solid left of it? A wreck, an open gate. */
+export const thingIsOpen = (v: Pick<ViewEntity, 'sub' | 'flags'>): boolean => (v.flags & VF_DEAD) !== 0 || (v.sub === 'gate' && (v.flags & VF_OPENED) !== 0);
+
+/**
+ * A client's own CollisionWorld follows what a snapshot says of the things: a sunken deck, an open gate
+ * is not there for its prediction either. `off` remembers what is switched off (one Set per world).
+ */
+export function syncThingColliders(cw: CollisionWorld, ents: readonly ViewEntity[], off: Set<string>): void {
+  const things = cw.map.things;
+  if (!things) return;
+  for (const v of ents) {
+    if (v.kind !== 'thing' || v.name === undefined || thingIsOpen(v) === off.has(v.name)) continue;
+    const t = things.find((m) => m.id === v.name);
+    if (!t?.col) continue;
+    const gone = thingIsOpen(v);
+    if (gone) off.add(v.name);
+    else off.delete(v.name);
+    setRange(cw, t.col[0], t.col[1], !gone);
+  }
 }
 
 // ── ground grid ─────────────────────────────────────────────────────────────

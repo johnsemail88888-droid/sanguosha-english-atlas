@@ -4,6 +4,7 @@
 // developed in parallel against this file.
 // Units: meters, seconds, radians. Sim runs at SIM_HZ fixed ticks on the host.
 // ─────────────────────────────────────────────────────────────────────────────
+import type { ThingType } from './map';
 import type { Vec3 } from './math';
 
 export type { Vec3 } from './math';
@@ -295,6 +296,8 @@ export interface Entity {
   crate?: CrateState;
   turret?: TurretState;
   hazard?: HazardState;
+  /** kind 'thing': which of the map's things (sim/react keeps the rest of its state), or the wind */
+  thing?: { id: string; type: ThingType | 'wind' };
 }
 
 export const ITEM_SLOTS = 4;

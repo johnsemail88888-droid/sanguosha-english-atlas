@@ -270,6 +270,8 @@ export function applyStatusTo(
     return true;
   }
   if (id === 'charm' && opts.params?.targetId === undefined) return false;
+  // a wet body does not catch fire (sim/react)
+  if (id === 'burn' && w.react?.isWet(target.id)) return false;
   if (isDebuff(id)) {
     // source-less statuses applied from ability/item code are attributed to the acting hero
     const actor = src ?? w.actorId;

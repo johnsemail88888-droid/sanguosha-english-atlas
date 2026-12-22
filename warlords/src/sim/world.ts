@@ -40,7 +40,8 @@ import { LORD_SQUAD_BONUS, ROLE_BY_ID, isPassiveAbility } from '../data';
 import { aimProfile, stepAdsT } from '../data/weaponFeel';
 import { adsMoveMul, raiseFromSprint } from './handling';
 import type { AbilityDef, HeroDef, WeaponDef } from '../data/types';
-import { NAV_MAIN, buildNavGrid, locateNode, findPath as navFindPath } from './map/nav';
+import { NAV_MAIN, buildNavGrid, forkNav, locateNode, findPath as navFindPath, rebuildNavArea } from './map/nav';
+import { Reactions } from './react/reactions';
 import type { NavGrid } from './map/nav';
 import { generateMap } from './map/generate';
 import type {
@@ -315,7 +316,7 @@ const PATH_CACHE_CELL = 4;
 const PATH_CACHE_MAX = 768;
 const EMPTY_INPUT = emptyInput();
 
-const KIND_ORDER: EntityKind[] = ['hero', 'troop', 'npc', 'projectile', 'loot', 'crate', 'airdrop', 'turret', 'hazard'];
+const KIND_ORDER: EntityKind[] = ['hero', 'troop', 'npc', 'projectile', 'loot', 'crate', 'airdrop', 'turret', 'hazard', 'thing'];
 
 export class World implements SimExt, SimHost {
   readonly map: MapData;
@@ -393,7 +394,11 @@ export class World implements SimExt, SimHost {
   private readonly botFactory: BotBrainFactory;
   private readonly opts: CreateMatchOptions;
   private readonly viewCache = new ViewCache();
+  /** the elements and the map's things (sim/react); null on a map that has neither */
+  readonly react: Reactions | null = null;
   private nav: NavGrid | null = null;
+  /** `nav` is this world's own copy (something solid came or went) */
+  private navOwn = false;
   private navFailed = false;
   private pathBudget = PATH_BUDGET_PER_TICK;
   private pathDebt = 0;
@@ -427,6 +432,7 @@ export class World implements SimExt, SimHost {
     }
     this.spawnHeroes();
     if (opts.ambient !== false) this.spawnAmbient();
+    this.react = Reactions.wanted(this.map) ? new Reactions(this) : null;
     const z = this.zone.view();
     this.emit({ t: 'zone', phase: 0, center: z.center, radius: z.radius, targetRadius: z.targetRadius, shrinkStart: z.shrinkStart, shrinkEnd: z.shrinkEnd });
     this.announce('烽火已燃，群雄逐鹿！', 'The beacons are lit — let the battle begin!', 'big');
@@ -779,6 +785,11 @@ export class World implements SimExt, SimHost {
     if (prof) t = this.lap('projectiles', t);
     // 6. hazards
     updateHazards(this, this.kindList('hazard'), dt);
+    if (this.react) {
+      if (prof) t = this.lap('hazards+statuses', t);
+      this.react.step();
+      if (prof) t = this.lap('react', t);
+    }
     // scheduled callbacks (ability follow-ups)
     this.runScheduled();
     // 7. statuses
@@ -1782,6 +1793,8 @@ export class World implements SimExt, SimHost {
   }
 
   private passes(e: Entity, f: QueryFilter | undefined): boolean {
+    // (the map's things are asked for by name: sim/react)
+    if (e.kind === 'thing' && !f?.kinds?.includes('thing')) return false;
     if (!f) return e.alive && !e.hero?.dead;
     if (f.aliveOnly !== false && (!e.alive || e.hero?.dead)) return false;
     if (f.kinds && !f.kinds.includes(e.kind)) return false;
@@ -1840,6 +1853,28 @@ export class World implements SimExt, SimHost {
 
   lineOfSight(a: Vec3, b: Vec3): boolean {
     return staticLos(this.cw, a, b);
+  }
+
+  /** lineOfSight for eyes: smoke and steam are in the way too (sim/react). */
+  sightLine(a: Vec3, b: Vec3): boolean {
+    return staticLos(this.cw, a, b) && !(this.react?.smokeBetween(a, b) ?? false);
+  }
+
+  /** This world's nav grid as it is now (null: none; steering falls back to feelers). */
+  navGrid(): NavGrid | null {
+    return this.nav;
+  }
+
+  /** The volumes [first, first + count) inside the rectangle came or went: paths follow. */
+  navChanged(first: number, count: number, on: boolean, minX: number, minZ: number, maxX: number, maxZ: number): void {
+    if (!this.nav) return;
+    if (!this.navOwn) {
+      this.navOwn = true;
+      this.nav = forkNav(this.nav);
+    }
+    this.nav.colliders.off.fill(on ? 0 : 1, first, first + count);
+    this.nav = rebuildNavArea(this.nav, minX, minZ, maxX, maxZ);
+    this.pathCache.clear();
   }
 
   groundHeight(x: number, z: number): number {
@@ -2351,6 +2386,7 @@ export class World implements SimExt, SimHost {
     this.matchLog.note(this, ev);
     // a bounty reward reveals who the 赏金猎人 is: it is only ever the hunter's (net/eventFilter.ts)
     if (ev.t === 'reward' && ev.kind === 'bounty' && ev.privateTo === undefined) ev.privateTo = ev.who;
+    if (this.react && ev.t === 'explosion') this.react.onCue(ev.pos, ev.radius, ev.kind);
     this.events.push(ev);
     if (this.events.length > 20000) this.events.splice(0, this.events.length - 20000);
     if (ev.privateTo === undefined) {

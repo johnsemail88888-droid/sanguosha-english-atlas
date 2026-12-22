@@ -21,6 +21,7 @@ import type { Vec3 } from '../core/math';
 import type { Entity, EntityId } from '../core/types';
 import type { TroopTypeDef, WeaponDef } from '../data/types';
 import { UNIT_KINDS } from './ai/perception';
+import { heedElements } from './ai/elements';
 import { newIntent, resetIntent } from './ai/types';
 import type { TroopBrain, UnitIntent } from './ai/types';
 import { unitFire } from './combat';
@@ -421,6 +422,7 @@ function enforceClearance(w: World, u: Entity, cmd: Entity, st: MoveState): void
 
 const cs: ControlState = { stunned: false, rooted: false, silenced: false, disarmed: false, dancing: false, frozen: false };
 const intent = newIntent();
+const heeded = { x: 0, z: 0 };
 const moveSt: MoveState = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, onGround: true };
 
 interface FireState {
@@ -567,6 +569,10 @@ export function updateTroops(w: World, list: readonly Entity[], brain: TroopBrai
     } catch (err) {
       w.warn('troopBrain', `troop brain threw: ${String(err)}`);
     }
+    if (w.react && heedElements(w, u, intent.moveX, intent.moveZ, heeded)) {
+      intent.moveX = heeded.x;
+      intent.moveZ = heeded.z;
+    }
     const weapon = weaponDef(def.weapon);
     driveUnit(w, u, intent, def.speed, weapon, def.accuracy, def.attackRange, tr, 1, dt);
   }
@@ -594,7 +600,7 @@ export function updateTurrets(w: World, list: readonly Entity[], dt: number): vo
       for (const c of w.queryRadius(t.pos, range, { kinds: UNIT_KINDS, exclude: [t.id] })) {
         if (c.hero?.dead || !w.isHostileTo(t, c) || findStatus(c, 'untargetable', now) || !w.canSee(t, c)) continue;
         const d = Math.hypot(c.pos.x - t.pos.x, c.pos.z - t.pos.z);
-        if (d < bd && w.lineOfSight(w.eyePos(t), w.centerOf(c))) {
+        if (d < bd && w.sightLine(w.eyePos(t), w.centerOf(c))) {
           bd = d;
           best = c;
         }

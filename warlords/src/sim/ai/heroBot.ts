@@ -40,6 +40,7 @@ import { observerFor } from './observer';
 import type { ObsEvent } from './observer';
 import { registerMind } from './registry';
 import { Sight } from './sight';
+import { ElementTricks, curious, heedElements } from './elements';
 import { UNIT_KINDS, aimPointOf, dist2d, hasLineOfSight, hazardEscape, isTargetable } from './perception';
 import { RoleStrategy, clampIntoZone, pressure } from './strategy';
 import { Witness } from './witness';
@@ -213,6 +214,8 @@ export class HeroBot implements BotBrain, BotView {
   private focus: { id: EntityId; until: number } | null = null;
   /** 需要桃 calls: hero → time */
   private readonly peachCalls = new Map<EntityId, number>();
+  readonly tricks: ElementTricks;
+  private readonly heeded = { x: 0, z: 0 };
   readonly stats: BotStats = { abilities: 0, items: 0, shotsFired: 0, revivesStarted: 0, cratesOpened: 0, claims: 0, quickchats: 0, stuckEvents: 0, castsAimed: 0, castTimeouts: 0, timeoutsById: {} };
 
   constructor(
@@ -225,6 +228,7 @@ export class HeroBot implements BotBrain, BotView {
     this.aimer = new Aimer(this.prof, this.rng);
     this.nav = new Navigator(this.rng);
     this.nextAbilityAt = 1 + this.rng.next() * 2;
+    this.tricks = new ElementTricks(new Rng(seed ^ 0x3f1e55));
     this.talker = new Talker(new Rng(seed ^ 0x51ed27));
   }
 
@@ -717,6 +721,9 @@ export class HeroBot implements BotBrain, BotView {
       return this.setMode('loot', loot.pos, needF ? 1.4 : 0.35, dist2d(self.pos, loot.pos) > 12);
     }
     // role objective
+    // a gong rang and nobody is about: go and look
+    const noise = curious(this.sim, self);
+    if (noise && this.threats.length === 0) return this.setMode('wander', noise, 4, false);
     const obj = strat.objective(this);
     if (obj.goal) {
       // arrived and nothing happening: never freeze on the spot (a still hero is an easy target)
@@ -1032,13 +1039,25 @@ export class HeroBot implements BotBrain, BotView {
       const l = Math.hypot(mv.x, mv.z) || 1;
       mv = { x: mv.x / l, z: mv.z / l };
     }
+    // the elements: a lantern to shoot, straw to rob, a blaze not to walk into
+    let tricking = false;
+    if (this.x.react) {
+      const m = { x: mv.x, z: mv.z };
+      if (!aimed && !this.cast && !this.hazardDir) tricking = this.tricks.act(this, f, dt, this.aimer, m, (to, arrive) => this.nav.steer(this.sim, self, to, arrive));
+      if (this.mode !== 'revive') heedElements(this.sim, self, m.x, m.z, this.heeded);
+      else {
+        this.heeded.x = m.x;
+        this.heeded.z = m.z;
+      }
+      mv = { x: this.heeded.x, z: this.heeded.z };
+    }
     if (this.nav.stuck > this.lastStuck) this.stats.stuckEvents++;
     this.lastStuck = this.nav.stuck;
 
     // view: a revive / pickup keeps it, then an aimed cast, then combat aiming
     if (aimed || this.mode === 'revive' || (this.mode === 'loot' && aimed)) this.cast = null;
     let shooting = false;
-    let viewSet = false;
+    let viewSet = tricking;
     if (!aimed && this.cast) viewSet = this.castAim(f, dt);
     if (!viewSet) shooting = this.aimAndFire(f, dt, aimed);
     else shooting = this.lastAim !== null;

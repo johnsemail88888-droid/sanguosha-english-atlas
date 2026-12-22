@@ -43,6 +43,7 @@ import {
   VF_SPRINTING,
   VF_STEALTH,
   VF_STUNNED,
+  VF_WET,
 } from '../core/types';
 import { troopDef } from './defs';
 import { BLEED_OUT_TIME, reviveTargetOf } from './rules';
@@ -140,6 +141,8 @@ function subOf(e: Entity): string {
       return e.turret!.kind;
     case 'hazard':
       return e.hazard!.kind;
+    case 'thing':
+      return e.thing!.type;
     default:
       return '';
   }
@@ -150,7 +153,8 @@ export function viewEntity(w: World, e: Entity): ViewEntity {
   const now = w.time;
   let flags = statusFlags(e, now);
   if (!e.alive) flags |= VF_DEAD;
-  if (e.shield > 0) flags |= VF_SHIELDED;
+  if (e.shield > 0 && e.kind !== 'thing') flags |= VF_SHIELDED;
+  if (w.react?.isWet(e.id)) flags |= VF_WET;
   if (!e.onGround && (e.kind === 'hero' || e.kind === 'troop' || e.kind === 'npc' || e.kind === 'airdrop')) flags |= VF_AIRBORNE;
   if (e.forced?.invuln && now < e.forced.until) flags |= VF_INVULN;
   const v: ViewEntity = {
@@ -209,6 +213,14 @@ export function viewEntity(w: World, e: Entity): ViewEntity {
     v.weapon = e.turret.weaponId;
   } else if (e.crate) {
     if (e.crate.opened) v.flags |= VF_OPENED;
+  } else if (e.thing) {
+    // which of MapData.things it is, and what became of it (shield: rounds stuck in the straw)
+    v.name = e.thing.id;
+    const t = w.react?.things.byEntity(e.id);
+    if (t?.burning || (t && t.fall > 0)) v.flags |= VF_BURNING;
+    if (t?.opened) v.flags |= VF_OPENED;
+    if (t?.dead) v.flags |= VF_DEAD;
+    if (t && w.react!.things.isWet(t)) v.flags |= VF_WET;
   } else if (e.hazard) {
     v.radius = e.hazard.radius;
   } else if (e.proj) {
@@ -369,7 +381,8 @@ export class ViewCache {
       this.tick = w.tick;
       w.viewDirty = false;
       this.list = [];
-      for (const e of w.ents.values()) this.list.push(viewEntity(w, e));
+      const build = (e: Entity): ViewEntity => viewEntity(w, e);
+      for (const e of w.ents.values()) this.list.push(e.kind === 'thing' && w.react ? w.react.viewOf(e, build) : viewEntity(w, e));
     }
     return this.list;
   }
@@ -384,6 +397,7 @@ export function buildSnapshot(w: World, playerId: PlayerId, cache: ViewCache): S
     const e = w.ents.get(v.id);
     if (!e) continue;
     if (hiddenFrom(w, viewer, e)) continue;
+    if (e.kind === 'thing' && w.react && !w.react.relevant(e, viewer)) continue;
     // private reveals (观星 / 狼顾) outline the target only for their viewer
     if (viewer && (v.flags & VF_EXPOSED) === 0 && e.statuses.length > 0 && hasPrivateRevealFor(e, viewer.id, w.time)) {
       const copy = { ...v, flags: v.flags | VF_EXPOSED };

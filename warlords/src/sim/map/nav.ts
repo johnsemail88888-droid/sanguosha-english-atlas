@@ -117,36 +117,6 @@ export function buildNavGridUncached(map: MapData, cellSize: number, index: Coll
   const height = new Float32Array(nNodes).fill(NaN);
   const flags = new Uint8Array(nNodes);
   const links = new Uint16Array(nNodes);
-  const tops: number[] = [];
-  const cand: number[] = [];
-
-  // 1) nodes
-  for (let row = 0; row < rows; row++) {
-    const z = origin + (row + 0.5) * cellSize;
-    for (let col = 0; col < cols; col++) {
-      const x = origin + (col + 0.5) * cellSize;
-      const ground = terrainHeight(map, x, z);
-      index.topsAt(x, z, ground, tops);
-      cand.length = 0;
-      for (const t of tops) if (t - ground <= NAV_MAX_DECK && standable(index, x, z, t)) cand.push(t);
-      cand.sort((a, b) => b - a);
-      const groundOk = standable(index, x, z, ground) && terrainSlope(map, x, z) <= NAV_MAX_SLOPE;
-      const base = (row * cols + col) * L;
-      let k = 0;
-      const maxBoxes = groundOk ? L - 1 : L;
-      for (let i = 0; i < cand.length && k < maxBoxes; i++) {
-        if (k > 0 && height[base + k - 1] - cand[i] < 0.05) continue; // duplicate level
-        height[base + k++] = cand[i];
-      }
-      if (groundOk) {
-        height[base + k] = ground;
-        if (ground < map.waterLevel - 0.05) flags[base + k] |= NAV_WATER;
-        k++;
-      }
-    }
-  }
-
-  // 2) links
   const nav: NavGrid = {
     map,
     cellSize,
@@ -169,6 +139,9 @@ export function buildNavGridUncached(map: MapData, cellSize: number, index: Coll
       gen: 0,
     },
   };
+  // 1) nodes
+  fillNodes(nav, 0, 0, cols - 1, rows - 1);
+  // 2) links
   const walker = new Walker(nav);
   const near = colliderMask(index, cols, rows, origin, cellSize);
   for (let row = 0; row < rows; row++) {
@@ -220,6 +193,95 @@ export function buildNavGridUncached(map: MapData, cellSize: number, index: Coll
   // 3) main component (strongly connected with the lord spawn)
   markMain(nav);
   return nav;
+}
+
+/** Walkable surfaces of the cells col0..col1 × row0..row1 (both included). */
+function fillNodes(nav: NavGrid, col0: number, row0: number, col1: number, row1: number): void {
+  const { map, cellSize, cols, origin, layers: L, height, flags, colliders: index } = nav;
+  const tops: number[] = [];
+  const cand: number[] = [];
+  for (let row = row0; row <= row1; row++) {
+    const z = origin + (row + 0.5) * cellSize;
+    for (let col = col0; col <= col1; col++) {
+      const x = origin + (col + 0.5) * cellSize;
+      const ground = terrainHeight(map, x, z);
+      index.topsAt(x, z, ground, tops);
+      cand.length = 0;
+      for (const t of tops) if (t - ground <= NAV_MAX_DECK && standable(index, x, z, t)) cand.push(t);
+      cand.sort((a, b) => b - a);
+      const groundOk = standable(index, x, z, ground) && terrainSlope(map, x, z) <= NAV_MAX_SLOPE;
+      const base = (row * cols + col) * L;
+      let k = 0;
+      const maxBoxes = groundOk ? L - 1 : L;
+      for (let i = 0; i < cand.length && k < maxBoxes; i++) {
+        if (k > 0 && height[base + k - 1] - cand[i] < 0.05) continue; // duplicate level
+        height[base + k++] = cand[i];
+      }
+      if (groundOk) {
+        height[base + k] = ground;
+        if (ground < map.waterLevel - 0.05) flags[base + k] |= NAV_WATER;
+        k++;
+      }
+    }
+  }
+}
+
+/** A world's own copy of a map's (shared, cached) nav grid, for patching. */
+export function forkNav(nav: NavGrid): NavGrid {
+  return { ...nav, height: nav.height.slice(), flags: nav.flags.slice(), links: nav.links.slice(), colliders: nav.colliders.fork() };
+}
+
+/**
+ * Volumes inside the rectangle came or went (`nav.colliders.off`): work the surfaces and links there out
+ * again. Only on a fork. Returns a new handle on the same grid, so that whoever keeps one can tell.
+ */
+export function rebuildNavArea(nav: NavGrid, minX: number, minZ: number, maxX: number, maxZ: number): NavGrid {
+  const { cellSize: cs, cols, rows, origin, layers: L, height, flags, links } = nav;
+  const clampTo = (v: number, n: number): number => Math.max(0, Math.min(n - 1, v));
+  const c0 = clampTo(Math.floor((minX - origin) / cs) - 1, cols);
+  const c1 = clampTo(Math.floor((maxX - origin) / cs) + 1, cols);
+  const r0 = clampTo(Math.floor((minZ - origin) / cs) - 1, rows);
+  const r1 = clampTo(Math.floor((maxZ - origin) / cs) + 1, rows);
+  for (let r = r0; r <= r1; r++) {
+    height.fill(NaN, (r * cols + c0) * L, (r * cols + c1 + 1) * L);
+    flags.fill(0, (r * cols + c0) * L, (r * cols + c1 + 1) * L);
+  }
+  fillNodes(nav, c0, r0, c1, r1);
+  const walker = walkerOf(nav);
+  for (let row = Math.max(0, r0 - 1); row <= Math.min(rows - 1, r1 + 1); row++) {
+    for (let col = Math.max(0, c0 - 1); col <= Math.min(cols - 1, c1 + 1); col++) {
+      const base = (row * cols + col) * L;
+      const x = origin + (col + 0.5) * cs;
+      const z = origin + (row + 0.5) * cs;
+      for (let l = 0; l < L; l++) links[base + l] = Number.isNaN(height[base + l]) ? 0 : linkBits(nav, walker, col, row, x, z, height[base + l]);
+    }
+  }
+  for (let i = 0; i < flags.length; i++) flags[i] &= ~NAV_MAIN;
+  markMain(nav);
+  return { ...nav };
+}
+
+function linkBits(nav: NavGrid, walker: Walker, col: number, row: number, x: number, z: number, h: number): number {
+  const { cellSize, cols, rows, layers: L, height } = nav;
+  let bits = 0;
+  for (let d = 0; d < 8; d++) {
+    const nc = col + DX[d];
+    const nr = row + DZ[d];
+    if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
+    const nb = (nr * cols + nc) * L;
+    if (Number.isNaN(height[nb])) continue;
+    const hEnd = walker.linkWalk(x, z, h, x + DX[d] * cellSize, z + DZ[d] * cellSize, d & 1 ? 4 : 2);
+    if (Number.isNaN(hEnd)) continue;
+    for (let m = 0; m < L; m++) {
+      const hm = height[nb + m];
+      if (Number.isNaN(hm)) break;
+      if (Math.abs(hm - hEnd) < 0.3) {
+        bits |= (m + 1) << (2 * d);
+        break;
+      }
+    }
+  }
+  return bits;
 }
 
 /**

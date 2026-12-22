@@ -65,6 +65,7 @@ import {
   type MoveState,
 } from '../sim/physics';
 import { adsMoveMul } from '../sim/handling';
+import { syncThingColliders } from '../sim/react/things';
 import { quantizeInput } from './codec';
 import { copyEntityInto, emptyZone, extrapolateEntityInto, extrapolationTime, lerpEntityInto, lerpZoneInto, MAX_QUEUED_EVENTS, ViewEntityPool } from './interp';
 import { INPUT_REDUNDANCY, type InputPacket } from './protocol';
@@ -157,6 +158,8 @@ const cloneState = (s: MoveState): MoveState => ({
 export class ClientView implements ViewSource {
   readonly map: MapData;
   private readonly cw: CollisionWorld;
+  /** things whose volumes are gone (sunken boats, open gates) */
+  private readonly gone = new Set<string>();
   private readonly now: () => number;
   private readonly sendInput: (p: InputPacket) => void;
 
@@ -265,6 +268,7 @@ export class ClientView implements ViewSource {
 
     if (s === latest) {
       this.playersOut = s.players;
+      syncThingColliders(this.cw, s.ents, this.gone);
       if (s.you) {
         this.latestYou = s.you;
         this.latestYouAt = at;

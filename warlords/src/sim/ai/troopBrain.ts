@@ -20,6 +20,7 @@ import { ext } from '../ext';
 import { SQUAD_AID_CLEAR, squadAidAllowed } from '../rules';
 import { followSlot } from '../troops';
 import { findCover } from './cover';
+import { curious } from './elements';
 import { dist2d, hasLineOfSight, hazardEscape, isTargetable, pickTarget, scanJitter } from './perception';
 import { mindOf } from './registry';
 import { fleeFrom, steerTo } from './steer';
@@ -204,6 +205,9 @@ export class BasicTroopBrain implements TroopBrain {
       return out;
     }
 
+    // a gong rang: whoever has nothing to shoot at goes and looks
+    const noise = !target && order.kind === 'follow' && !cmd!.hero!.downed ? curious(sim, self) : null;
+    if (noise) goal = noise;
     const slotGoal = goal;
     let arrive = 0.8;
     if (target) {

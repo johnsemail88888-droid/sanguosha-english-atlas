@@ -135,19 +135,27 @@ function toShape(c: Collider): ColShape {
   };
 }
 
+const extentX = (sh: ColShape): number => (sh.box ? Math.abs(sh.c) * sh.hx + Math.abs(sh.s) * sh.hz : sh.r);
+const extentZ = (sh: ColShape): number => (sh.box ? Math.abs(sh.s) * sh.hx + Math.abs(sh.c) * sh.hz : sh.r);
+
+/**
+ * Switch the volumes [first, first + count) off (a sunken boat, an open gate) or on again: nothing stands
+ * on them, bumps into them or is stopped by them any more. The host's world and a client's prediction
+ * call the same thing (sim/react/things.ts syncThingColliders).
+ */
+export function setRange(cw: CollisionWorld, first: number, count: number, on: boolean): void {
+  for (let i = first; i < first + count; i++) {
+    const sh = cw.shapes[i];
+    if (sh) cw.grid.setOn(i, on, sh.cx - extentX(sh), sh.cz - extentZ(sh), sh.cx + extentX(sh), sh.cz + extentZ(sh));
+  }
+}
+
 export function buildCollisionWorld(map: MapData): CollisionWorld {
   const shapes = map.colliders.map(toShape);
   const grid = new StaticGrid(map.size, 4, shapes.length);
   shapes.forEach((sh, i) => {
-    let ex: number;
-    let ez: number;
-    if (sh.box) {
-      ex = Math.abs(sh.c) * sh.hx + Math.abs(sh.s) * sh.hz;
-      ez = Math.abs(sh.s) * sh.hx + Math.abs(sh.c) * sh.hz;
-    } else {
-      ex = sh.r;
-      ez = sh.r;
-    }
+    const ex = extentX(sh);
+    const ez = extentZ(sh);
     grid.insert(i, sh.cx - ex, sh.cz - ez, sh.cx + ex, sh.cz + ez);
   });
   let maxTerrain = -Infinity;
@@ -679,6 +687,8 @@ export function findOpenGround(cw: CollisionWorld, cx: number, cz: number, maxR:
 
 // ── Raycasts ────────────────────────────────────────────────────────────────
 export interface StaticHit {
+  /** MapData.colliders index of what was hit (-1: the ground) */
+  col?: number;
   t: number;
   nx: number;
   ny: number;
@@ -1018,6 +1028,7 @@ export function rayColliders(
         out.nx = shapeHit.nx;
         out.ny = shapeHit.ny;
         out.nz = shapeHit.nz;
+        out.col = idx;
       }
     }
     const tNext = Math.min(tMaxX, tMaxZ);
@@ -1059,6 +1070,7 @@ export function raycastStatic(
     out.nx = tHit.nx;
     out.ny = tHit.ny;
     out.nz = tHit.nz;
+    out.col = tHit.col;
   }
   if (rayTerrain(cw, ox, oy, oz, dx, dy, dz, best, tHit) && tHit.t <= best) {
     found = true;
@@ -1066,6 +1078,7 @@ export function raycastStatic(
     out.nx = tHit.nx;
     out.ny = tHit.ny;
     out.nz = tHit.nz;
+    out.col = -1;
   }
   return found;
 }

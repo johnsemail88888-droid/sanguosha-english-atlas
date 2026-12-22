@@ -539,6 +539,12 @@ export function interact(w: World, e: Entity, rt: HeroRuntime): void {
       best = soul;
     }
   }
+  // the map's things: after people and loot at the same distance
+  const thing = w.react?.things.usable(e);
+  if (thing && thing.score + 0.8 < bestScore) {
+    w.react!.things.use(e, thing.t);
+    return;
+  }
   if (!best) return;
   if (best.kind === 'hero' && best.hero!.dead) startRecall(w, e, best);
   else if (best.kind === 'hero') startRevive(w, e, rt, best);
@@ -648,6 +654,19 @@ export function updateChannel(w: World, e: Entity, rt: HeroRuntime, cs: ControlS
       const taoDef = itemDef('tao');
       const hp = (taoDef?.params.reviveHp ?? REVIVE_HP) + rt.mods.reviveHpBonus;
       if (w.revive(tgt.id, hp, e.id, free) && !free) w.emit({ t: 'itemUse', who: e.id, item: 'tao', target: tgt.id });
+    }
+    return;
+  }
+  if (ch.kind === 'open' && tgt?.thing) {
+    const things = w.react?.things;
+    const t = things?.byEntity(tgt.id);
+    if (!things || !t || !things.holds(e, t)) {
+      w.cancelChannel(e.id);
+      return;
+    }
+    if (now >= ch.until) {
+      h.channel = null;
+      things.complete(e, t);
     }
     return;
   }

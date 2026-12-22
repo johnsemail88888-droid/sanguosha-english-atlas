@@ -28,6 +28,7 @@ import type { HitscanOptions } from './ext';
 import { flingGear } from './items/util';
 import { rayCylinder, raycastStatic, raySphere } from './physics';
 import type { StaticHit } from './physics';
+import { WET_FIRE_MUL } from './react/materials';
 import { BLEED_OUT_TIME, DOWNED_FINISH_DAMAGE, downedDrain } from './rules';
 import { findStatus, nullifyEffect, removeStatusIf, statusValue } from './status';
 import type { HeroRuntime, World } from './world';
@@ -295,6 +296,7 @@ export function raycastAll(
       normal: { x: staticHit.nx, y: staticHit.ny, z: staticHit.nz },
       dist: best,
     };
+    if (w.react && staticHit.col !== undefined && staticHit.col >= 0) hit.collider = staticHit.col;
   }
   if (entities) {
     const eh = raycastEntities(w, from.x, from.y, from.z, dx, dy, dz, best, skip, rewindTick);
@@ -490,6 +492,7 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
       soak = Math.max(0, before - amount);
     }
     if (!isTrue) {
+      if (type === 'fire' && w.react?.isWet(target.id)) amount *= WET_FIRE_MUL;
       amount *= statusValue(target, 'dmgTakenUp', now, 1);
       amount *= statusValue(target, 'dmgTakenDown', now, 1);
       if (h?.mount) {
@@ -570,6 +573,7 @@ function resolveDamage(w: World, reqIn: DamageRequest): DamageResult {
     ...(credit?.hero && credit !== target && unitShooter(w, src) ? { squad: true as const } : null),
     ...(broke ? { broke: true as const } : null),
   });
+  if (w.react && (type === 'fire' || type === 'thunder')) w.react.onDamage(target, type, creditId, req.abilityId);
   // stats: HP actually removed (finishing a downed hero only shortens its bleed-out)
   if (credit?.hero && credit !== target && !h?.downed) credit.hero.stats.damage += res.dealt;
   // hero-on-hero damage by his own hand (not his troops, not a charm's forced shot, not a
@@ -840,7 +844,12 @@ export function explodeAt(
   } = {},
 ): void {
   if (!(radius > 0)) return;
+  if (w.react) w.react.mute++;
   w.emit({ t: 'explosion', pos: { x: pos.x, y: pos.y, z: pos.z }, radius, kind: opts.kind ?? explosionKind(dtype) });
+  if (w.react) {
+    w.react.mute--;
+    w.react.onExplosion(pos, radius, damage, opts.kind === 'fire' ? 'fire' : dtype, sourceId);
+  }
   const owner = w.creditOf(sourceId);
   const origin = { x: pos.x, y: pos.y + 0.3, z: pos.z };
   const targets = w.queryRadius(pos, radius, { kinds: UNIT_KINDS });
@@ -1173,6 +1182,8 @@ function fireOne(w: World, e: Entity, rt: HeroRuntime, def: WeaponDef, inst: Wea
         rewind,
       );
       const travelled = def.maxRange - remaining + (hit ? hit.dist : remaining);
+      // a shell's pellets are one round to what they stick in
+      if (w.react) w.react.onShot(from, d, hit ? hit.dist : remaining, p === 0 || hit?.collider === undefined ? hit : null, def.damage * pellets * mul, def.special === 'fireConvert' ? 'fire' : def.dtype, e.id);
       if (!hit) {
         if (!firstEnd) firstEnd = { x: from.x + d.x * remaining, y: from.y + d.y * remaining, z: from.z + d.z * remaining };
         break;
@@ -1397,6 +1408,7 @@ export function meleeSwing(w: World, e: Entity, def: WeaponDef, dir: Vec3, mul: 
   flat.x /= fl;
   flat.z /= fl;
   w.emit({ t: 'melee', src: e.id, pos: origin, dir: flat, range, arc });
+  w.react?.things.swing(origin, flat, range, def.damage * mul, e.id);
   const hits = w.queryCone(origin, flat, range, ((arc / 2) * Math.PI) / 180, { kinds: UNIT_KINDS, notFriendlyTo: e.id, exclude: [e.id] });
   for (const t of hits) {
     if (t.hero?.dead) continue;
@@ -1431,6 +1443,7 @@ export function fireHitscanShot(w: World, srcId: EntityId, origin: Vec3, dir: Ve
   for (let k = 0; k <= Math.max(0, o.pierce ?? 0); k++) {
     const hit = raycastAll(w, from, d, remaining, pierced.length ? (x) => skip(x) || pierced.includes(x) : skip, true);
     if (!first) first = hit;
+    w.react?.onShot(from, d, hit ? hit.dist : remaining, hit, o.damage, o.dtype, srcId);
     if (!hit || hit.entityId === undefined) break;
     const target = w.ents.get(hit.entityId)!;
     const travelled = o.range - remaining + hit.dist;
@@ -1563,10 +1576,13 @@ export function updateProjectiles(w: World, list: readonly Entity[], dt: number)
       }
       if (staticT < Infinity) {
         const hp = { x: from.x + d.x * staticT, y: from.y + d.y * staticT, z: from.z + d.z * staticT };
+        // (a shell's blast does the rest: explodeAt)
+        if (w.react) w.react.onShot(from, d, staticT, { point: hp, normal: { x: staticHit.nx, y: staticHit.ny, z: staticHit.nz }, dist: staticT, collider: (staticHit.col ?? -1) >= 0 ? staticHit.col : undefined }, pr.damage, pr.dtype, owner);
         detonate(w, p, hp);
         done = true;
         break;
       }
+      if (w.react) w.react.onShot(from, d, remaining, null, pr.damage, pr.dtype, owner);
       from = { x: from.x + d.x * remaining, y: from.y + d.y * remaining, z: from.z + d.z * remaining };
       remaining = 0;
     }
@@ -1711,7 +1727,7 @@ export function unitFire(w: World, unit: Entity, target: Entity, def: WeaponDef,
   const to = { x: target.pos.x, y: target.pos.y + hb.height * 0.6, z: target.pos.z };
   const dist = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
   if (dist > def.maxRange + 2) return false;
-  if (!w.lineOfSight(from, to)) return false;
+  if (!w.sightLine(from, to)) return false;
   if (unit.statuses.length > 0) removeStatusIf(w, unit, 'stealth', breaksOnFire);
   const ai = unit.troop?.ai ?? unit.npc?.ai;
   if (ai) ai.lastShot = w.time; // VF_FIRING in snapshots
@@ -1757,6 +1773,13 @@ export function unitFire(w: World, unit: Entity, target: Entity, def: WeaponDef,
     end = { x: to.x + Math.cos(a) * off, y: to.y + (w.rng.next() - 0.5) * 1.2, z: to.z + Math.sin(a) * off };
   }
   w.emit({ t: 'shot', src: unit.id, weapon: def.id, from, to: end, hit: hits > 0 ? target.id : undefined });
+  if (w.react && hits < pellets) {
+    // a miss flies on: into the straw behind him, through the lantern above
+    const l = Math.hypot(end.x - from.x, end.y - from.y, end.z - from.z) || 1;
+    const d = { x: (end.x - from.x) / l, y: (end.y - from.y) / l, z: (end.z - from.z) / l };
+    const past = raycastAll(w, from, d, Math.min(def.maxRange, l + 15), null, false);
+    w.react.onShot(from, d, past ? past.dist : l + 15, past, def.damage, def.dtype, unit.id);
+  }
   if (hits > 0) {
     dealDamage(w, {
       targetId: target.id,

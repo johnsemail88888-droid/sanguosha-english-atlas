@@ -79,7 +79,7 @@ export class Sight {
         const dy = e.pos.y - self.pos.y;
         const dz = e.pos.z - self.pos.z;
         if (dx * dx + dy * dy + dz * dz <= visionRange * visionRange) {
-          byEye = sim.lineOfSight(eye, aimPointOf(e)) || sim.lineOfSight(eye, sim.eyePos(e));
+          byEye = x.sightLine(eye, aimPointOf(e)) || x.sightLine(eye, sim.eyePos(e));
         }
       }
       const byFeel = notHidden && felt.has(e.id);

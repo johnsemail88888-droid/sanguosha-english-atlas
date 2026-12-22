@@ -45,6 +45,8 @@ export class ColliderIndex {
   private readonly start: Int32Array;
   private readonly items: Int32Array;
   private readonly stamp: Uint32Array;
+  /** 1 = switched off (a sunken deck, an open gate: sim/react); only ever set on a world's own fork() */
+  readonly off: Uint8Array;
   private gen = 0;
 
   constructor(colliders: readonly Collider[], worldSize: number, opts: ColliderIndexOptions = {}) {
@@ -64,6 +66,7 @@ export class ColliderIndex {
     this.cs = new Float64Array(n);
     this.sn = new Float64Array(n);
     this.stamp = new Uint32Array(n);
+    this.off = new Uint8Array(n);
     const ax0 = new Float64Array(n);
     const ax1 = new Float64Array(n);
     const az0 = new Float64Array(n);
@@ -130,6 +133,12 @@ export class ColliderIndex {
     return new ColliderIndex(map.colliders, map.size, opts);
   }
 
+  /** The same index with its own on/off switches (the volumes are shared). */
+  fork(): ColliderIndex {
+    const c = Object.create(ColliderIndex.prototype) as ColliderIndex;
+    return Object.assign(c, this, { off: this.off.slice(), stamp: new Uint32Array(this.count), gen: 0 });
+  }
+
   private bi(v: number): number {
     const b = Math.floor((v + this.half) / this.bucket);
     return b < 0 ? 0 : b >= this.nb ? this.nb - 1 : b;
@@ -168,7 +177,7 @@ export class ColliderIndex {
     const b = this.bucketOf(x, z);
     for (let k = this.start[b], e = this.start[b + 1]; k < e; k++) {
       const i = this.items[k];
-      if (this.kind[i] !== KIND_BOX) continue;
+      if (this.kind[i] !== KIND_BOX || this.off[i]) continue;
       const top = this.y1[i];
       if (top > maxY || top <= best) continue;
       const dx = x - this.cx[i];
@@ -194,7 +203,7 @@ export class ColliderIndex {
     const b = this.bucketOf(x, z);
     for (let k = this.start[b], e = this.start[b + 1]; k < e; k++) {
       const i = this.items[k];
-      if (this.kind[i] !== KIND_BOX) continue;
+      if (this.kind[i] !== KIND_BOX || this.off[i]) continue;
       const top = this.y1[i];
       if (top <= ground + 0.02) continue;
       const dx = x - this.cx[i];
@@ -215,7 +224,7 @@ export class ColliderIndex {
     const b = this.bucketOf(x, z);
     for (let k = this.start[b], e = this.start[b + 1]; k < e; k++) {
       const i = this.items[k];
-      if (this.y1[i] <= yLo || this.y0[i] >= yHi) continue;
+      if (this.off[i] || this.y1[i] <= yLo || this.y0[i] >= yHi) continue;
       if (this.footprintDist(i, x, z) < r) return true;
     }
     return false;
@@ -239,7 +248,7 @@ export class ColliderIndex {
           const i = this.items[k];
           if (this.stamp[i] === g) continue;
           this.stamp[i] = g;
-          if (this.y1[i] <= yLo || this.y0[i] >= yHi) continue;
+          if (this.off[i] || this.y1[i] <= yLo || this.y0[i] >= yHi) continue;
           const d = this.footprintDist(i, x, z);
           if (d < best) best = d;
         }
@@ -279,7 +288,7 @@ export class ColliderIndex {
           const i = this.items[k];
           if (this.stamp[i] === g) continue;
           this.stamp[i] = g;
-          if (this.segmentDist(i, ax, az, bx, bz) < r && n < out.length) out[n++] = i;
+          if (!this.off[i] && this.segmentDist(i, ax, az, bx, bz) < r && n < out.length) out[n++] = i;
         }
       }
     return n;

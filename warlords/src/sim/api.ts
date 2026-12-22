@@ -64,6 +64,8 @@ export interface RayHit {
   normal: Vec3;
   dist: number;
   entityId?: EntityId; // undefined = world geometry / terrain
+  /** world geometry: MapData.colliders index (only on maps with things: sim/react) */
+  collider?: number;
   head?: boolean;
 }
 
