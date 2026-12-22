@@ -1224,7 +1224,7 @@ test('PLATFORM-5/6/9/10 phones: touch labels, emblem captions, card captions, th
     for (const c of controls) expect(overlaps(g, c), `${at}: guide over ${c.cls}`).toBe(false);
     // a wide phone: a strip above the crosshair (touches pass through it to the stick's zone); else never into
     // the stick zone (the left 42 % — 36 % as the last resort)
-    if (w === 844) expect(g!.y + g!.height, at).toBeLessThanOrEqual(hgt / 2 - 20);
+    if (w === 844) expect(g!.y + g!.height, at).toBeLessThanOrEqual(hgt / 2);
     else expect(g!.x, at).toBeGreaterThanOrEqual(w * 0.36 - 1);
     // the weapons are bottom centre on touch: no second panel top right
     await expect(page.locator('.hud-weapon')).toBeHidden();

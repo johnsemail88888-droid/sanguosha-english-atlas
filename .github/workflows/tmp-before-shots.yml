@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: before, ref: main, run: 'npx playwright test before; npx playwright test game-mobile -g "touch HUD"' }
+          - { name: trial, ref: '', run: 'npx playwright test trial' }
           - { name: controls, ref: '', run: 'npx playwright test touch-controls' }
           - { name: harness, ref: '', run: 'npx playwright test ui-harness -g "touch|phone|NP-11|PLATFORM"' }
           - { name: match, ref: '', run: 'npx playwright test game-mobile' }
@@ -34,29 +34,53 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
       - run: npx playwright install --with-deps chromium webkit
-      - if: matrix.name == 'before'
+      - if: matrix.name == 'trial'
         run: |
-          cat > tests/e2e/before.spec.ts <<'T'
+          cat > tests/e2e/trial.spec.ts <<'T'
           import { test, chromium } from '@playwright/test';
-          import { createServer } from 'vite';
+          import http from 'node:http';
+          import fs from 'node:fs';
           import path from 'node:path';
-          test('before', async () => {
-            const root = path.resolve('.');
-            const s = await createServer({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', server: { port: 5199, strictPort: true, hmr: false } });
-            await s.listen();
+          import { execSync } from 'node:child_process';
+          const T: Record<string, string> = { '.html': 'text/html', '.glb': 'model/gltf-binary', '.webp': 'image/webp', '.json': 'application/json', '.png': 'image/png' };
+          test('trial page in a sandboxed frame', async () => {
+            test.setTimeout(900000);
+            const env = { ...process.env, VITE_OFFICIAL_RELAY: '', VITE_OFFICIAL_WEB: '' };
+            execSync('npx vite build && npx vite build --mode single', { env, stdio: 'inherit' });
+            const srv = http.createServer((q, r) => {
+              const u = new URL(q.url!, 'http://x').pathname;
+              if (u === '/host.html') { r.setHeader('content-type', 'text/html'); r.end('<body style="margin:0"><iframe style="border:0;width:100vw;height:100vh" allow="fullscreen" sandbox="' + new URL(q.url!, 'http://x').searchParams.get('s') + '" src="/t/index.html"></iframe>'); return; }
+              const f = u === '/t/index.html' ? 'dist-single/index.html' : path.join('dist', u.replace('/t/', ''));
+              if (!u.startsWith('/t/') || !fs.existsSync(f)) { r.statusCode = 404; r.end(); return; }
+              r.setHeader('content-type', T[path.extname(f)] ?? 'application/octet-stream');
+              r.setHeader('content-security-policy', "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; font-src 'self' data:");
+              r.end(fs.readFileSync(f));
+            }).listen(5301);
             const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-            for (const [n, w, h] of [['small', 640, 360], ['plain', 844, 390], ['tablet', 1024, 768]] as const) {
-              const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, reducedMotion: 'reduce' });
-              const p = await c.newPage();
-              await p.goto('http://localhost:5199/ui-dev.html?screen=hud&touch=1&input=real&lang=zh&role=lord');
-              await p.locator('.sg-touch .fire').waitFor({ timeout: 30000 });
-              await p.locator('.hud-guide .gd-x').click();
-              await p.waitForTimeout(500);
-              await p.screenshot({ path: test.info().outputPath(`before-${n}.png`) });
-              await c.close();
-            }
+            const p = await (await b.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
+            const errs = new Set<string>();
+            p.on('console', (m) => ['error', 'warning'].includes(m.type()) && errs.add(m.text().slice(0, 300) + ' @ ' + (m.location()?.url ?? '')));
+            p.on('pageerror', (e) => errs.add('PAGEERROR ' + e.message));
+            await p.goto('http://localhost:5301/host.html?s=' + encodeURIComponent('allow-scripts allow-same-origin allow-forms allow-popups'));
+            const f = p.frameLocator('iframe');
+            await f.locator('.sg-menu-btn.primary').waitFor({ timeout: 90000 });
+            await p.waitForTimeout(3000);
+            await p.screenshot({ path: test.info().outputPath('trial-title.png') });
+            await f.locator('.sg-menu-btn.primary').click();
+            await f.locator('[data-screen="single"] .sg-btn.gold').click();
+            await f.locator('.sg-select:not(.waiting) .grid .sg-hcard').first().waitFor({ timeout: 120000 });
+            await f.locator('.sg-select .grid .sg-hcard').first().click();
+            await p.screenshot({ path: test.info().outputPath('trial-select.png') });
+            await f.locator('.detail-actions .sg-btn').click();
+            await f.locator('.sg-touch .fire').waitFor({ timeout: 300000 });
+            await p.waitForTimeout(8000);
+            const x = f.locator('.hud-guide .gd-x');
+            if (await x.count()) await x.click();
+            await p.waitForTimeout(2500);
+            await p.screenshot({ path: test.info().outputPath('trial-match.png') });
+            console.log('TRIALERRS', JSON.stringify([...errs], null, 1));
             await b.close();
-            await s.close();
+            srv.close();
           });
           T
       - run: ${{ matrix.run }}
