@@ -427,6 +427,36 @@ const ROCK_GLSL = /* glsl */ `
   body *= mix(0.42, 1.0, smoothstep(0.06, 0.36, facing));
   diffuseColor.rgb = body * tone * mix(dot(vTint, vec3(0.333)), 1.0, red * 0.6);`;
 
+/** Man-made models that stand on the ground: they get the contact shade the merged buildings have baked in. */
+const GROUNDED: ReadonlySet<GlbPropType> = new Set<GlbPropType>(['tent', 'crateStack', 'barricade', 'brazier', 'statue', 'sandbags', 'nanmanTent']);
+
+/**
+ * Ink-blue occlusion and a little splashed earth towards the foot of an
+ * instanced model, evaluated per vertex (height above the instance's base).
+ * `canvas`: camp colours weather like pigment on cloth — dustier, bleached on top.
+ */
+function addContactShade(m: THREE.Material, canvas: boolean): void {
+  const compile = m.onBeforeCompile;
+  m.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
+    compile.call(this, shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;').replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+{
+  float foot = max(0.0, position.y);
+  #ifdef USE_INSTANCING
+    foot *= length(instanceMatrix[1].xyz);
+  #endif
+  float k = 1.0 - (exp(-foot * 2.6) * 0.5 + exp(-foot * 0.7) * 0.14) * (1.0 - 0.65 * max(objectNormal.y, 0.0));
+${canvas ? '  k *= 1.0 + 0.22 * max(objectNormal.y, 0.0);\n' : ''}  vFoot = vec3(k * (0.8 + 0.2 * k), k, mix(k, sqrt(k), 0.4));
+}`,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFoot;').replace('#include <roughnessmap_fragment>', `${canvas ? 'diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.25, 0.55, 0.2)) * vec3(0.95, 1.3, 1.05), 0.3);\n' : ''}diffuseColor.rgb *= vFoot;\n#include <roughnessmap_fragment>`);
+  };
+  const key = m.customProgramCacheKey;
+  m.customProgramCacheKey = () => `${key.call(m)}_foot`;
+}
+
 /** Prop material: the model's texture, selective instance tint, wind sway for plants. */
 function propMaterial(kind: GlbPropType, map: THREE.Texture | null): THREE.MeshStandardMaterial {
   const f = FIT[kind];
@@ -532,6 +562,7 @@ ${f.mask === 3 ? ROCK_GLSL : ''}
       );
   };
   m.customProgramCacheKey = () => `prop_${kind}_v3${skyArtFogKey()}`;
+  if (GROUNDED.has(kind)) addContactShade(m, kind === 'tent');
   return m;
 }
 
