@@ -4,7 +4,7 @@ import type { MapData, MapProp, PropType } from '../../core/map';
 import { terrainHeight } from '../../core/map';
 import type { EntityId, PrivateHeroView, RoleId, ViewEntity, ZoneView } from '../../core/types';
 import { isSecretRole } from '../secret';
-import { VF_DEAD, VF_EXPOSED, VF_LORD, VF_MARKED, VF_OPENED, VF_STEALTH } from '../../core/types';
+import { VF_BURNING, VF_DEAD, VF_EXPOSED, VF_LORD, VF_MARKED, VF_OPENED, VF_STEALTH } from '../../core/types';
 import { roleColor } from '../theme';
 
 export const TERRAIN_RES = 512;
@@ -454,6 +454,36 @@ function drawMarkers(g: CanvasRenderingContext2D, tf: Transform, m: MarkerInput,
   }
 }
 
+/** Decks you can stand on that may burn and go down (boats, the rope bridge), and the ground on fire now. */
+function drawThings(g: CanvasRenderingContext2D, tf: Transform, map: MapData, ents: readonly ViewEntity[], px: number): void {
+  if (!map.things?.length) return;
+  for (const e of ents) {
+    if (e.kind === 'hazard' && e.sub === 'blaze') {
+      const [x, y] = toScreen(tf, e.x, e.z);
+      const r = Math.max(1.5 * px, 1.6 * tf.scale);
+      g.fillStyle = 'rgba(244, 110, 24, 0.75)';
+      g.fillRect(x - r, y - r, 2 * r, 2 * r);
+      continue;
+    }
+    if (e.kind !== 'thing' || e.flags & VF_DEAD || !DECKS.has(e.sub)) continue;
+    const t = map.things.find((q) => q.id === e.name);
+    if (!t) continue;
+    const [x, y] = toScreen(tf, t.x, t.z);
+    g.save();
+    g.translate(x, y);
+    g.rotate(-t.rot);
+    g.fillStyle = e.flags & VF_BURNING ? '#e2571c' : t.type === 'altar' ? '#cfc4a8' : t.type === 'ropeBridge' ? '#a07a45' : '#6b3f22';
+    g.strokeStyle = 'rgba(20, 12, 6, 0.7)';
+    g.lineWidth = Math.max(0.6, px * 0.7);
+    const w = t.sx * tf.scale;
+    const h = t.sz * tf.scale;
+    g.fillRect(-w / 2, -h / 2, w, h);
+    g.strokeRect(-w / 2, -h / 2, w, h);
+    g.restore();
+  }
+}
+const DECKS: ReadonlySet<string> = new Set(['boat', 'strawBoat', 'ropeBridge', 'altar']);
+
 /** Draw the player-centred round minimap. */
 export function drawMinimap(canvas: HTMLCanvasElement, map: MapData, m: MarkerInput, radiusM: number): void {
   const g = canvas.getContext('2d');
@@ -478,6 +508,7 @@ export function drawMinimap(canvas: HTMLCanvasElement, map: MapData, m: MarkerIn
   const sw = 2 * radiusM * tScale;
   g.imageSmoothingEnabled = true;
   g.drawImage(terr, sx, sy, sw, sw, 0, 0, size, size);
+  drawThings(g, tf, map, m.ents, px);
   drawZone(g, tf, m.zone, px);
   drawMarkers(g, tf, m, px, false);
   g.restore();
@@ -511,6 +542,7 @@ export function drawBigMap(canvas: HTMLCanvasElement, map: MapData, m: MarkerInp
     const hh = fs * 0.55 + 1.75 * px;
     labels.push({ x0: x - hw, y0: y - hh, x1: x + hw, y1: y + hh });
   }
+  drawThings(g, tf, map, m.ents, px);
   drawZone(g, tf, m.zone, px);
   drawMarkers(g, tf, m, px * 1.4, true, labels);
 }

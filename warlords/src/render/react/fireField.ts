@@ -95,7 +95,7 @@ void main() {
     float wide = s * mix(1.25, 2.9, sheet);
     // beside you it stays below the chest: the crosshair is never behind a wall of fire
     float low = max(0.22, cameraPosition.y - 0.62 - iA.y);
-    tall = mix(min(tall, low), tall, smoothstep(3.0, 4.6, dist));
+    tall = mix(min(tall, low), tall, smoothstep(3.4, 6.5, dist));
     vSeen *= mix(step(iA.y, cameraPosition.y - 0.5), 1.0, smoothstep(2.4, 3.6, dist));
     float y = position.y + 0.5;
     p = iA.xyz + right * position.x * wide + vec3(0.0, y * tall, 0.0);

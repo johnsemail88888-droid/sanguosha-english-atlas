@@ -813,7 +813,7 @@ export class Hud {
       this.minimapCanvas.width = size;
       this.minimapCanvas.height = size;
     }
-    drawMinimap(this.minimapCanvas, this.view.map, this.markerInput(f), MINIMAP_RADIUS);
+    drawMinimap(this.minimapCanvas, this.view.map, this.markerInput(f), Math.min(MINIMAP_RADIUS, this.view.map.size * 0.38));
     // region name under the minimap
     const focus = f.focus;
     let region = '';

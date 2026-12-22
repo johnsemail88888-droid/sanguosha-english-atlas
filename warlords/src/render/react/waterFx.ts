@@ -40,11 +40,11 @@ for (int i = 0; i < ${WATER_RIPPLES}; i++) {
   float ph = (l - R.z * 3.4) * 4.6;
   slope += d / max(l, 0.1) * cos(ph) * env * 0.30;
   // churned white where it went in
-  float churn = wNoiseD(p * 2.7 + vec2(R.z * 0.5, -R.z * 0.3)).x * 0.6 + wNoiseD(p * 7.3 - vec2(R.z * 0.6)).x * 0.4;
+  float churn = wNoiseD(p * 2.7 + vec2(R.z * 0.5, -R.z * 0.3)).x * 0.42 + wNoiseD(p * 7.3 - vec2(R.z * 0.6)).x * 0.33 + wNoiseD(p.yx * 19.0 + vec2(R.z)).x * 0.25;
   // the crests: thin, torn into lace
-  fxFoam += smoothstep(0.55, 1.0, sin(ph)) * smoothstep(0.42, 0.66, churn) * env * 0.8;
+  fxFoam += smoothstep(0.55, 1.0, sin(ph)) * smoothstep(0.46, 0.64, churn) * env * 0.6;
   float held = (1.0 - smoothstep(0.2, 1.6 + R.w + R.z * 0.7, l)) * exp(-R.z * 0.9);
-  fxFoam += smoothstep(0.72 - 0.42 * held, 0.86 - 0.3 * held, churn) * smoothstep(0.0, 0.25, held) * min(R.w, 1.0) * 0.85;
+  fxFoam += smoothstep(0.72 - 0.42 * held, 0.86 - 0.3 * held, churn) * smoothstep(0.0, 0.25, held) * min(R.w, 1.0) * 0.6;
 }
 #endif`;
 
