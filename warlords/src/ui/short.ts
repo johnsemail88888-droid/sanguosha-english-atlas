@@ -176,16 +176,15 @@ export function itemLabel(id: string, lang: Lang): { text: string; dup: boolean 
 export type TouchKey = 'fire' | 'ads' | 'jump' | 'dodge' | 'reload' | 'swap' | 'interact' | 'mark' | 'wheel' | 'chat' | 'map' | 'score' | 'menu';
 
 /**
- * Touch button labels: one glyph in Chinese where it cannot be misread, a short word in
- * English. Reload / swap / interact read as two glyphs (PLATFORM-5): a lone 「换」 reads
- * as 换弹 to shooter players (it switches to the pistol mid-fight), 「装」 alone is vague,
- * and a phone has no F key.
+ * Touch button labels. The shooting buttons say what mobile shooter players call them, under
+ * an icon (开火 / 开镜 / 跳跃 / 闪避 / 装弹); the small bar and the marker keep one glyph in
+ * Chinese; a short word in English. Never a key name: a phone has no F.
  */
 export const TOUCH_LABEL: Readonly<Record<TouchKey, readonly [string, string]>> = {
-  fire: ['射', 'Fire'],
-  ads: ['镜', 'Aim'],
-  jump: ['跃', 'Jump'],
-  dodge: ['闪', 'Roll'],
+  fire: ['开火', 'Fire'],
+  ads: ['开镜', 'Aim'],
+  jump: ['跳跃', 'Jump'],
+  dodge: ['闪避', 'Roll'],
   reload: ['装弹', 'Reload'],
   swap: ['切枪', 'Swap'],
   interact: ['互动', 'Use'],
