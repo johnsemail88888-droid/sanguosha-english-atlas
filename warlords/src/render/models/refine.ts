@@ -422,3 +422,98 @@ function faceDot(p: Float32Array, idx: ArrayLike<number>, s: number, t: number):
   });
   return n[0] * n[3] + n[1] * n[4] + n[2] * n[5];
 }
+
+/** How far the fingers curl (rad, knuckles to tips): a hand closed round a grip, not a fist. */
+export const FINGER_CURL = 2.0;
+
+/**
+ * Close the hands. The rig stops at the wrist (no finger bones) and the files
+ * were modelled with flat open palms, so every gun lay on a tray. Once per
+ * model, in the rest pose: everything past the knuckles is bent round towards
+ * the palm. Returns the vertices moved.
+ */
+export function curlFingers(mesh: THREE.SkinnedMesh, curl = FINGER_CURL): number {
+  const geo = mesh.geometry;
+  const pos = geo.getAttribute('position');
+  const si = geo.getAttribute('skinIndex');
+  const sw = geo.getAttribute('skinWeight');
+  if (!pos || !si || !sw) return 0;
+  const bones = mesh.skeleton.bones;
+  let top: THREE.Object3D = mesh;
+  while (top.parent) top = top.parent;
+  top.updateMatrixWorld(true);
+  const joint = (n: string): THREE.Vector3 | null => {
+    const b = bones.find((x) => x.name === n);
+    return b ? new THREE.Vector3().setFromMatrixPosition(b.matrixWorld) : null;
+  };
+  let moved = 0;
+  for (const side of ['Left', 'Right'] as const) {
+    const h = bones.findIndex((b) => b.name === `${side}Hand`);
+    const wrist = joint(`${side}Hand`);
+    const elbow = joint(`${side}ForeArm`);
+    const hips = joint('Hips');
+    if (h < 0 || !wrist || !elbow || !hips) continue;
+    // rest pose: every bone sits at its bind transform, so one matrix places the whole mesh
+    const place = new THREE.Matrix4()
+      .multiplyMatrices(mesh.matrixWorld, mesh.bindMatrixInverse)
+      .multiply(bones[h].matrixWorld)
+      .multiply(mesh.skeleton.boneInverses[h])
+      .multiply(mesh.bindMatrix);
+    const back = place.clone().invert();
+    const own: number[] = [];
+    const at: THREE.Vector3[] = [];
+    const c = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      let w = 0;
+      for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === h) w += sw.getComponent(i, k);
+      if (w < 0.5) continue;
+      const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(place);
+      own.push(i);
+      at.push(v);
+      c.add(v);
+    }
+    if (own.length < 40) continue;
+    c.divideScalar(own.length);
+    const axis = c.clone().sub(wrist).normalize();
+    if (!(axis.dot(wrist.clone().sub(elbow).normalize()) > 0.5)) continue;
+    // the hand is a slab: its thin direction is the palm's normal (least spread across the finger axis)
+    const e1 = new THREE.Vector3(0, 0, 1).addScaledVector(axis, -axis.z).normalize();
+    const e2 = new THREE.Vector3().crossVectors(axis, e1);
+    let xx = 0;
+    let yy = 0;
+    let xy = 0;
+    for (const v of at) {
+      const a = v.clone().sub(c);
+      const x = a.dot(e1);
+      const y = a.dot(e2);
+      xx += x * x;
+      yy += y * y;
+      xy += x * y;
+    }
+    const ang = 0.5 * Math.atan2(2 * xy, xx - yy) + Math.PI / 2;
+    const palm = e1.multiplyScalar(Math.cos(ang)).addScaledVector(e2, Math.sin(ang)).normalize();
+    // arms held out: palms look down and in, towards the body
+    const inward = hips.clone().sub(wrist);
+    inward.addScaledVector(axis, -inward.dot(axis));
+    if (palm.dot(inward) < 0) palm.negate();
+    const reach = at.map((v) => v.clone().sub(wrist).dot(axis)).sort((a, b) => a - b);
+    const L = reach[Math.floor(reach.length * 0.985)];
+    const L0 = L * 0.52;
+    const R = (L - L0) / curl;
+    const mid = c.clone().sub(wrist).dot(palm);
+    for (let k = 0; k < own.length; k++) {
+      const d = at[k].clone().sub(wrist);
+      const s = d.dot(axis) - L0;
+      if (s <= 0) continue;
+      const t = Math.min(s / R, curl * 1.1);
+      const y = d.dot(palm) - mid;
+      const r = R - Math.min(y, R * 0.8);
+      const p = at[k].clone().addScaledVector(axis, -s).addScaledVector(palm, -y);
+      p.addScaledVector(axis, r * Math.sin(t)).addScaledVector(palm, R - r * Math.cos(t)).applyMatrix4(back);
+      pos.setXYZ(own[k], p.x, p.y, p.z);
+      moved++;
+    }
+  }
+  if (moved) pos.needsUpdate = true;
+  return moved;
+}

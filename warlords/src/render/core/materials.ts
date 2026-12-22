@@ -182,8 +182,9 @@ export function useCharacterLook(mat: THREE.Material, key: string, edge = CHARAC
   mat.onBeforeCompile = function (this: THREE.Material, shader) {
     applySkyArtFog(shader, this);
     applyInkEdge(shader, edge);
-    applyCharacterLook(shader);
-    const d = this.userData as { wear?: Wear; relief?: boolean };
+    const d = this.userData as { wear?: Wear; relief?: boolean; gun?: boolean };
+    // (a barrel pointed at you is all grazing angles: a full rim gilds it from end to end)
+    applyCharacterLook(shader, d.gun ? 0.22 : undefined, d.gun === true);
     if (d.wear) applyWear(shader, d.wear, d.relief === true);
   };
   mat.customProgramCacheKey = function (this: THREE.Material) {

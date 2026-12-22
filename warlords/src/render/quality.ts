@@ -230,12 +230,25 @@ export const QUALITY_PRESETS: Record<Quality, QualityPreset> = {
 export const qualityPreset = (q: Quality): QualityPreset => QUALITY_PRESETS[q] ?? QUALITY_PRESETS.medium;
 
 /**
+ * The tiers' costs are set for a 1280×720 picture. A phone's view is a third of
+ * that in CSS pixels, so the same ratio drew a third of the picture and blew it
+ * up (a hero a few dozen pixels tall, all blur). A small view gets a sharper
+ * ratio instead, up to this many pixels — still fewer than a desktop's; the
+ * adaptive resolution steps down on a phone that cannot hold it.
+ */
+export const SMALL_VIEW_PIXELS: Readonly<Partial<Record<'lite' | 'full', number>>> = { lite: 620_000, full: 900_000 };
+
+/** A view of at most this many CSS px² is a phone's. */
+export const SMALL_VIEW_CSS = 480_000;
+
+/**
  * Canvas pixel ratio of a preset for a `w`×`h` CSS px view at devicePixelRatio
- * `dpr`: the scale and the cap, then the pixel budget.
+ * `dpr`: the scale and the cap (more on a small view), then the pixel budget.
  */
 export function presetPixelRatio(p: QualityPreset, dpr: number, w: number, h: number): number {
-  const pr = Math.min(p.maxPixelRatio, dpr * p.pixelRatioScale);
   const area = Math.max(1, w * h);
+  const small = p.shading === 'basic' || area > SMALL_VIEW_CSS ? 0 : Math.min(dpr, Math.sqrt((SMALL_VIEW_PIXELS[p.shading] ?? 0) / area));
+  const pr = Math.max(small, Math.min(p.maxPixelRatio, dpr * p.pixelRatioScale));
   return p.maxPixels > 0 && area * pr * pr > p.maxPixels ? Math.sqrt(p.maxPixels / area) : pr;
 }
 
