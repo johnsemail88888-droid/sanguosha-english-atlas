@@ -14,7 +14,7 @@ import { HERO_BY_ID, WEAPON_BY_ID } from '../../data';
 import { aimProfile } from '../../data/weaponFeel';
 import { sprintOutTime } from '../../sim/handling';
 import { clipSync } from '../anim/glbClips';
-import { buildFpArms, fpArmMaterial } from '../models/fpArms';
+import { buildFpArms, fpArmMaterial, fpArmProbe } from '../models/fpArms';
 import { charTemplateSync, heroModelPath } from '../models/glb';
 import { applyCharacterLook, applyGunLook, applyInkEdge } from '../core/characterLook';
 import { GeoBuilder, PRIM, mixCol, shade, trs, type ColorLike } from '../core/geo';
@@ -170,7 +170,7 @@ function handMaterial(): THREE.MeshStandardMaterial {
       applyInkEdge(shader, 0.5);
       applyCharacterLook(shader, 0.75);
     };
-    handMat.customProgramCacheKey = () => 'viewmodelHandsLook';
+    handMat.customProgramCacheKey = () => 'viewmodelHandsLook2';
   }
   return handMat;
 }
@@ -190,10 +190,10 @@ export function viewmodelMaterial(src: THREE.Material | THREE.Material[]): THREE
     made.roughness = 0.46;
     made.onBeforeCompile = (shader) => {
       applyInkEdge(shader, 0.35);
-      applyCharacterLook(shader, 0.7);
+      applyCharacterLook(shader, 0.35);
       applyGunLook(shader);
     };
-    made.customProgramCacheKey = () => 'viewmodelGunLook';
+    made.customProgramCacheKey = () => 'viewmodelGunLook2';
     gunMats.set(m, made);
     // (the texture is the source's: only the clone itself goes with it)
     m.addEventListener('dispose', () => {
@@ -353,6 +353,7 @@ export class ViewModel {
   private handsLeft: THREE.Mesh | null = null;
   private readonly handCache = new Map<string, THREE.BufferGeometry>();
   private warmArt: THREE.Material | null = null;
+  private warmArms: THREE.Material | null = null;
   private handKey = '';
   private readonly cur = pose(0, 0, 0);
   private initialised = false;
@@ -665,7 +666,9 @@ export class ViewModel {
     // the gun's two variants too (textured AI art, vertex-coloured procedural): the first weapon may still be loading
     const art = new THREE.MeshStandardMaterial({ map: whiteTexture() });
     const probe = new THREE.Group();
-    for (const m of [handMaterial(), viewmodelMaterial(art), viewmodelMaterial(weaponMaterial())]) probe.add(new THREE.Mesh(PRIM.box(), m));
+    const arms = this.warmArms ?? fpArmProbe(whiteTexture());
+    this.warmArms = arms;
+    for (const m of [arms, handMaterial(), viewmodelMaterial(art), viewmodelMaterial(weaponMaterial())]) probe.add(new THREE.Mesh(PRIM.box(), m));
     this.rig.add(probe);
     try {
       renderer.compile(this.scene, this.camera);
@@ -686,6 +689,8 @@ export class ViewModel {
     this.handKey = '';
     this.warmArt?.dispose();
     this.warmArt = null;
+    this.warmArms?.dispose();
+    this.warmArms = null;
     this.scene.clear();
   }
 }
