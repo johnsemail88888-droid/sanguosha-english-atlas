@@ -7,7 +7,7 @@ permissions:
 jobs:
   ab:
     runs-on: macos-15
-    timeout-minutes: 50
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -38,6 +38,6 @@ jobs:
       - run: npx playwright install --with-deps webkit chromium
       - name: same machine, alternating
         run: |
-          for t in main new; do
-            SGWL_E2E_CACHE=ab-$t TREE=$t npx playwright test -c playwright.tmpperf.config.ts --project chromium
+          for t in main new new main; do
+            SGWL_E2E_CACHE=ab-$t TREE=$t npx playwright test -c playwright.tmpperf.config.ts
           done
