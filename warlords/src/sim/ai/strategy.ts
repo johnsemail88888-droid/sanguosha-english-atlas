@@ -1140,11 +1140,11 @@ export class RoleStrategy {
 
   /**
    * 坐山观虎斗: until his endgame the 内奸 keeps out of the scrum around a drop — rebels shot him there in
-   * the first four minutes of every other 7-seat match. (At 5 seats there is no crowd to hide behind, and
+   * the first four minutes of every other 7-seat match. (At 5 and 6 seats there is no crowd to hide behind, and
    * the last man standing is him often enough already.)
    */
   private lurks(v: BotView): boolean {
-    return v.role === 'traitor' && v.sim.heroes().length > 5 && !this.traitorEndgame(v);
+    return v.role === 'traitor' && v.sim.heroes().length > 6 && !this.traitorEndgame(v);
   }
 
   /** Somebody else was seen near this drop a moment ago. */
