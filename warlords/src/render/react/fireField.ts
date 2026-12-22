@@ -7,14 +7,55 @@
 //
 // Fixed buffers: what does not fit is not drawn, and nothing is allocated after construction.
 import * as THREE from 'three';
-import { ATLAS_COLS, ATLAS_ROWS, brushTexture } from '../core/inkAtlas';
+import { ATLAS_COLS, ATLAS_ROWS } from '../core/inkAtlas';
 import { sharedUniforms } from '../core/materials';
 import { PT, particleAtlas } from '../core/textures';
 import { WIND_GLSL, windUniforms } from './wind';
 
 /** Most tongues, sheets and embers drawn at once, and most puffs of smoke. */
-export const MAX_FLAMES = 1024;
-export const MAX_PUFFS = 320;
+export const MAX_FLAMES = 1200;
+export const MAX_PUFFS = 360;
+
+let noiseTex: THREE.DataTexture | null = null;
+/** A small tiling noise for the fire: r and g two unrelated soft fields, b a finer one. Made once, shared. */
+export function fireNoise(): THREE.DataTexture {
+  if (noiseTex) return noiseTex;
+  const N = 128;
+  const px = new Uint8Array(N * N * 4);
+  const lattice = (x: number, y: number, k: number): number => {
+    const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const value = (x: number, y: number, cells: number, k: number): number => {
+    const fx = (x / N) * cells;
+    const fy = (y / N) * cells;
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const u = fx - x0;
+    const v = fy - y0;
+    const su = u * u * (3 - 2 * u);
+    const sv = v * v * (3 - 2 * v);
+    const at = (a: number, b: number): number => lattice(a % cells, b % cells, k);
+    return (at(x0, y0) * (1 - su) + at(x0 + 1, y0) * su) * (1 - sv) + (at(x0, y0 + 1) * (1 - su) + at(x0 + 1, y0 + 1) * su) * sv;
+  };
+  const fbm = (x: number, y: number, cells: number, k: number): number => value(x, y, cells, k) * 0.56 + value(x, y, cells * 2, k + 1) * 0.29 + value(x, y, cells * 4, k + 2) * 0.15;
+  const spread = (v: number): number => Math.max(0, Math.min(255, ((v - 0.5) * 1.55 + 0.5) * 255));
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const o = (y * N + x) * 4;
+      px[o] = spread(fbm(x, y, 4, 1));
+      px[o + 1] = spread(fbm(x, y, 5, 11));
+      px[o + 2] = spread(fbm(x, y, 12, 23));
+      px[o + 3] = 255;
+    }
+  noiseTex = new THREE.DataTexture(px, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  noiseTex.wrapS = noiseTex.wrapT = THREE.RepeatWrapping;
+  noiseTex.magFilter = THREE.LinearFilter;
+  noiseTex.minFilter = THREE.LinearMipmapLinearFilter;
+  noiseTex.generateMipmaps = true;
+  noiseTex.needsUpdate = true;
+  return noiseTex;
+}
 
 /** iB.y of a flame instance. */
 const TONGUE = 0;
@@ -27,7 +68,7 @@ const WISP = 2;
 
 const FLAME_VERT = /* glsl */ `
 attribute vec4 iA; // foot xyz, size (m)
-attribute vec4 iB; // seed, kind, heat 0..1, random
+attribute vec4 iB; // seed, kind, heat 0..1, random (ember) / how much steam and smoke stands before it
 uniform float uTime;
 ${WIND_GLSL}
 varying vec2 vUv;
@@ -47,13 +88,13 @@ void main() {
   vF = vec4(kind, iB.x, heat, 0.0);
   float dist = distance(iA.xyz, cameraPosition);
   // nothing burns on the lens
-  vSeen = smoothstep(0.7, 2.2, dist);
+  vSeen = smoothstep(0.7, 2.2, dist) * (kind < 1.5 ? 1.0 - iB.w : 1.0);
   if (kind < 1.5) {
     float sheet = step(0.5, kind);
     float flick = 0.90 + 0.10 * sin(uTime * 8.0 + iB.x * 41.0) + 0.07 * sin(uTime * 15.0 + iB.x * 17.0);
     // a strong wind lays the flames down and stretches them
-    float tall = s * mix(1.75, 0.92, sheet) * flick * (0.35 + 0.65 * heat) * (1.0 - 0.24 * min(blow, 1.6));
-    float wide = s * mix(1.02, 2.65, sheet);
+    float tall = s * mix(1.95, 1.15, sheet) * flick * (0.35 + 0.65 * heat) * (1.0 - 0.24 * min(blow, 1.6));
+    float wide = s * mix(1.25, 2.9, sheet);
     float y = position.y + 0.5;
     p = iA.xyz + right * position.x * wide + vec3(0.0, y * tall, 0.0);
     p.xz += w.xy * blow * y * (0.35 + 0.65 * y) * s * mix(1.25, 0.85, sheet);
@@ -92,40 +133,43 @@ void main() {
   }
   float sheet = vF.x;
   float seed = vF.y * 7.31;
-  float T = uTime * 0.62 + vF.y * 11.0;
+  float T = uTime * 0.55 + vF.y * 11.0;
   float x = (vUv.x - 0.5) * 2.0;
   float y = vUv.y;
-  float ax = x * mix(0.62, 1.9, sheet);
-  vec4 slow = texture2D(uBrush, vec2(ax * 0.21 + seed, y * 0.26 - T * 0.75));
-  vec4 fast = texture2D(uBrush, vec2(ax * 0.52 + seed * 1.7 + slow.g * 0.12, y * 0.55 - T * 1.55));
+  float ax = x * mix(0.52, 1.55, sheet);
+  // two fields climb at different speeds: the slow one bends the body, the fast one tears licks off its tip
+  vec3 slow = texture2D(uBrush, vec2(ax * 0.20 + seed, y * 0.24 - T * 0.62)).rgb;
+  vec3 fast = texture2D(uBrush, vec2(ax * 0.46 + seed * 1.7 + (slow.g - 0.5) * 0.22, y * 0.42 - T * 1.25)).rgb;
   float q;
   if (sheet < 0.5) {
-    // one tall tongue with a smaller one licking off each side
-    float sway = (slow.g - 0.5) * 1.3 * y;
-    float w = 0.62 * pow(max(1.0 - y, 0.0), 0.72) * (0.55 + 0.45 * smoothstep(0.0, 0.25, y)) + 1e-3;
-    q = 1.0 - abs(x - sway) / w;
-    float y2 = y / (0.50 + 0.30 * slow.r);
-    float w2 = 0.32 * pow(max(1.0 - y2, 0.0), 0.8) + 1e-3;
-    q = max(q, (1.0 - abs(abs(x - sway * 0.6) - 0.46 * (1.0 - 0.3 * y)) / w2) * 0.85 * step(y2, 1.0));
+    float sway = (slow.r - 0.5) * 1.15 * y * (1.15 - y);
+    float w = 0.60 * pow(max(1.0 - y * 0.96, 0.0), 0.85) * (0.62 + 0.38 * smoothstep(0.0, 0.22, y));
+    q = 1.0 - abs(x - sway) / max(w, 0.02);
+    q = max(q, -1.2);
+    q += (fast.r - 0.5) * (0.55 + 1.9 * y) + (fast.b - 0.5) * 0.35;
+    q -= smoothstep(0.70, 1.0, y) * 1.1;
   } else {
-    // a low wall: many tongues side by side, their heights running along it
-    float h1 = texture2D(uBrush, vec2(ax * 0.33 + seed * 0.7 + T * 0.05, T * 0.17 + seed)).g;
-    float h2 = texture2D(uBrush, vec2(ax * 0.95 + seed * 2.1 - T * 0.07, T * 0.31)).r;
-    float top = 0.24 + 0.86 * h1 * (0.45 + 0.75 * h2);
-    q = (top - y) / max(top, 0.05) * 1.05;
-    q -= smoothstep(0.45, 1.0, abs(x) + 0.35 * (slow.r - 0.5)) * 1.6;
+    // a low wall: tongues side by side, their heights running along it
+    float h1 = texture2D(uBrush, vec2(ax * 0.31 + seed * 0.7 + T * 0.05, T * 0.21 + seed)).r;
+    float h2 = texture2D(uBrush, vec2(ax * 0.80 + seed * 2.1 - T * 0.07, T * 0.42)).g;
+    float top = 0.16 + 0.70 * smoothstep(0.12, 0.92, h1 * 0.55 + h2 * 0.55);
+    top *= 1.0 - smoothstep(0.35, 1.0, abs(x));
+    q = (top - y) / max(top, 0.10);
+    q += (fast.r - 0.5) * (0.35 + 1.5 * y) + (fast.b - 0.5) * 0.30;
+    q -= smoothstep(0.72, 1.0, y) * 1.5;
   }
-  q += (fast.g - 0.5) * 0.75 * (0.25 + y) + (fast.r - 0.5) * 0.16;
-  q -= (1.0 - vF.z) * 0.55;
-  float a = smoothstep(0.0, 0.09, q) * smoothstep(0.0, 0.10, y);
-  // three flat paints, hottest low in the middle
-  float heat = q * (1.24 - y * 0.78);
-  vec3 col = mix(vec3(0.60, 0.045, 0.010), vec3(1.02, 0.19, 0.018), smoothstep(0.14, 0.22, heat));
-  col = mix(col, vec3(1.30, 0.52, 0.06), smoothstep(0.36, 0.44, heat));
-  col = mix(col, vec3(1.55, 1.06, 0.38), smoothstep(0.66, 0.76, heat));
+  q -= smoothstep(0.72, 1.0, abs(x)) * 1.6 + (1.0 - vF.z) * 0.55;
+  // no straight foot: it lifts and frays off what it stands on, more toward the sides
+  float foot = y - 0.16 * x * x - 0.10 * fast.g;
+  float a = smoothstep(0.02, 0.17, q) * smoothstep(-0.05, 0.13, foot);
+  // painted in three tones, hottest low in the middle, thin and red at the tips
+  float heat = q * (1.30 - y * 0.95) + (fast.g - 0.5) * 0.42 * (0.4 + y) - 0.25 * smoothstep(0.10, 0.0, foot);
+  vec3 col = mix(vec3(0.62, 0.050, 0.010), vec3(1.05, 0.20, 0.018), smoothstep(0.06, 0.26, heat));
+  col = mix(col, vec3(1.28, 0.44, 0.040), smoothstep(0.30, 0.50, heat));
+  col = mix(col, vec3(1.50, 0.82, 0.17), smoothstep(0.62, 0.95, heat));
   float halo = max(0.0, 1.0 - length(vec2(x, (y - 0.30) * 1.7)));
-  halo *= halo * mix(0.20, 0.13, sheet) * vF.z;
-  gl_FragColor = vec4(col * a + vec3(1.0, 0.40, 0.09) * halo * (1.0 - a), a * 0.86) * vSeen;
+  halo *= halo * mix(0.12, 0.06, sheet) * vF.z;
+  gl_FragColor = vec4(col * a + vec3(1.0, 0.40, 0.09) * halo * (1.0 - a), a * mix(0.62, 0.88, smoothstep(0.1, 0.5, heat))) * vSeen;
 }`;
 
 const SMOKE_VERT = /* glsl */ `
@@ -149,16 +193,17 @@ void main() {
   float glow = 0.0;
   if (kind < 0.5) {
     // a column: puffs climbing, swelling and leaning away with the wind
-    float life = 4.2 + 1.6 * fract(seed * 7.7);
+    // (the bigger the fire, the higher and longer it stands: a boat's pillar is seen across the map)
+    float life = 3.6 + 1.7 * size;
     f = fract(uTime / life + seed * 9.13);
     float t = f * life;
-    c.y += size * 0.35 + t * (1.75 - 0.10 * t) * (1.0 - 0.25 * min(w.z, 1.6));
-    c.xz += w.xy * w.z * t * (1.0 + 0.55 * f) * 1.75;
+    c.y += size * 0.35 + t * (1.0 + 0.95 * size) * (1.0 - 0.32 * f) * (1.0 - 0.22 * min(w.z, 1.6));
+    c.xz += w.xy * w.z * t * (0.6 + 0.8 * f) * 1.9;
     c.x += sin(seed * 40.0 + f * 5.0) * size * 0.35 * f;
     c.z += cos(seed * 57.0 + f * 4.0) * size * 0.35 * f;
-    glow = (1.0 - smoothstep(0.0, 0.30, f)) * (1.0 - iB.w);
-    size *= 0.55 + 2.2 * f;
-    a *= smoothstep(0.0, 0.10, f) * pow(1.0 - f, 1.25);
+    glow = (1.0 - smoothstep(0.02, 0.16, f)) * (1.0 - iB.w);
+    size *= 0.85 + 3.7 * f;
+    a *= smoothstep(0.0, 0.07, f) * (1.0 - f) * (1.0 - 0.35 * f);
   } else if (kind < 1.5) {
     // a cloud: it stands as one mass and boils slowly
     f = 0.25 + 0.2 * sin(uTime * 0.5 + seed * 30.0);
@@ -179,7 +224,8 @@ void main() {
   vec2 q = R * position.xy;
   vec4 mvPosition = viewMatrix * vec4(c, 1.0);
   // (standing in it you see grey, not one puff's brush strokes)
-  a *= mix(0.35, 1.0, smoothstep(0.6, 3.0, -mvPosition.z)) * step(0.15, -mvPosition.z);
+  // — and a small puff right at the eye is only a smudge on the picture
+  a *= mix(kind > 0.5 && kind < 1.5 ? 0.35 : 0.0, 1.0, smoothstep(0.8, 2.5 + size, -mvPosition.z)) * step(0.15, -mvPosition.z);
   vec3 sun = (viewMatrix * vec4(S_SUN, 0.0)).xyz;
   vUp = vec3(sun.xy * R, sun.z);
   vS = vec4(a, iB.w, f, glow);
@@ -197,18 +243,20 @@ varying vec3 vUp;
 void main() {
   vec4 t = texture2D(uAtlas, (vec2(${(PT.smoke % ATLAS_COLS).toFixed(1)}, ${Math.floor(PT.smoke / ATLAS_COLS).toFixed(1)}) + vUv) * vec2(${(1 / ATLAS_COLS).toFixed(5)}, ${(1 / ATLAS_ROWS).toFixed(5)}));
   vec2 q = vUv * 2.0 - 1.0;
-  float body = clamp((t.a - 0.34 * vS.z) * 1.5, 0.0, 1.0) * smoothstep(1.0, 0.55, dot(q, q));
+  float body = clamp((t.a - 0.18 * vS.z) * 2.2, 0.0, 1.0);
+  // (steam has no edge; soot is painted with one)
+  body = mix(body * smoothstep(1.0, 0.55, dot(q, q)), body * t.a * 1.5 * (1.0 - smoothstep(0.10, 0.95, dot(q, q))), vS.y);
   float a = body * vS.x;
   if (a < 0.004) discard;
   // a ball of smoke lit by the low sun: pale on its side, blue in the shade, red underneath where the fire is
   vec3 n = vec3(q, sqrt(max(0.05, 1.0 - dot(q, q))));
   float lit = clamp(dot(normalize(n + vec3((t.r - 0.6) * 0.8)), vUp) * 0.5 + 0.5, 0.0, 1.0);
-  vec3 dark = mix(vec3(0.045, 0.040, 0.042), vec3(0.50, 0.55, 0.60), vS.y);
-  vec3 pale = mix(vec3(0.30, 0.255, 0.215), vec3(1.05, 1.02, 0.95), vS.y);
+  vec3 dark = mix(vec3(0.010, 0.009, 0.011), vec3(0.27, 0.32, 0.37), vS.y);
+  vec3 pale = mix(vec3(0.085, 0.070, 0.058), vec3(0.60, 0.59, 0.55), vS.y);
   vec3 c = mix(dark, pale, lit * lit) * (0.72 + 0.45 * t.r);
-  c += vec3(1.15, 0.34, 0.06) * vS.w * (0.35 + 0.65 * (1.0 - vUv.y));
+  c += vec3(0.42, 0.10, 0.015) * vS.w * (0.25 + 0.75 * (1.0 - vUv.y));
   #ifdef USE_FOG
-    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth) * 0.6;
     c = mix(c, fogSkyColor(), fogFactor);
   #endif
   gl_FragColor = vec4(c * a, a);
@@ -298,7 +346,7 @@ export class FlameField extends Field {
       new THREE.ShaderMaterial({
         vertexShader: FLAME_VERT,
         fragmentShader: FLAME_FRAG,
-        uniforms: { uTime: sharedUniforms.uTime, uWindA: windUniforms.uWindA, uWindB: windUniforms.uWindB, uBrush: { value: brushTexture() } },
+        uniforms: { uTime: sharedUniforms.uTime, uWindA: windUniforms.uWindA, uWindB: windUniforms.uWindB, uBrush: { value: fireNoise() } },
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -310,17 +358,20 @@ export class FlameField extends Field {
     );
   }
   /** A tall flame standing on (x, y, z). */
-  tongue(x: number, y: number, z: number, size: number, seed: number, heat: number): boolean {
-    return this.put(x, y, z, size, seed, TONGUE, heat, 0);
+  tongue(x: number, y: number, z: number, size: number, seed: number, heat: number, veil = 0): boolean {
+    return this.put(x, y, z, size, seed, TONGUE, heat, veil);
   }
   /** A low wall of fire, about 2.6 × size wide. */
-  sheet(x: number, y: number, z: number, size: number, seed: number, heat: number): boolean {
-    return this.put(x, y, z, size, seed, SHEET, heat, 0);
+  sheet(x: number, y: number, z: number, size: number, seed: number, heat: number, veil = 0): boolean {
+    return this.put(x, y, z, size, seed, SHEET, heat, veil);
   }
   ember(x: number, y: number, z: number, size: number, seed: number, heat: number, rnd: number): boolean {
     return this.put(x, y, z, size, seed, EMBER, heat, rnd);
   }
 }
+
+/** Seed of puff k of n in one column: they leave one after the other, evenly, and never in step with another column (`own` 0..1). */
+export const columnSeed = (k: number, n: number, jitter: number, own: number): number => ((k + 0.35 * jitter) / n + own) / 9.13;
 
 export class SmokeField extends Field {
   private readonly key: Float32Array;
@@ -356,7 +407,7 @@ export class SmokeField extends Field {
     this.ta = new Float32Array(MAX_PUFFS * 4);
     this.tb = new Float32Array(MAX_PUFFS * 4);
   }
-  /** One puff of a column rising from (x, y, z); several with different seeds make the column. */
+  /** One puff of a column rising from (x, y, z); several with evenly spread seeds (columnSeed) make the column. */
   column(x: number, y: number, z: number, size: number, seed: number, density: number, pale: number): boolean {
     return this.put(x, y, z, size, seed, COLUMN, density, pale);
   }

@@ -54,14 +54,16 @@ export const WATER_FX_COLOR = /* glsl */ `
     if (L.w <= 0.0) continue;
     vec2 d = p - L.xz;
     float along = dot(d, eye);
-    float across = dot(d, vec2(-eye.y, eye.x)) + (n2.x - 0.5) * 2.2 + slope.x * 6.0;
+    float across = dot(d, vec2(-eye.y, eye.x)) + (n2.x - 0.5) * 1.5 + slope.x * 2.5;
     // the mirror image: a stroke from under the fire toward the eye, broken up by the ripples
-    float w = 1.1 + 0.10 * max(along, 0.0) + 0.3 * L.y;
-    float len = 5.0 + 5.0 * L.y;
+    float w = 1.3 + 0.05 * max(along, 0.0) + 0.2 * L.y;
+    float len = 4.0 + 3.0 * L.y;
     float stroke = exp(-across * across / (w * w)) * smoothstep(-2.5, 0.8, along) * (1.0 - smoothstep(len * 0.35, len * 1.5, along));
-    stroke *= 0.35 + 1.5 * smoothstep(0.48, 0.70, n2.x * 0.75 + n1.x * 0.30);
+    stroke *= 0.25 + 1.1 * smoothstep(0.36, 0.80, n2.x * 0.7 + n1.x * 0.35);
     float pool = exp(-dot(d, d) * 0.035);
-    c += (vec3(1.55, 0.50, 0.07) * stroke + vec3(0.55, 0.17, 0.03) * pool) * L.w * (0.9 + 0.1 * sin(t * 13.0 + float(i) * 2.0));
+    float lit = min(1.0, (stroke * 0.75 + pool * 0.22) * L.w) * (0.9 + 0.1 * sin(t * 13.0 + float(i) * 2.0));
+    // (gold laid over the blue, not added to it: added, it turns pink)
+    c = mix(c, vec3(1.15, 0.36, 0.045) * (0.55 + 0.9 * stroke), lit * 0.8);
   }
 }
 #endif`;

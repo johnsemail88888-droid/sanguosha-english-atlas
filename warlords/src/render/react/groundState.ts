@@ -17,7 +17,7 @@ const KINDLE_IN = 0.45;
 const HEAT_IN = 0.35;
 const HEAT_OUT = 1.1;
 /** seconds until burning ground is black */
-const CHAR_IN = 2.2;
+const CHAR_IN = 1.5;
 /** at most this often the texture goes to the GPU (s) */
 const UPLOAD_EVERY = 1 / 30;
 
@@ -26,8 +26,8 @@ EMPTY.needsUpdate = true;
 
 export const groundFxUniforms = {
   uGroundFx: { value: EMPTY as THREE.Texture },
-  /** x: 1 / map size */
-  uGroundFxS: { value: 0 },
+  /** x: 1 / width of the grid, y: height of the water (nothing glows under it) */
+  uGroundFxS: { value: new THREE.Vector2(0, -1e3) },
   /** r dry grass / straw / crops, g reeds, b green grass, a bare or paved (what grows where, bilinear) */
   uGroundMat: { value: EMPTY as THREE.Texture },
 };
@@ -41,8 +41,8 @@ export const groundFxKey = (): string => (active ? '_gfx' : '');
 export const GROUND_FX_GLSL = /* glsl */ `
 #ifdef GROUND_FX
 uniform sampler2D uGroundFx;
-uniform float uGroundFxS;
-vec4 groundFx(vec2 p) { return texture2D(uGroundFx, p * uGroundFxS + 0.5); }
+uniform vec2 uGroundFxS;
+vec4 groundFx(vec2 p) { return texture2D(uGroundFx, p * uGroundFxS.x + 0.5); }
 #else
 vec4 groundFx(vec2 p) { return vec4(0.0); }
 #endif`;
@@ -65,7 +65,7 @@ export const GROUND_FX_PARS_FRAGMENT = /* glsl */ `
 #ifdef GROUND_FX
 uniform sampler2D uGroundFx;
 uniform sampler2D uGroundMat;
-uniform float uGroundFxS;
+uniform vec2 uGroundFxS;
 uniform float uFxTime;
 vec3 gfxGlow = vec3(0.0);
 #endif`;
@@ -78,7 +78,7 @@ export const GROUND_FX_COLOR = /* glsl */ `
   float fa = tNoise(fp * 0.9);
   float fb = tNoise(fp * 0.9 + 37.0);
   float fc = tNoise(fp * 4.7);
-  vec2 fuv = (fp + (vec2(fa, fb) - 0.5) * 3.4 + (fc - 0.5) * 0.7) * uGroundFxS + 0.5;
+  vec2 fuv = (fp + (vec2(fa, fb) - 0.5) * 3.4 + (fc - 0.5) * 0.7) * uGroundFxS.x + 0.5;
   vec4 gm4 = texture2D(uGroundMat, fuv);
   vec4 fx = texture2D(uGroundFx, fuv);
   // (beyond the grid lie the hills: their own grass)
@@ -95,20 +95,22 @@ export const GROUND_FX_COLOR = /* glsl */ `
   float kin = fx.r;
   float eat = smoothstep(0.0, 0.25, kin - fc * 0.75);
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.24, 0.17, 0.12), eat);
-  float thread = kin * smoothstep(0.16, 0.0, abs(kin - fc * 0.75 - 0.06));
+  float thread = kin * smoothstep(0.075, 0.0, abs(kin - fc * 0.75 - 0.05));
   // burnt: soot with pale ash lying in it, ragged at the rim
   float ch = smoothstep(0.30, 0.62, fx.b + (fc - 0.5) * 0.38 + (fa - 0.5) * 0.25);
   vec3 soot = vec3(0.020, 0.018, 0.018) + vec3(0.11, 0.105, 0.10) * smoothstep(0.62, 0.95, fc) * (0.4 + 0.6 * fb);
   diffuseColor.rgb = mix(diffuseColor.rgb, soot, ch * 0.93);
   // glowing: embers breathing in the soot, the fire's own light on the ground around it
   float breath = 0.55 + 0.45 * sin(uFxTime * 3.1 + fa * 19.0 + fb * 11.0);
-  float cracks = smoothstep(0.60, 0.80, tNoise(fp * 7.3 + fa * 3.0));
+  // (thin veins in patches, not blobs)
+  float cracks = smoothstep(0.07, 0.0, abs(tNoise(fp * 5.3 + fa * 2.0) - 0.5)) * smoothstep(0.45, 0.75, tNoise(fp * 2.1 + 11.0));
   float hot = clamp(fx.g * 1.3, 0.0, 1.0);
   float dying = clamp(fx.b * 4.0 * (1.0 - fx.b), 0.0, 1.0) * 0.35;
-  gfxGlow = vec3(1.9, 0.50, 0.06) * cracks * breath * (hot + dying)
-    + vec3(2.6, 0.72, 0.08) * thread
-    + vec3(1.0, 0.36, 0.07) * hot * hot * 0.55
-    + diffuseColor.rgb * vec3(2.3, 0.95, 0.24) * fx.a * (0.85 + 0.15 * sin(uFxTime * 11.0 + fa * 6.0));
+  gfxGlow = vec3(1.7, 0.38, 0.035) * cracks * breath * (hot + dying)
+    + vec3(1.9, 0.42, 0.035) * thread
+    + vec3(0.85, 0.24, 0.035) * hot * hot * (0.25 + 0.6 * fb)
+    + diffuseColor.rgb * vec3(1.25, 0.42, 0.07) * fx.a * (0.85 + 0.15 * sin(uFxTime * 11.0 + fa * 6.0));
+  gfxGlow *= smoothstep(-0.12, 0.10, vWorldPosT.y - uGroundFxS.y);
 }
 #endif`;
 
@@ -175,7 +177,7 @@ export class GroundState {
     groundFxUniforms.uGroundFx.value = this.tex;
     groundFxUniforms.uGroundMat.value = this.matTex;
     // (cells are GROUND_CELL wide from −size/2: the grid may reach past the map's edge)
-    groundFxUniforms.uGroundFxS.value = 1 / (this.cols * GROUND_CELL);
+    groundFxUniforms.uGroundFxS.value.set(1 / (this.cols * GROUND_CELL), map.waterLevel);
   }
 
   /** Cells burning, kindling or cooling right now. */
@@ -285,7 +287,7 @@ export class GroundState {
     active = false;
     groundFxUniforms.uGroundFx.value = EMPTY;
     groundFxUniforms.uGroundMat.value = EMPTY;
-    groundFxUniforms.uGroundFxS.value = 0;
+    groundFxUniforms.uGroundFxS.value.set(0, -1e3);
   }
 }
 

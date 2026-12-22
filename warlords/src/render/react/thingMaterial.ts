@@ -60,6 +60,10 @@ vec3 thingMove(vec3 p) {
   float ax = abs(l.x);
   float k = smoothstep(0.0, 0.35, ax) * sign(l.x);
   float an = s.x * k;
+  // what stood on her deck falls in on itself
+  float up = max(0.0, l.y - 1.0) * min(1.0, abs(s.x) * 5.0);
+  l.y -= up * 0.52;
+  l.xz += vec2(sin(l.y * 7.0 + l.z * 2.0), cos(l.y * 6.0 + l.x * 1.7)) * min(up, 1.4) * 0.16;
   l.xy = vec2(l.x * cos(an) - l.y * sin(an), l.x * sin(an) + l.y * cos(an));
   l.x += k * abs(s.x) * 0.9;
   // a bridge cut loose: it falls from the end where the ropes went, and lies in the water
@@ -110,18 +114,20 @@ const FRAGMENT = /* glsl */ `
     edge = smoothstep(-0.16, -0.01, hole);
   }
   // char creeps up from the foot
-  float ch = smoothstep(0.0, 0.30, vThing.y * 1.75 - 0.55 * max(vThingL.w, 0.0) - 0.45 * n - 0.12 * n2);
+  float ch = smoothstep(0.0, 0.30, vThing.y * 1.75 - 0.55 * max(vThingL.w, 0.0) - 0.40 * n - 0.17 * n2);
   ch = max(ch, edge);
   float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.016, 0.014, 0.014) + lum * 0.10, ch * 0.94);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.010, 0.009, 0.009) + lum * 0.20, ch * 0.95);
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.50, 0.55, 0.60), vThing.z);
   float breath = 0.6 + 0.4 * sin(uFxTime * 3.7 + n * 17.0 + vThingL.x);
-  float cracks = smoothstep(0.58, 0.74, n2) * ch;
-  thingGlow = vec3(2.1, 0.55, 0.06) * cracks * breath * vThing.x
+  // embers: specks of deep red in glowing patches
+  float patchy = smoothstep(0.46, 0.80, n2);
+  float cracks = patchy * (0.10 + 0.80 * smoothstep(0.55, 0.85, thingNoise(vThingL.xyz * 21.0))) * ch;
+  thingGlow = vec3(1.45, 0.22, 0.015) * cracks * breath * vThing.x
     + vec3(3.0, 0.95, 0.12) * edge * (0.35 + 0.65 * vThing.x)
     // the front of the char itself glows as it climbs, and the fire lights the timber round it
-    + vec3(2.4, 0.62, 0.07) * vThing.x * 4.0 * ch * (1.0 - ch) * 0.8
-    + diffuseColor.rgb * vec3(1.5, 0.62, 0.16) * vThing.x * (0.8 + 0.2 * sin(uFxTime * 12.0 + n * 5.0));
+    + vec3(1.9, 0.42, 0.04) * vThing.x * pow(4.0 * ch * (1.0 - ch), 2.0) * 0.6
+    + diffuseColor.rgb * vec3(1.3, 0.50, 0.11) * vThing.x * (0.8 + 0.2 * sin(uFxTime * 12.0 + n * 5.0));
   // what shines by itself (a lit lantern, coals): out when it is wet or broken
   if (vThingP.y > 0.5) {
     thingGlow = vColor.rgb * (1.45 + 0.12 * sin(uFxTime * 9.0) + 0.08 * sin(uFxTime * 14.3)) * (1.0 - vThing.z) * (1.0 - ch);

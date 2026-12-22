@@ -6,9 +6,9 @@
 //   0 s    a calm afternoon, the wind sets toward the river
 //   3      somebody shoots the lantern down over the dry grass
 //   4–14   the field burns down the wind, over the hay and the tent, to the reeds
-//   14–    the reeds catch, then the first boat, then one boat after the other along the chain
-//   24     the drum: a warning on the air — 28 the wind turns and the fire turns with it
-//   30–    the boats break up and go down
+//   14–    the reeds catch, at 16.5 the first boat, then one boat after the other along the chain
+//   28–    the boats break up and go down, one after the other
+//   29     the drum: a warning on the air — 33 the wind turns and the fire turns with it
 import { GROUND, GROUND_CELL, terrainHeight, type MapData, type MapThing } from '../../core/map';
 import type { EntityId, GameEvent, GameResult, InputFrame, PrivateHeroView, PublicPlayerView, ReactKind, ViewEntity, ZoneView } from '../../core/types';
 import { VF_ADS, VF_BURNING, VF_DEAD, VF_OPENED, VF_SPRINTING, VF_WET } from '../../core/types';
@@ -22,8 +22,13 @@ const TICK = 0.2;
 const WIND_1 = Math.atan2(-0.35, -0.94);
 /** 东风: from the east, toward −X and a little north */
 const WIND_2 = Math.atan2(0.96, 0.28);
-export const TURN_AT = 28;
-export const TIMELINE_END = 46;
+/** the first boat catches; the next one along a chain this much later (s) */
+const BOAT_AT = 16.5;
+const CHAIN_DELAY = 2.3;
+/** seconds a boat burns before she breaks */
+const BOAT_LIFE = 11.5;
+export const TURN_AT = 33;
+export const TIMELINE_END = 48;
 
 interface Cell {
   heat: number;
@@ -157,22 +162,22 @@ export class ReactTimeline implements ViewSource {
       }
     });
     this.once('birds', 6, () => this.react('birds', 41, 1.5, -26, { yaw: Math.PI * 0.75 }));
-    this.once('warn', 24, () => this.react('windWarn', -34, 3, -36));
-    this.once('drum2', 24.2, () => this.react('ring', -34, 2, -36));
-    this.once('drum3', 25.4, () => this.react('ring', -34, 2, -36));
+    this.once('warn', TURN_AT - 4, () => this.react('windWarn', -34, 3, -36));
+    this.once('drum2', TURN_AT - 3.8, () => this.react('ring', -34, 2, -36));
+    this.once('drum3', TURN_AT - 2.6, () => this.react('ring', -34, 2, -36));
     this.once('turn', TURN_AT, () => {
       this.wind.yaw = WIND_2;
       this.wind.speed = 8;
       this.react('windTurn', 0, 2, 0, { yaw: WIND_2 });
     });
-    this.once('rope1', 31, () => this.react('snap', 44, 1.6, RIVER - 17));
-    this.once('rope2', 33.2, () => {
+    this.once('rope1', 34, () => this.react('snap', 44, 1.6, RIVER - 17));
+    this.once('rope2', 36, () => {
       this.react('snap', 44, 1.6, RIVER - 17);
       th('bridge').e.flags |= VF_DEAD;
       this.react('collapse', 44, 1, RIVER);
     });
-    this.once('shock', 36, () => this.react('shock', 32, 0, 15));
-    if (this.t > 24 && this.t < 27.4) th('altar').e.flags |= VF_OPENED;
+    this.once('shock', 39, () => this.react('shock', 32, 0, 15));
+    if (this.t > TURN_AT - 4 && this.t < TURN_AT - 0.6) th('altar').e.flags |= VF_OPENED;
     this.spread();
     this.burnThings();
   }
@@ -254,7 +259,7 @@ export class ReactTimeline implements ViewSource {
       if (!Number.isFinite(mat.ignite)) continue;
       if (e.flags & VF_BURNING) {
         r.burn += TICK;
-        const life = t.type === 'boat' ? 13 : t.type === 'strawBoat' ? 11 : mat.fuel;
+        const life = t.type === 'boat' ? BOAT_LIFE : t.type === 'strawBoat' ? 10 : mat.fuel;
         e.hp = Math.max(0, 100 * (1 - r.burn / life));
         if (t.type === 'boat' && r.burn > life - 2.4 && !this.fired.has(`creak${t.id}`)) {
           this.fired.add(`creak${t.id}`);
@@ -279,12 +284,15 @@ export class ReactTimeline implements ViewSource {
         const d = Math.hypot(b.x - t.x, b.z - t.z);
         if (d < reach + 1.5) heat += 1;
       }
-      for (const o of this.things.values()) {
-        if (!(o.e.flags & VF_BURNING) || o.burn < 1.6) continue;
-        if (o.t.links?.includes(t.id) || t.links?.includes(o.t.id)) heat += 1.35;
-      }
-      if (heat > 0) r.heat += heat * TICK * (t.type === 'boat' ? 0.95 : 0.8);
-      if (r.heat > mat.ignite * (t.type === 'boat' ? 1 : 0.8)) {
+      if (heat > 0) r.heat += heat * TICK * 0.8;
+      // the boats keep to the script: the first from the reeds, the others from the one they are chained to
+      const boat = t.type === 'boat' || t.type === 'strawBoat';
+      let now = !boat && r.heat > mat.ignite * 0.8;
+      if (t.id === 'boat-3' && this.t >= BOAT_AT) now = true;
+      if (boat)
+        for (const o of this.things.values())
+          if (o.burn > CHAIN_DELAY && (o.t.links?.includes(t.id) || t.links?.includes(o.t.id) || (t.id === 'straw-boat' && o.t.id === 'boat-1'))) now = true;
+      if (now) {
         e.flags |= VF_BURNING;
         this.react('ignite', t.x, t.y + 0.5, t.z, { id: e.id });
       }

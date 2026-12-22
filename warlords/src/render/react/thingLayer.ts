@@ -26,7 +26,7 @@ export const SINK_TIME = 2.5;
 /** seconds a cut bridge takes to fall */
 export const BRIDGE_FALL = 1.15;
 /** points a burning thing's flames stand on */
-export const FIRE_POINTS = 16;
+export const FIRE_POINTS = 28;
 
 /** What the flags of a thing's entity mean for the eye. */
 export interface ThingLookState {
@@ -41,8 +41,8 @@ export function thingLook(e: Pick<ViewEntity, 'flags'>): ThingLookState {
 }
 
 /** seconds of fire until a thing is black / its cloth and straw are gone */
-const CHAR_TIME: Partial<Record<MapThing['type'], number>> = { boat: 14, strawBoat: 9, crate: 9, ropeBridge: 7, gate: 14, dam: 16, qin: 4, altar: 40, gong: 40, brazier: 60, waterJar: 40, oilJar: 40 };
-const AWAY_TIME: Partial<Record<MapThing['type'], number>> = { boat: 7, strawBoat: 8.5, hay: 9.5, strawMan: 7, tent: 5.5, banner: 4.5 };
+const CHAR_TIME: Partial<Record<MapThing['type'], number>> = { boat: 8.5, strawBoat: 7, crate: 9, ropeBridge: 7, gate: 14, dam: 16, qin: 4, altar: 40, gong: 40, brazier: 60, waterJar: 40, oilJar: 40 };
+const AWAY_TIME: Partial<Record<MapThing['type'], number>> = { boat: 5.5, strawBoat: 7.5, hay: 9.5, strawMan: 7, tent: 5.5, banner: 4.5 };
 /** how big its flames stand (m) */
 const FLAME: Record<MapThing['type'], number> = { boat: 1.25, strawBoat: 1.35, hay: 1.35, strawMan: 0.85, tent: 1.15, crate: 1.0, banner: 0.55, ropeBridge: 0.75, gate: 1.2, dam: 1.0, qin: 0.6, lantern: 0.42, brazier: 0.8, waterJar: 0.6, oilJar: 0.9, gong: 0.4, altar: 0.4 };
 
@@ -227,7 +227,7 @@ export class ThingLayer {
       const fire = surfacePoints(P, burns.length ? burns : l, FIRE_POINTS, i * 13 + 5, (nx, ny) => ny > -0.35, r.t.type === 'boat' ? this.water + 0.4 : -1e9);
       r.fire = r.fire.length ? mixPoints(r.fire, toLocal(fire, r.t)) : toLocal(fire, r.t);
       const straw = l.filter((x) => x.straw);
-      if (straw.length && THINGS[r.t.type].keeps) r.pins = surfacePoints(P, straw, ARROWS_PER_THING, i * 7 + 3, (_nx, ny) => Math.abs(ny) < 0.75, r.t.y + 0.25);
+      if (straw.length && THINGS[r.t.type].keeps && !r.pins?.length) r.pins = surfacePoints(P, straw, ARROWS_PER_THING, i * 7 + 3, (_nx, ny) => Math.abs(ny) < 0.75, r.t.y + 0.25);
     }
   }
 
@@ -412,7 +412,7 @@ export class ThingLayer {
           rx = rx + r.side * 0.3 * go;
           rz += 0.05 * go;
           split = 0.21 * late * late;
-          dy -= 1.2 * p * p + (b < SINK_TIME ? 0.09 * Math.sin(p * 14) * (1 - p) : 0);
+          dy -= 1.75 * p * p + (b < SINK_TIME ? 0.09 * Math.sin(p * 14) * (1 - p) : 0);
         }
         broken = 0; // (she is drawn whole, however she lies)
         s[o + T.broken] = r.brokenFor >= 0 ? 1 : 0;
@@ -645,7 +645,7 @@ function toLocal(p: Float32Array, t: MapThing): Float32Array {
     out[i * 3 + 2] = x * s + z * c;
   }
   // scattered over the thing, so that any first few of them cover it
-  const order = Array.from({ length: n }, (_, i) => (i * 7) % n);
+  const order = Array.from({ length: n }, (_, i) => (i * 11) % n);
   if (new Set(order).size !== n) return out;
   const mixed = new Float32Array(n * 3);
   order.forEach((k, i) => mixed.set(out.subarray(k * 3, k * 3 + 3), i * 3));

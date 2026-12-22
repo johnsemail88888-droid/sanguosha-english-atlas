@@ -13,7 +13,7 @@ import { PT } from '../core/textures';
 import type { QualityPreset } from '../quality';
 import type { Effects } from '../vfx/effects';
 import { HEAT_SPOTS } from '../scene/post';
-import { FlameField, SmokeField } from './fireField';
+import { FlameField, MAX_FLAMES, MAX_PUFFS, SmokeField, columnSeed } from './fireField';
 import { GroundState } from './groundState';
 import { PARTERS, Plants } from './plants';
 import { ThingLayer, type ThingRow } from './thingLayer';
@@ -149,7 +149,7 @@ export class ReactLayer {
     this.low = b <= 0.5;
     this.tongues = Math.round(2 + 4.5 * b);
     this.embers = b <= 0.3 ? 1 : b <= 0.5 ? 2 : 4;
-    this.points = Math.round(6 + 10 * b);
+    this.points = Math.round(8 + 14 * b);
     this.columns = b <= 0.3 ? 0.5 : 1;
     this.lights = p.vfxLights;
     this.plants.setDensity(b <= 0.3 ? 0.4 : b <= 0.5 ? 0.6 : b < 1 ? 0.85 : 1);
@@ -191,7 +191,7 @@ export class ReactLayer {
           if (GROUND_FIRE.has(e.sub)) {
             ground.mark(e);
             const c = ground.cellAt(e.x, e.z);
-            if (c >= 0 && Number.isNaN(this.cellY[c])) this.cellY[c] = Math.max(terrainHeight(this.map, e.x, e.z), e.y > terrainHeight(this.map, e.x, e.z) + 0.6 ? e.y : -1e9);
+            if (c >= 0 && Number.isNaN(this.cellY[c])) this.cellY[c] = Math.max(this.surface(e.x, e.z), e.y > terrainHeight(this.map, e.x, e.z) + 0.6 ? e.y : -1e9);
           } else if (CLOUDS.has(e.sub)) this.cloud(e);
           break;
         case 'hero':
@@ -212,9 +212,10 @@ export class ReactLayer {
     for (const h of this.heat) h.w = 0;
     this.flames.begin();
     this.smoke.begin();
-    this.burnGround(cam, dt);
-    this.burnThings(cam);
     this.drawClouds();
+    // (boats and tents first: the field takes what is left of the buffers)
+    this.burnThings(cam);
+    this.burnGround(cam, dt);
     this.flames.end();
     this.smoke.sort(cam);
     this.smoke.end();
@@ -248,10 +249,43 @@ export class ReactLayer {
     this.heat[worst].set(x, y, z, strength);
   }
 
+  /** How much of a fire at (x, y, z) the steam and smoke clouds between it and the eye hide (0..0.95): the
+   *  flames are one draw after the smoke, so they are dimmed here instead of sorted. */
+  private veil(x: number, y: number, z: number, cam: THREE.Vector3): number {
+    const c = this.clouds;
+    const dx = x - cam.x;
+    const dy = y - cam.y;
+    const dz = z - cam.z;
+    const dd = dx * dx + dy * dy + dz * dz + 1e-3;
+    let v = 0;
+    for (let k = 0; k < this.cloudN; k++) {
+      const o = k * 7;
+      const r = c[o + 3];
+      const ex = c[o] - cam.x;
+      const ey = c[o + 1] + r * 0.45 - cam.y;
+      const ez = c[o + 2] - cam.z;
+      const t = (ex * dx + ey * dy + ez * dz) / dd;
+      if (t <= 0 || t >= 1) continue;
+      const m = Math.sqrt((ex - dx * t) ** 2 + (ey - dy * t) ** 2 + (ez - dz * t) ** 2) / r;
+      if (m < 1.1) v = Math.max(v, Math.min(1, (1.1 - m) * 2) * c[o + 4]);
+    }
+    return v * 0.95;
+  }
+
+  /** ground, or the water over it (reeds stand and burn in the shallows) */
+  private surface(x: number, z: number): number {
+    return Math.max(terrainHeight(this.map, x, z), this.map.waterLevel);
+  }
+
   private burnGround(cam: THREE.Vector3, dt: number): void {
     const g = this.ground;
     const half = this.map.size / 2;
     const n = g.liveCount;
+    // sprites left for each burning cell: the front thins evenly instead of missing at one end
+    const room = Math.max(3, Math.floor((MAX_FLAMES - this.flames.count) / Math.max(1, n)) - 2);
+    const tongues = Math.min(this.tongues, Math.ceil(room * 0.65));
+    const embers = Math.min(this.embers, Math.max(0, room - tongues));
+    const puffs = this.low ? 1 : Math.max(1, Math.min(3, Math.floor((MAX_PUFFS - this.smoke.count - 60 - this.cloudN * PUFFS_PER_CLOUD) / Math.max(1, n))));
     for (let k = 0; k < n; k++) {
       const i = g.liveCell(k);
       const heat = g.heat[i];
@@ -259,15 +293,15 @@ export class ReactLayer {
       const cx = -half + ((i % g.cols) + 0.5) * GROUND_CELL;
       const cz = -half + (((i / g.cols) | 0) + 0.5) * GROUND_CELL;
       let y = this.cellY[i];
-      if (Number.isNaN(y)) y = this.cellY[i] = terrainHeight(this.map, cx, cz);
+      if (Number.isNaN(y)) y = this.cellY[i] = this.surface(cx, cz);
       const b = BURNS[GROUND[g.mat[i]]] ?? BURNS.none;
-      const deck = y > terrainHeight(this.map, cx, cz) + 0.5;
+      const deck = y > this.surface(cx, cz) + 0.5;
       if (kin > 0.04) {
         // three thin threads of smoke say: here, next
         for (let q = 0; q < 3; q++) {
           const x = cx + (hash(i, q) - 0.5) * 2.4;
           const z = cz + (hash(i, q + 9) - 0.5) * 2.4;
-          this.smoke.wisp(x, deck ? y : terrainHeight(this.map, x, z), z, 0.85, hash(i, q + 20), 0.62 * kin, 0.5);
+          this.smoke.wisp(x, deck ? y : this.surface(x, z), z, 0.85, hash(i, q + 20), 0.62 * kin, 0.5);
         }
       }
       if (heat > 0.6) this.wasHot[i] = 1;
@@ -281,6 +315,7 @@ export class ReactLayer {
       const d = Math.sqrt((cx - cam.x) ** 2 + (y - cam.y) ** 2 + (cz - cam.z) ** 2);
       const far = d > 60;
       const h = b.h * (0.75 + 0.35 * hash(i, 3));
+      const veil = this.veil(cx, y + 0.6, cz, cam);
       // two low walls across the wind, long enough to join the neighbours', and tall tongues among them
       const w = this.wind.sample(cx, cz, W);
       for (let q = 0; q < 2; q++) {
@@ -288,18 +323,18 @@ export class ReactLayer {
         const j = (hash(i, q + 30) - 0.5) * 1.0;
         const x = cx + w.dx * s - w.dz * j;
         const z = cz + w.dz * s + w.dx * j;
-        this.flames.sheet(x, deck ? y : terrainHeight(this.map, x, z), z, 1.0 + 0.32 * h, hash(i, q + 40), heat);
+        this.flames.sheet(x, deck ? y : this.surface(x, z), z, 1.0 + 0.32 * h, hash(i, q + 40), heat, veil);
       }
-      const t = far ? Math.ceil(this.tongues / 2) : this.tongues;
+      const t = far ? Math.ceil(tongues / 2) : tongues;
       for (let q = 0; q < t; q++) {
         const x = cx + (hash(i, q + 50) - 0.5) * 3.1;
         const z = cz + (hash(i, q + 70) - 0.5) * 3.1;
-        this.flames.tongue(x, deck ? y : terrainHeight(this.map, x, z), z, h * (0.62 + 0.75 * hash(i, q + 90)) * (far ? 1.35 : 1), hash(i, q + 110), heat);
+        this.flames.tongue(x, deck ? y : this.surface(x, z), z, h * (0.62 + 0.75 * hash(i, q + 90)) * (far ? 1.35 : 1), hash(i, q + 110), heat, veil);
       }
-      if (!far) for (let q = 0; q < this.embers; q++) this.flames.ember(cx + (hash(i, q + 130) - 0.5) * 2.6, y, cz + (hash(i, q + 140) - 0.5) * 2.6, 1 + h * 0.5, hash(i, q + 150), heat, hash(i, q + 160));
+      if (!far) for (let q = 0; q < embers; q++) this.flames.ember(cx + (hash(i, q + 130) - 0.5) * 2.6, y, cz + (hash(i, q + 140) - 0.5) * 2.6, 1 + h * 0.5, hash(i, q + 150), heat, hash(i, q + 160));
       if (hash(i, 5) < b.smoke * 1.6 * this.columns) {
-        this.smoke.column(cx, y + h * 0.7, cz, 1.25 + 0.6 * b.smoke, hash(i, 170), 0.42 * heat * (0.5 + b.smoke), 0.12);
-        if (b.smoke > 0.7) this.smoke.column(cx + 0.8, y + h * 0.5, cz - 0.6, 1.7, hash(i, 171), 0.45 * heat, 0.08);
+        for (let q = 0; q < puffs; q++) this.smoke.column(cx + (hash(i, q + 174) - 0.5) * 2, y + h * 0.7, cz, 1.7 + 0.7 * b.smoke, columnSeed(q, puffs, hash(i, 170), hash(i, 172)), 0.62 * heat * (0.45 + 0.6 * b.smoke), 0.14);
+        if (b.smoke > 0.7) this.smoke.column(cx + 0.8, y + h * 0.5, cz - 0.6, 1.9, hash(i, 171), 0.9 * heat, 0.06);
       }
       this.shine(cx, y + h * 0.6, cz, heat * 0.55, cam);
     }
@@ -346,8 +381,9 @@ export class ReactLayer {
         this.things.firePoint(r, k, _a);
         if (_a.y < this.map.waterLevel + 0.05 && this.overWater(_a.x, _a.z)) continue;
         const s = size * (0.6 + 0.75 * hash(r.i, k + 40));
-        this.flames.tongue(_a.x, _a.y - 0.08, _a.z, s, hash(r.i, k + 60), r.burn);
-        if (k % 3 === 0 && !dead) this.flames.sheet(_a.x, _a.y - 0.1, _a.z, s * 0.8, hash(r.i, k + 80), r.burn * 0.9);
+        const veil = this.veil(_a.x, _a.y, _a.z, cam);
+        this.flames.tongue(_a.x, _a.y - 0.08, _a.z, s, hash(r.i, k + 60), r.burn, veil);
+        if (k % 3 === 0 && !dead) this.flames.sheet(_a.x, _a.y - 0.1, _a.z, s * 0.8, hash(r.i, k + 80), r.burn * 0.9, veil);
         if (k < this.embers * 2) this.flames.ember(_a.x, _a.y, _a.z, 0.9 + size * 0.5, hash(r.i, k + 100), r.burn, hash(r.i, k + 120));
         top = Math.max(top, _a.y);
         sx += _a.x;
@@ -363,9 +399,9 @@ export class ReactLayer {
         sz /= lit2;
       }
       // one great column from the middle of it
-      const cols = Math.round((r.t.sx > 8 ? 9 : r.t.sx > 2 ? 5 : 3) * (this.low ? 0.6 : 1));
+      const cols = Math.round((r.t.sx > 8 ? 16 : r.t.sx > 2 ? 8 : 3) * (this.low ? 0.6 : 1));
       for (let k = 0; k < cols; k++)
-        this.smoke.column(sx + (hash(r.i, k + 140) - 0.5) * r.t.sx * 0.45, (top + r.t.y) / 2, sz + (hash(r.i, k + 150) - 0.5) * r.t.sz * 0.5, 0.9 + size * 0.9, hash(r.i, k + 160), (dead ? 0.42 : 0.6) * Math.min(1, r.burn * 1.4) * (0.5 + 0.5 * run), dead ? 0.35 : 0.05);
+        this.smoke.column(sx + (hash(r.i, k + 140) - 0.5) * r.t.sx * 0.45, (top + r.t.y) / 2, sz + (hash(r.i, k + 150) - 0.5) * r.t.sz * 0.5, 0.9 + size * 0.9, columnSeed(k, cols, hash(r.i, k + 160), hash(r.i, 159)), (dead ? 0.6 : 0.95) * Math.min(1, r.burn * 1.4) * (0.5 + 0.5 * run), dead ? 0.35 : 0.05);
       if (!dead) this.shine(sx, (top + r.t.y) / 2 + 0.4, sz, r.burn * Math.min(1, 0.35 + size * 0.5) * run, cam);
       if (!dead && r.t.type !== 'boat' && r.t.type !== 'strawBoat' && r.t.type !== 'ropeBridge' && r.burnt > 2) this.ground.scorch(r.t.x, r.t.z, Math.min(1, r.char * 1.2));
     }
@@ -400,7 +436,7 @@ export class ReactLayer {
         const a = q * 2.399963 + id;
         const d = r * 0.72 * Math.sqrt((q + 0.5) / n);
         const up = r * (0.28 + 0.62 * hash(id, q)) * (1 - 0.45 * (d / r) ** 2);
-        this.smoke.cloud(c[o] + Math.cos(a) * d, c[o + 1] + up * 0.8, c[o + 2] + Math.sin(a) * d, r * (0.95 + 0.4 * hash(id, q + 20)), hash(id, q + 40), 0.82 * c[o + 4], c[o + 5]);
+        this.smoke.cloud(c[o] + Math.cos(a) * d, c[o + 1] + up * 0.8, c[o + 2] + Math.sin(a) * d, r * (0.95 + 0.4 * hash(id, q + 20)), hash(id, q + 40), (c[o + 5] > 0.9 ? 0.5 : 0.8) * c[o + 4], c[o + 5]);
       }
     }
   }

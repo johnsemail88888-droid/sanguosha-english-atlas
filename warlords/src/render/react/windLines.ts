@@ -1,4 +1,4 @@
-// The wind itself, made visible: a dozen long thin brush strokes that swim past on it — a curl now and then —
+// The wind itself, made visible: a dozen long thin brush strokes that swim past on it,
 // faint in a breeze, thick and fast in a gale and along a gust front; and birds that go up when something
 // frightens them out of the bamboo. Both live in the vertex shader; one small draw each.
 import * as THREE from 'three';
@@ -29,15 +29,13 @@ void main() {
   c.y = cameraPosition.y - 2.2 + h.y * 4.2;
   vec4 w = windAt(c.xz);
   float s = aAt.x;
-  float len = 4.5 + 4.0 * w.z;
+  float len = 3.0 + 2.6 * w.z;
   float head = (f * 1.5 - 0.25) * len * 1.7;
   float at = head - (1.0 - s) * len;
   vec2 side = vec2(-w.y, w.x);
-  // a wave along it, and on some a loop at the head
-  float loop = step(0.62, h.x) * smoothstep(0.55, 1.0, s) * 6.283 * (h.z > 0.5 ? 1.0 : -1.0);
   vec3 q = c;
-  q.xz += w.xy * (at + 0.55 * sin(loop)) + side * 0.35 * sin(at * 0.55 + h.z * 6.0);
-  q.y += 0.18 * sin(at * 0.8 + h.x * 9.0) + 0.55 * (1.0 - cos(loop)) * step(0.01, abs(loop));
+  q.xz += w.xy * at + side * 0.35 * sin(at * 0.55 + h.z * 6.0);
+  q.y += 0.16 * sin(at * 0.7 + h.x * 9.0) + 0.10 * sin(at * 1.5 + h.z * 5.0);
   float wide = 0.010 * sin(3.1416 * s) * (0.6 + 0.8 * min(w.z, 1.6));
   vec3 toCam = cameraPosition - q;
   float d = length(toCam);
@@ -48,7 +46,7 @@ void main() {
 }`;
 const LINE_FRAG = /* glsl */ `
 varying float vA;
-void main() { gl_FragColor = vec4(vec3(0.98, 0.95, 0.86) * vA * 0.34, vA * 0.24); }`;
+void main() { gl_FragColor = vec4(vec3(0.98, 0.95, 0.86) * vA * 0.24, vA * 0.17); }`;
 
 const BIRD_VERT = /* glsl */ `
 attribute vec2 aAt; // wing span −1..1, along the body
