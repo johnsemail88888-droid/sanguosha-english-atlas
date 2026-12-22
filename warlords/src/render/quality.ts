@@ -136,9 +136,9 @@ export const QUALITY_PRESETS: Record<Quality, QualityPreset> = {
     vfxLights: 1,
     particles: 0.5,
     grass: 0,
-    // weak devices (phones): AI-art heroes, the cheaper procedural troops / NPCs
-    glbCharacters: 'heroes',
-    charTexture: 512,
+    // phones play here: the painted heroes and soldiers too (one draw each, the simplified mesh from a few metres on)
+    glbCharacters: 'all',
+    charTexture: 1024,
     weaponTexture: 256,
     worldArt: true,
     maxFps: 0,

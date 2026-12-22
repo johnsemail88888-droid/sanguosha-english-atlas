@@ -17,10 +17,12 @@ import * as THREE from 'three';
 import { assetList, assetListSync } from '../../game/assets';
 import { MOUNT_BY_ID } from '../../data';
 import { CHARACTER_FOG_MAX, CHARACTER_INK_EDGE } from '../core/materials';
-import { applyCharacterLook, applyInkEdge } from '../core/characterLook';
+import { applyCharacterLook, applyInkEdge, applyWear } from '../core/characterLook';
 import { applySkyArtFog, skyArtFogKey } from '../core/skyArtFog';
 import { capTexture, floatAttribute, sharedGltfLoader, type GltfLoaderLike } from '../core/gltfLoader';
 import { texSizesFor, worldArtQuality } from '../core/worldArt';
+import { qualityPreset } from '../quality';
+import { refineBody } from './refine';
 import { QUAD_CALIB, measureSeatTop, mountRigMatrix, quadBones, quadSkinWeights, refineJoints, type QuadKind } from './quadrupedRig';
 
 export const mountModelPath = (kind: QuadKind): string => `assets/models/mounts/${kind}.glb`;
@@ -181,6 +183,10 @@ export interface MountTemplate {
   /** linear luminance of the painted coat */
   coatRef: number;
   regions: MountRegions;
+  /** the geometry carries baked occlusion (models/refine.ts) */
+  refined?: boolean;
+  /** the tier affords relief from the paint */
+  relief?: boolean;
   dispose(): void;
 }
 
@@ -294,6 +300,15 @@ async function buildTemplate(kind: QuadKind, seatHeight: number): Promise<MountT
     const rigged = rigMountMesh(kind, mesh, seatHeight);
     const srcMat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
     const q = worldArtQuality();
+    // smooth hide, round legs, baked occlusion — like the riders (models/refine.ts)
+    const relief = qualityPreset(q).post;
+    const refined = refineBody(rigged.geometry, relief);
+    if (refined) {
+      rigged.geometry.dispose();
+      rigged.geometry = refined.near;
+      rigged.geometry.computeBoundingBox();
+      rigged.geometry.computeBoundingSphere();
+    }
     const texture = srcMat.map ? capTexture(srcMat.map, q === 'low' || q === 'potato' ? 512 : Math.max(1024, texSizesFor(q).props)) : null;
     if (texture) texture.anisotropy = 4;
     const coatRef = coatRefOf(texture);
@@ -303,6 +318,8 @@ async function buildTemplate(kind: QuadKind, seatHeight: number): Promise<MountT
       ...rigged,
       texture,
       coatRef,
+      refined: refined !== null,
+      relief,
       dispose(): void {
         rigged.geometry.dispose();
         texture?.dispose();
@@ -430,12 +447,15 @@ if (uCoatOn + uLegOn + uBlazeOn > 0.5) {
   diffuseColor.rgb = c;
 }`;
 
+/** Tack: steel and gilt fittings, polished leather; the hide itself is cloth to the light. */
+const MOUNT_WEAR = [0.35, 0.9, 0.35] as const;
+
 /** Per-instance material of a GLB mount (coat variant, character fog clamp, fades). */
 export function mountMaterial(tpl: MountTemplate, variant: CoatVariant): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map: tpl.texture, roughness: 0.78, metalness: 0 });
   m.name = 'mountGlb';
   // fog never hides a rider's mount completely (same clamp as the character bodies)
-  m.defines = { FOG_MAX: CHARACTER_FOG_MAX.toFixed(2) };
+  m.defines = { FOG_MAX: CHARACTER_FOG_MAX.toFixed(2), ...(tpl.refined ? { LK_AO: '' } : {}) };
   const lin = (hex: string | null): THREE.Color => (hex ? new THREE.Color(hex) : new THREE.Color(1, 1, 1));
   const coat = lin(variant.coat);
   const r = tpl.regions;
@@ -470,7 +490,8 @@ export function mountMaterial(tpl: MountTemplate, variant: CoatVariant): THREE.M
       .replace('#include <map_fragment>', `#include <map_fragment>\n${FRAGMENT}`);
     applyInkEdge(shader, CHARACTER_INK_EDGE);
     applyCharacterLook(shader, 0.7);
+    applyWear(shader, MOUNT_WEAR, tpl.relief === true);
   };
-  m.customProgramCacheKey = () => `mountGlb_v3${skyArtFogKey()}`;
+  m.customProgramCacheKey = () => `mountGlb_v4${tpl.relief ? 'R' : ''}${skyArtFogKey()}`;
   return m;
 }

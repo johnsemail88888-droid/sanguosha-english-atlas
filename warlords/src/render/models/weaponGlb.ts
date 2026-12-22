@@ -332,6 +332,9 @@ export function prepareWeaponArt(id: string, cal: WeaponGlbCal, scene: THREE.Obj
   const held = cloneKeepingDefines(material);
   held.name = 'weaponArtHeld';
   held.defines = { ...held.defines, FOG_MAX: CHARACTER_FOG_MAX.toFixed(2) };
+  // steel, gilding and lacquer read from the paint, like the hands that hold it
+  held.userData.wear = [0.75, 0.9, 0.6];
+  held.userData.relief = qualityPreset(worldArtQuality()).post;
   useCharacterLook(held, 'weaponArtHeld');
   // the loader's own materials are dropped (the texture lives on in ours)
   scene.traverse((o) => {

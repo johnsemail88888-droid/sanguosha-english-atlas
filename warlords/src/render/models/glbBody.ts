@@ -188,13 +188,15 @@ export class GlbBody {
   }
 
   private far = false;
+  private close = true;
 
-  /** Far LOD (simplified index buffer, same skinning); no-op when the model has none. */
-  setLod(far: boolean): void {
-    if (far === this.far) return;
+  /** Body mesh by distance: `close` the fine one, else the file's own, `far` the simplified (same skinning). */
+  setLod(far: boolean, close = !far): void {
+    if (far === this.far && close === this.close) return;
     this.far = far;
-    const lod = this.template.lod;
-    const geo = far && lod ? lod : this.template.mesh.geometry;
+    this.close = close;
+    const { lod, mid, mesh } = this.template;
+    const geo = (far && lod) || (!close && mid) || mesh.geometry;
     this.mesh.geometry = geo;
     if (this.xray) this.xray.geometry = geo;
     this.applyWeaponLod();

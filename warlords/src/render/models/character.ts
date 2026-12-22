@@ -440,8 +440,8 @@ export class CharacterRig {
   }
 
   /** Far LOD of a GLB body (fewer triangles, same animation); ignored for procedural bodies. */
-  setLod(far: boolean): void {
-    this.glb?.setLod(far);
+  setLod(far: boolean, close = !far): void {
+    this.glb?.setLod(far, close);
   }
 
   // one-shot animation events (both animators: the GLB body may swap in mid-action)

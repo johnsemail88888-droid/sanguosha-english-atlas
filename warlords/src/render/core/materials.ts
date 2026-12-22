@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { disposeWorldArt } from './worldArt';
 import { disposeStructureMaterial } from './structureMaterial';
 import { disposeFoliageMaterials } from './foliageMaterial';
-import { applyCharacterLook, applyInkEdge } from './characterLook';
+import { applyCharacterLook, applyInkEdge, applyWear, type Wear } from './characterLook';
 import { applySkyArtFog, skyArtFogKey } from './skyArtFog';
 
 /** Uniforms shared by every animated shader (updated once per frame by the renderer). */
@@ -183,8 +183,13 @@ export function useCharacterLook(mat: THREE.Material, key: string, edge = CHARAC
     applySkyArtFog(shader, this);
     applyInkEdge(shader, edge);
     applyCharacterLook(shader);
+    const d = this.userData as { wear?: Wear; relief?: boolean };
+    if (d.wear) applyWear(shader, d.wear, d.relief === true);
   };
-  mat.customProgramCacheKey = () => `${key}${skyArtFogKey()}`;
+  mat.customProgramCacheKey = function (this: THREE.Material) {
+    const d = this.userData as { wear?: Wear; relief?: boolean };
+    return `${key}${d.wear ? (d.relief ? '_wearR' : '_wear') : ''}${skyArtFogKey()}`;
+  };
 }
 
 export function characterMaterial(): THREE.MeshStandardMaterial {
