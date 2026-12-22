@@ -142,6 +142,7 @@ describe('C3-1: charm bookkeeping', () => {
     // an outsider hurting A is still fair game for A's soldiers
     const C = hero(w, 0);
     w.recordAttack(A.id, C.id);
+    w.noteHeroHarm(C.id, A.id, 70);
     expect(w.isHostileTo(sa, C)).toBe(true);
   });
 

@@ -6,6 +6,10 @@
 //  (b) whatever the commander is shooting at / has marked / ordered to attack,
 //  (c) NPCs that are aggroed on the commander's side,
 //  (d) heroes whose *known* role is hostile to the commander's role.
+// Soldiers and turrets of a hero whose OWN role is hidden never read a role, his or anybody's: what they
+// shoot at would give their commander away (an idle 反贼's squad used to open up on the 主公 by itself).
+// For them only what the whole table can see counts (hiddenSquadHostile): his order, his mark, a feud he is
+// in (World.feud), and whoever shoots at them that is not a hero.
 // Neutral NPCs (黄巾 camps) attack heroes/troops in range; summoned NPCs attack
 // everything that is not on their summoner's side (except npcImmune heroes).
 import type { Entity, RoleId } from '../core/types';
@@ -27,6 +31,11 @@ export const SUSTAINED_HARM = 90;
  */
 export const OPENING_CALM = 60;
 const OPENING_PROVOKE = 0.5;
+/** A feud: a commander's own hand dealt a hero this much lately … (≈ 2 carbine hits) */
+export const FEUD_DEALT = 30;
+/** … or he took this much from him; and his soldiers stay in it this long (s) after */
+export const FEUD_HURT = 60;
+export const FEUD_TIME = 8;
 const LORD_SIDE: ReadonlySet<RoleId> = new Set<RoleId>(['lord', 'loyalist', 'double']);
 
 /** Role of `target` as `viewer` knows it (undefined viewer = public knowledge). */
@@ -115,6 +124,29 @@ function openingCalm(w: World, ca: Entity, bRoot: Entity): boolean {
   return w.heroHarm(bRoot.id, ca.id) < OPENING_PROVOKE && w.heroHarm(ca.id, bRoot.id) < OPENING_PROVOKE;
 }
 
+/** Does everybody at the table know what this commander is (or takes him for: the 影武者)? */
+function openRole(ca: Entity): boolean {
+  const h = ca.hero;
+  return !h || h.roleRevealed === true || h.role === 'lord' || h.role === 'double';
+}
+
+/** A unit `a` of a commander with a hidden role against hero `bRoot`'s side: the same answer whatever `ca` is. */
+function hiddenSquadHostile(w: World, a: Entity, ca: Entity, b: Entity, bRoot: Entity): boolean {
+  const now = w.time;
+  const order = ca.hero?.order;
+  if (order && order.kind === 'attack' && (order.targetId === b.id || order.targetId === bRoot.id)) return true;
+  if (b.statuses.length > 0 && hasStatusFrom(b, 'marked', ca.id, now)) return true;
+  if (charmBound(w, ca, bRoot)) return false;
+  // an ambush sprung by his shot goes for whom he shoots at (伏兵, ai/troopBrain.ts)
+  if ((a.troop?.ai.sprungUntil ?? 0) > now) {
+    const focus = w.focusOf(ca.id);
+    if (focus.id !== undefined && now - focus.at <= FOCUS_MEMORY && (focus.id === b.id || focus.id === bRoot.id)) return true;
+  }
+  if (w.feud(ca.id, bRoot.id)) return true;
+  // soldiers answer soldiers (not in the opening scuffle)
+  return b.kind !== 'hero' && !openingCalm(w, ca, bRoot) && (w.attackedRecently(a.id, b.id) || w.attackedRecently(ca.id, b.id));
+}
+
 export function isHostile(w: World, a: Entity, b: Entity): boolean {
   if (a === b || !b.alive || b.hero?.dead) return false;
   if (b.kind !== 'hero' && b.kind !== 'troop' && b.kind !== 'npc' && b.kind !== 'turret') return false;
@@ -134,6 +166,7 @@ export function isHostile(w: World, a: Entity, b: Entity): boolean {
   if (!ca) return w.attackedRecently(a.id, b.id);
 
   const bRoot = cb ?? b;
+  if (a !== ca && bRoot.hero && !openRole(ca)) return hiddenSquadHostile(w, a, ca, b, bRoot);
   // a unit ignores the hits and aim between its commander and `b`'s side when they are a charm duel
   // (C3-1), a graze between heroes on one side (C3-3) or an opening scuffle (C3-5) — orders, marks
   // and known roles still count

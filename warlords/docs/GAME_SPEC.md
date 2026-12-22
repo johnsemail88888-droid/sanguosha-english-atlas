@@ -165,7 +165,7 @@ since both crowns carry the lord's bonus), swapping in:
 
 Players may publicly claim a role at any time (T wheel: 我是忠臣 / 我是反贼 / 我是内奸 / 保护主公 /
 集火此人 / 需要桃 / 跟我来). Claims show as a small tag above the nameplate and in the scoreboard.
-Lies are allowed. Bots claim too: most bot rebels 跳反 after the opening loot (a few bluff 忠,
+Lies are allowed. Bots claim too: one bot rebel in five or so 跳反 in the first three minutes (a quarter bluff 忠,
 the rest keep quiet until the push), the 内奸 bluffs 忠. Loyalists hunt a rebel who admitted it
 and rebels stand by one who is being shot. A bot standing in for a dropped player never claims
 (or sends identity quick-chat) in his name. A bot Lord holds his post: before the endgame he

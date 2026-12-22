@@ -40,7 +40,7 @@ import { observerFor } from './observer';
 import type { ObsEvent } from './observer';
 import { registerMind } from './registry';
 import { Sight } from './sight';
-import { ElementTricks, curious, heedElements } from './elements';
+import { ElementTricks, NOTICE, curious, heedElements } from './elements';
 import type { Escape } from './elements';
 import { UNIT_KINDS, aimPointOf, dist2d, hasLineOfSight, hazardEscape, isTargetable } from './perception';
 import { RoleStrategy, clampIntoZone, pressure } from './strategy';
@@ -601,6 +601,8 @@ export class HeroBot implements BotBrain, BotView {
       if (c === this.target) s *= 1.3;
       if (bounty !== undefined && c.id === bounty) s *= 1.4;
       if (this.focus && this.focus.id === c.id) s *= 1.8;
+      // he carries this one's own arrows (还你的箭)
+      if (this.tricks.lender && this.tricks.lender.id === c.id && now < this.tricks.lender.until) s *= 1.3;
       // the rebels' push focuses ONE crown (the agreed one) and ignores soldiers when it is in reach
       if (pushing) {
         // the crown down on the ground: finish him before his escort gets a 桃 into him
@@ -1033,7 +1035,7 @@ export class HeroBot implements BotBrain, BotView {
     // step out of harmful fields (fire, storm clouds, frost) unless busy reviving
     if (this.mode !== 'revive' && now >= this.hazardAt) {
       this.hazardAt = now + 0.3;
-      this.hazardDir = hazardEscape(this.sim, self);
+      this.hazardDir = hazardEscape(this.sim, self, NOTICE[this.prof.name]);
     }
     if (this.hazardDir && this.mode !== 'revive') {
       mv = { x: mv.x * 0.3 + this.hazardDir.x, z: mv.z * 0.3 + this.hazardDir.z };

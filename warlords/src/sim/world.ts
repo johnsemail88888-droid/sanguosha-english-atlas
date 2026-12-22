@@ -63,6 +63,7 @@ import type { CameraRig } from './aim';
 import { HookDispatcher } from './hooks';
 import type { AbilityEntry } from './hooks';
 import { createBasicBot } from './ai/basicBot';
+import { reedsHide } from './ai/elements';
 import { BasicNpcBrain } from './ai/npcBrain';
 import { forgetPath } from './ai/steer';
 import { BasicTroopBrain } from './ai/troopBrain';
@@ -101,7 +102,7 @@ import { BASE_DODGE_CHARGES, DEBUFF_STATUSES, defaultModifiers } from './ext';
 export { BASE_DODGE_CHARGES } from './ext';
 import { hazardIsHarmful, hazardRuntimeFrom, updateHazards } from './hazards';
 import type { HazardRuntime } from './hazards';
-import { isHostile, knownRoleFor } from './hostility';
+import { FEUD_DEALT, FEUD_HURT, FEUD_TIME, isHostile, knownRoleFor } from './hostility';
 import './items';
 import {
   AIRDROP_FALL_TIME,
@@ -379,7 +380,7 @@ export class World implements SimExt, SimHost {
   /** victim → attacker → time of his last hit that was not a lingering effect (hitByHandRecently) */
   private handLog = new Map<EntityId, Map<EntityId, number>>();
   /** victim hero → attacker hero → decaying damage he dealt by his own hand (heroHarm) */
-  private harmLog = new Map<EntityId, Map<EntityId, { amt: number; at: number }>>();
+  private harmLog = new Map<EntityId, Map<EntityId, { amt: number; at: number; dealtAt: number; hurtAt: number }>>();
   private expiries = new Map<EntityId, number>();
   private removals = new Map<EntityId, number>();
   private turretAis = new Map<EntityId, { nextScan: number }>();
@@ -1742,7 +1743,18 @@ export class World implements SimExt, SimHost {
       m = new Map();
       this.harmLog.set(victimId, m);
     }
-    m.set(attackerId, { amt: this.heroHarm(attackerId, victimId) + amount, at: this.time });
+    const amt = this.heroHarm(attackerId, victimId) + amount;
+    const prev = m.get(attackerId);
+    m.set(attackerId, { amt, at: this.time, dealtAt: amt >= FEUD_DEALT ? this.time : (prev?.dealtAt ?? -99), hurtAt: amt >= FEUD_HURT ? this.time : (prev?.hurtAt ?? -99) });
+  }
+
+  /**
+   * Are heroes `mine` and `theirs` fighting in earnest, as `mine`'s soldiers see it: he dealt the other
+   * ≥ FEUD_DEALT by hand, or took ≥ FEUD_HURT from him, within FEUD_TIME (hostility.ts)?
+   */
+  feud(mine: EntityId, theirs: EntityId): boolean {
+    const t = Math.max(this.harmLog.get(theirs)?.get(mine)?.dealtAt ?? -99, this.harmLog.get(mine)?.get(theirs)?.hurtAt ?? -99);
+    return this.time - t <= FEUD_TIME;
   }
 
   /**
@@ -2050,9 +2062,14 @@ export class World implements SimExt, SimHost {
 
   canSee(viewer: Entity, e: Entity): boolean {
     if (viewer === e) return true;
-    if (!findStatus(e, 'stealth', this.time)) return true;
+    if (!findStatus(e, 'stealth', this.time)) return this.react === null || !reedsHide(this, viewer, e);
     if (this.isOwnSide(viewer, e) || revealedTo(e, viewer.id, this.time)) return true;
     return dist3(viewer.pos, e.pos) <= 6;
+  }
+
+  /** seconds since this unit last fired (Infinity: never) */
+  sinceFired(e: Entity): number {
+    return this.time - (e.hero ? (this.heroRt(e.id)?.lastFireAt ?? -Infinity) : ((e.troop?.ai ?? e.npc?.ai)?.lastShot ?? -Infinity));
   }
 
   // ── sides & roles ───────────────────────────────────────────────────────

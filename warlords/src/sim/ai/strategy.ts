@@ -144,9 +144,14 @@ const RESTLESS_AFTER = 40;
 const LORD_POST_R = 34;
 /** the lord keeps with the believed-loyal heroes this close to him (a loyalist off hunting is not followed) */
 const LORD_FRIEND_R = 45;
-/** rebels' claim temperaments (COMBAT-4): share that bluff 忠 / that 跳反 early (the rest keep quiet until the push) */
-const REBEL_BLUFF = 0.15;
-const REBEL_EARLY = 0.6;
+/**
+ * rebels' claim temperaments (COMBAT-4): share that bluff 忠 / that 跳反 early / that shout 「我是反贼」 when a
+ * stranger shoots them (the rest keep quiet until the push). Most used to admit it by 3:00, always
+ * truthfully: there was nothing left to guess.
+ */
+const REBEL_BLUFF = 0.25;
+const REBEL_EARLY = 0.1;
+const REBEL_SHOUT = 0.3;
 /** a 跟我来 heard this long ago (s) still counts as the push call */
 const CALL_MEMORY = STAGE_TIME + 5;
 
@@ -1575,7 +1580,7 @@ export class RoleStrategy {
       if (h.claim) this.claimed = 1;
     }
     // 「别打，我是反贼！」 — shot by a stranger who may well be a fellow rebel: say so before it is a civil war
-    if (v.role === 'rebel' && !this.standIn && this.rebelClaim !== 'bluff' && h.claim === null && now > 60 && now >= this.shoutCheckAt) {
+    if (v.role === 'rebel' && !this.standIn && this.rebelClaim !== 'bluff' && this.claimEagerness < REBEL_SHOUT && h.claim === null && now > 60 && now >= this.shoutCheckAt) {
       this.shoutCheckAt = now + 0.4;
       for (const x of sim.heroes()) {
         if (x === self || !x.hero || x.hero.dead || wearsCrown(sim, x) || x.hero.claim === 'loyalist' || roleKnownTo(sim, self, x) !== undefined) continue;

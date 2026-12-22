@@ -288,8 +288,10 @@ export interface SimExt extends SimApi {
    * per-tick path budget is spent (callers retry later).
    */
   findPath(from: Vec3, to: Vec3, requesterId?: EntityId): Vec3[] | null;
-  /** is `e` visible to `viewer` (stealth beyond 6 m hides it unless revealed) */
+  /** is `e` visible to `viewer` (stealth beyond 6 m hides it unless revealed; so do standing reeds: ai/elements.ts reedsHide) */
   canSee(viewer: Entity, e: Entity): boolean;
+  /** seconds since this unit last fired (Infinity: never) */
+  sinceFired(e: Entity): number;
   /** lineOfSight for eyes: smoke and steam block it too */
   sightLine(a: Vec3, b: Vec3): boolean;
   /** the elements and the map's things (null on a map without them) */

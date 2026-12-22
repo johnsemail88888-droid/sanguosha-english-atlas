@@ -66,23 +66,30 @@ describe('squads (带兵)', () => {
     stepN(w, 90);
     expect(rebel.hp).toBe(rebel.maxHp);
     expect(loyal.hp).toBe(loyal.maxHp);
-    // the rebel shoots the loyalist once → the loyalist's squad engages the rebel
+    // one stray bullet is no fight; shot in earnest, the loyalist's squad engages the rebel
     w.dealDamage({ targetId: loyal.id, sourceId: rebel.id, amount: 1, type: 'normal', weaponId: 'pistol' });
+    expect(w.isHostileTo(w.get(loyal.hero!.squad[0])!, rebel)).toBe(false);
+    w.dealDamage({ targetId: loyal.id, sourceId: rebel.id, amount: 70, type: 'normal', weaponId: 'pistol' });
     expect(w.isHostileTo(w.get(loyal.hero!.squad[0])!, rebel)).toBe(true);
     stepN(w, 120);
     expect(rebel.hp).toBeLessThan(rebel.maxHp);
   });
 
-  it("rebel troops know the lord is public and engage him", () => {
+  it('soldiers never read a hidden card, their own commander’s included; an open one they act on', () => {
     const w = makeWorld(STD5, { squads: true });
     spread(w, STD5);
     const lord = hero(w, 0);
     const rebel = hero(w, 2);
     const trooper = w.get(rebel.hero!.squad[0])!;
     const loyalTroop = w.get(hero(w, 1).hero!.squad[0])!;
-    expect(w.isHostileTo(trooper, lord)).toBe(true);
+    const lordTroop = w.get(lord.hero!.squad[0])!;
+    expect(w.isHostileTo(trooper, lord)).toBe(false); // (it would tell on him)
     expect(w.isHostileTo(loyalTroop, lord)).toBe(false);
-    expect(w.isHostileTo(loyalTroop, rebel)).toBe(false); // hidden role
+    expect(w.isHostileTo(loyalTroop, rebel)).toBe(false);
+    rebel.hero!.roleRevealed = true;
+    expect(w.isHostileTo(trooper, lord)).toBe(true);
+    expect(w.isHostileTo(lordTroop, rebel)).toBe(true);
+    expect(w.isHostileTo(loyalTroop, rebel)).toBe(false); // the 忠臣 is still hidden
     expect(w.isHostileTo(trooper, hero(w, 1))).toBe(false);
   });
 
@@ -166,7 +173,7 @@ describe('NPCs and turrets', () => {
     const turret = w.spawnTurret(owner.id, { x: 0, y: 0, z: 25 }, 'muniu', 'turret_smg', 4, 200);
     stepN(w, 60);
     expect(enemy.hp).toBe(enemy.maxHp);
-    w.dealDamage({ targetId: owner.id, sourceId: enemy.id, amount: 1, type: 'normal' });
+    w.dealDamage({ targetId: owner.id, sourceId: enemy.id, amount: 70, type: 'normal' });
     stepN(w, 60);
     expect(enemy.hp).toBeLessThan(enemy.maxHp);
     expect(neutral.hp).toBe(neutral.maxHp);

@@ -205,6 +205,7 @@ export function viewEntity(w: World, e: Entity): ViewEntity {
   } else if (e.troop) {
     v.weapon = troopDef(e.troop.troopType).weapon;
     if (e.troop.reloadUntil > now) v.flags |= VF_RELOADING;
+    if ((e.troop.ai.low ?? 0) > 0) v.flags |= VF_OPENED;
     if (now - (e.troop.ai.lastShot ?? -9) <= FIRING_FLAG_TIME) v.flags |= VF_FIRING;
   } else if (e.npc) {
     v.weapon = troopDef(e.npc.npcType).weapon;
