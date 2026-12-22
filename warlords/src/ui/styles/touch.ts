@@ -17,6 +17,8 @@ export const TOUCH_CSS = /* css */ `
    the fire button further in, where the thumbs rest */
 @media (min-width: 800px) and (max-height: 500px) {
   .sg-hud.touch, .sg-touch, .hud-scopebtn { --b: clamp(44px, 13.2vmin, 60px); --stick-x: clamp(70px, 18vmin, 90px); --stick-h: clamp(80px, 24vmin, 110px); }
+  /* (an app bar over the top: the map ends above the aim button) */
+  .sg-hud.touch, .sg-touch { --mm: min(${u(210)}, 100vh - var(--t0) - var(--sb) - ${b(4.12)} - 4px); }
 }
 /* the same phone inside a page with its own bars (≈ 300 px left): the map gives way to the buttons */
 @media (max-height: 345px) {
@@ -36,10 +38,13 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud.touch .hud-chat { top: calc(var(--t0) + 92px); left: calc(${b(1.65)} + var(--sx)); max-width: 34vw; }
 .sg-hud.touch .hud-chat.open { left: calc(${u(16)} + var(--sx)); max-width: 44vw; }
 .sg-hud.touch .hud-feed { right: calc(var(--mm) + ${u(40)} + var(--sx)); top: calc(var(--t0) + 50px); max-width: 34vw; }
-@media (min-width: 901px) { .sg-hud.touch .hud-feed { top: var(--t0); max-width: min(30vw, calc(50vw - ${u(250)} - var(--sx) - 92px)); } }
+/* (from 761 px on it also keeps left of the eye, which stands beside the map) */
+@media (min-width: 761px) { .sg-hud.touch .hud-feed { --fr: calc(var(--mm) + ${u(16)} + 12px + ${b(0.86)}); right: calc(var(--fr) + var(--sx)); max-width: calc(50vw - var(--fr) - var(--sx)); } }
+@media (min-width: 901px) and (min-height: 501px) { .sg-hud.touch .hud-feed { top: var(--t0); max-width: min(30vw, calc(50vw - var(--fr) - var(--sx) - 92px)); } }
 .sg-hud.touch.loot-open .hud-feed .kf:nth-last-child(n + 3) { display: none; }
-/* phones: two lines end above the eye */
-@media (max-width: 900px) { .sg-hud.touch .hud-feed .kf:nth-last-child(n + 3) { display: none; } }
+/* phones: two lines, one while the pickup list is up */
+@media (min-width: 761px) and (max-height: 500px) { .sg-hud.touch.loot-open .hud-feed .kf:nth-last-child(n + 2) { display: none; } }
+@media (max-width: 900px), (max-height: 500px) { .sg-hud.touch .hud-feed .kf:nth-last-child(n + 3) { display: none; } }
 /* first-ready skill tips: over the vitals, short of the skill buttons */
 .sg-hud.touch .hud-sktips { bottom: calc(${b(0.95)} + 62px + var(--sb)); }
 .sg-hud.touch .hud-sktips .tip { max-width: calc(100vw - 2 * var(--sx) - ${b(9)}); overflow: hidden; white-space: nowrap; }
@@ -145,6 +150,12 @@ export const TOUCH_CSS = /* css */ `
 /* under the minimap's shoulder: the eye (free look), the view switch beside it */
 .sg-touch .eye { right: calc(var(--mm) + ${u(16)} + 4px); top: calc(var(--t0) + var(--mm) * 0.71); width: ${b(0.86)}; height: ${b(0.86)}; }
 .sg-touch .viewb { right: calc(var(--mm) + ${u(16)} + 10px + ${b(0.86)}); top: calc(var(--t0) + var(--mm) * 0.75); width: ${b(0.72)}; height: ${b(0.72)}; opacity: 0.8; }
+/* wider phones: both in a column beside the map, clear of 互动 and the pickup list */
+@media (min-width: 761px) {
+  .sg-touch .viewb { right: calc(var(--mm) + ${u(16)} + 4px + ${b(0.07)}); top: var(--t0); }
+  .sg-touch .eye { top: calc(var(--t0) + ${b(0.72)} + 6px); }
+}
+@media (min-width: 761px) and (max-height: 345px) { .sg-touch .eye { top: var(--t0); } }
 /* left hand: the second fire button over the stick, the squad's order and the marker beside it */
 .sg-touch .fire-l { width: ${b(1.2)}; height: ${b(1.2)}; left: ${b(0.2)}; top: calc(100% - var(--stick-h) - 64px - ${b(1.2)}); background: rgba(150, 30, 20, 0.42); border-color: #ffb08a; }
 .sg-touch .order { left: ${b(1.65)}; top: calc(100% - var(--stick-h) - 64px - ${b(0.86)}); width: ${b(0.86)}; height: ${b(0.86)}; background: rgba(46, 139, 87, 0.45); }
