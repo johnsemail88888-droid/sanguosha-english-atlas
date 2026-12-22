@@ -461,6 +461,11 @@ export class CharacterRig {
     this.animator.hit();
     this.glb?.animator.hit();
   }
+  /** Shot: `dx, dz` = the way the round flew, in his frame (x right, z forward); `scale` 0..1 (your own body less). */
+  hitFrom(dx: number, dz: number, damage: number, head: boolean, scale = 1): void {
+    this.animator.hitFrom(dx, dz, damage, head, scale);
+    this.glb?.animator.hitFrom(dx, dz, damage, head, scale);
+  }
 
   /** Translucent shimmer (stealth seen by yourself / your squad). */
   setStealth(on: boolean): void {

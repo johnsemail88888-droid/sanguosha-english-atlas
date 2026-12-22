@@ -196,9 +196,21 @@ export class CharacterView {
   onCast(): void {
     this.rig.cast();
   }
-  onHit(): void {
-    this.rig.hit();
+  /**
+   * He was hurt. `dir`: the way the round (or the blast) flew, world space — the body is thrown that
+   * way; without one (fire, the zone) he only flinches.
+   */
+  onHit(dir?: { x: number; z: number } | null, damage = 20, head = false, local = false): void {
     this.hitFlash = 0.14;
+    if (!dir || Math.abs(dir.x) + Math.abs(dir.z) < 1e-4) {
+      this.rig.hit();
+      return;
+    }
+    // forward(yaw) = (−sin, −cos), right(yaw) = (cos, −sin)
+    const s = Math.sin(this.yaw);
+    const c = Math.cos(this.yaw);
+    // (your own hero stands in the middle of your picture: a third of it is enough; the aim is never touched)
+    this.rig.hitFrom(dir.x * c - dir.z * s, -dir.x * s - dir.z * c, damage, head, local ? 0.35 : 1);
   }
   say(text: string, until: number): void {
     this.bubble = { text, until };
