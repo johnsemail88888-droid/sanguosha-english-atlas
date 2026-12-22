@@ -35,7 +35,8 @@ export const TOUCH_CSS = /* css */ `
 .sg-hud.touch { --iw: calc(var(--b) * 2.8 + 12px); --gw: calc(var(--b) * 3.3 + 5px); --barw: calc(var(--iw) + var(--gw) + 8px); }
 .sg-hud.touch .hud-left { left: calc(var(--sx) + max(var(--stick-x) + 62px, min(50% - var(--sx) - var(--barw) / 2, 100% - 2 * var(--sx) - ${b(4.72)} - var(--barw)))); transform: none; bottom: calc(${b(0.95)} + 14px + var(--sb)); }
 .sg-hud.touch .hud-vitals { width: var(--barw); }
-.sg-hud.touch .hud-pickups { left: calc(var(--stick-x) + 68px + var(--sx)); bottom: calc(var(--stick-top) + 6px + var(--sb)); }
+/* pickup lines: right of the marker button, short of the crosshair */
+.sg-hud.touch .hud-pickups { left: calc(${b(3.56)} + var(--sx)); max-width: calc(50% - ${b(3.56)} - var(--sx) - 32px); bottom: calc(var(--stick-top) + 6px + var(--sb)); }
 .sg-hud.touch .hud-overlay-slot.score { padding-left: calc(8px + var(--sx)); padding-right: calc(${b(3.3)} + var(--sx)); }
 /* a row of the pickup list says it already */
 .sg-hud.touch.loot-open .hud-interact { display: none; }
