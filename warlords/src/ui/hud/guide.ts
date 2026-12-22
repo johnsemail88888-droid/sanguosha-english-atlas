@@ -70,14 +70,12 @@ interface GuideLine {
   en: string;
   /** a shorter line for the touch card (it shares a phone screen with the controls) */
   touchZh?: string;
-  /** on touch the line tells of something else, said in the text alone (no button cap) */
-  touchOther?: boolean;
   touchEn?: string;
 }
 
 const LINES: readonly GuideLine[] = [
-  { keys: ['Tab'], touch: 'score', zh: '战况：谁活着、谁跳了什么身份', en: 'Scoreboard: who is alive, who claimed what', touchOther: true, touchZh: '技能：按住瞄准，松手放出，拖到取消就不放', touchEn: 'Skills: hold to aim, let go to cast' },
-  { keys: ['M'], touch: 'map', zh: '战场地图：烽火圈、下一圈、天降锦囊', en: 'Battle map: the zone, the next circle, airdrops', touchOther: true, touchZh: '自动跑：再往上推到小人图标，松手', touchEn: 'Auto-run: push on up to the runner, let go' },
+  { keys: ['Tab'], touch: 'score', zh: '战况：谁活着、谁跳了什么身份', en: 'Scoreboard: who is alive, who claimed what', touchEn: 'Scoreboard: who lives, who claimed what' },
+  { keys: ['M'], touch: 'map', zh: '战场地图：烽火圈、下一圈、天降锦囊', en: 'Battle map: the zone, the next circle, airdrops', touchZh: '地图：烽火圈、下一圈、天降锦囊', touchEn: 'Map: the zone, next circle, airdrops' },
   { keys: ['T'], touch: 'wheel', zh: '跳身份 / 快捷喊话轮盘', en: 'Claim a role / quick-chat wheel', touchEn: 'Claim a role / quick chat' },
   { keys: ['Shift'], zh: '冲刺（触屏：摇杆推到底）', en: 'Sprint (touch: push the stick all the way)', touchZh: '冲刺：摇杆推到底', touchEn: 'Sprint: push the stick all the way' },
   { keys: ['Ctrl'], touch: 'dodge', zh: '闪避翻滚，短暂无敌（2 次充能）', en: 'Dodge roll with brief invulnerability (2 charges)', touchEn: 'Roll: brief invulnerability, 2 charges' },
@@ -88,7 +86,7 @@ const LINES: readonly GuideLine[] = [
 export function guideLines(touch: boolean, lang: 'zh' | 'en'): { touch?: TouchKey; keys: string[]; text: string }[] {
   return LINES.map((l) => ({
     keys: l.keys,
-    touch: touch && l.touchOther ? undefined : l.touch,
+    touch: l.touch,
     text: lang === 'en' ? (touch && l.touchEn) || l.en : (touch && l.touchZh) || l.zh,
   }));
 }
