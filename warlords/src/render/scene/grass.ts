@@ -369,9 +369,9 @@ export class GrassField {
           bare = Math.max(sp[0] * 1.2 + edge * 0.95, sp[1] * 1.25 + edge * 0.55, sp[2] + edge * 0.6);
           dry = sp[3];
           // the crown of a country road keeps a low mane of grass between the ruts
-          if (bake && sp[0] > 0.6 && sp[1] < 0.2 && groundMapAt(bake, x, z, 3) * ROAD_LATERAL_M + edge * 0.7 < 0.4 && edge > 0) bare = Math.min(bare, 0.45);
+          if (bake && sp[0] > 0.6 && sp[1] < 0.2 && groundMapAt(bake, x, z, 3) * ROAD_LATERAL_M + edge * 0.7 < 0.35 && edge > 0.12) bare = Math.min(bare, 0.4);
         }
-        if (bare > 0.3 + h0 * 0.3) continue;
+        if (bare > 0.22 + h0 * 0.2) continue;
         if (this.pick.pointInCollider(x, y + 0.2, z)) continue;
         if (art) {
           // the ground shader's own grass colour at this spot
