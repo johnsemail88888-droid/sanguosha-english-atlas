@@ -741,6 +741,13 @@ export interface MatchSettings {
   mapSeed: number;
   friendlyFire: boolean;
   troopsPerHero: number; // base squad size (lord +2)
+  /**
+   * 明阵营 (sim/openBattle.ts): no hidden roles. The lord's side (吴) against the rebels (魏), everybody's
+   * role public; the fallen come back; most knock-outs after OPEN_TIME s win. No zone, no airdrops.
+   */
+  open?: boolean;
+  /** …and nobody shoots back: the enemy stands about unarmed (free practice) */
+  passive?: boolean;
 }
 
 export const defaultSettings = (): MatchSettings => ({

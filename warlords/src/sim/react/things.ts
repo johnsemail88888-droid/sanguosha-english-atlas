@@ -11,7 +11,7 @@ import type { CollisionWorld } from '../physics';
 
 /** Things that are built like an existing prop (same mesh proportions, same volumes). */
 export const THING_AS_PROP: Partial<Record<MapThing['type'], { type: PropType; variant: number }>> = {
-  boat: { type: 'ship', variant: 1 },
+  boat: { type: 'ship', variant: 3 },
   strawBoat: { type: 'ship', variant: 2 },
   crate: { type: 'crateStack', variant: 0 },
   tent: { type: 'tent', variant: 0 },

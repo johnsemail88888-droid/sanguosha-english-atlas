@@ -8,6 +8,7 @@ import { h, setClass, setText } from '../dom';
 import { gearName, getLang, heroName, t, tx, type I18nKey } from '../i18n';
 import { displayName } from '../../game/names';
 import { CRATE_NAME } from '../theme';
+import { THINGS } from '../../sim/react/materials';
 import { SquadFocusTracker, deriveInteract, distanceOutsideZone, relativeBearing, type InteractPrompt } from './logic';
 import { play } from './motion';
 import type { HudFrame } from './types';
@@ -349,6 +350,15 @@ export function interactText(p: InteractPrompt, lang: 'zh' | 'en', touch = false
       if (p.swapSlot < 0) return { key: '', text: gearName(p.itemId), sub: t('hud.interact.full') };
       return { key: 'F', text: t('hud.interact.swapCard', { name: gearName(p.itemId), slot: String(4 + p.swapSlot), old: gearName(p.swapId) }), sub: `${t('hud.interact.full')} · ${hint}` };
     }
+    case 'thing': {
+      const d = THINGS[p.type];
+      const act = tx(d.useZh ?? '', d.useEn ?? '');
+      return {
+        key: p.hold && !touch ? '' : touch ? '' : 'F',
+        text: p.hold ? (touch ? tx('按住{a}', 'Hold: {a}', { a: act }) : tx('按住 F {a}', 'Hold F: {a}', { a: act })) : act,
+        sub: p.rounds ? tx('草里插着 {n} 支', '{n} rounds stuck in it', { n: p.rounds }) : p.type === 'altar' ? tx('风往你面朝的方向吹', 'The wind will blow the way you face') : p.type === 'gong' ? tx('鸣金收兵：附近的兵都会退', 'Soldiers near by fall back') : '',
+      };
+    }
     case 'selfRevive':
       return { key: '', text: t('hud.interact.selfRevive', { key: String(4 + p.slot) }), sub: '' };
   }
@@ -373,10 +383,10 @@ export class InteractPromptView {
   }
 
   update(f: HudFrame): InteractPrompt | null {
-    const derived = deriveInteract(f.me, f.myEnt, f.ents);
+    const derived = deriveInteract(f.me, f.myEnt, f.ents, f.things);
     // the downed overlay already explains self-revive
     const p = derived?.kind === 'selfRevive' ? null : derived;
-    const k = p ? `${p.kind}|${'targetId' in p ? p.targetId : ''}|${'itemId' in p ? p.itemId : ''}|${p.kind === 'revive' ? p.needPeach : ''}|${p.kind === 'full' ? `${p.swapSlot}:${p.swapId}` : ''}|${f.lang}|${f.touch}` : '';
+    const k = p ? `${p.kind}|${'targetId' in p ? p.targetId : ''}|${'itemId' in p ? p.itemId : ''}|${p.kind === 'revive' ? p.needPeach : ''}|${p.kind === 'full' ? `${p.swapSlot}:${p.swapId}` : p.kind === 'thing' ? (p.rounds ?? '') : ''}|${f.lang}|${f.touch}` : '';
     if (k !== this.key) {
       this.key = k;
       setClass(this.el, 'off', !p);
@@ -415,11 +425,14 @@ export class ChannelBar {
   }
   update(f: HudFrame): void {
     const ch = f.me && !f.me.dead ? f.me.channel : null;
-    const kind = ch ? `${ch.kind}|${f.lang}` : '';
+    // (a thing's own word while it is held: 擂鼓, 拔箭)
+    const near = ch?.kind === 'open' ? deriveInteract({ ...f.me!, channel: null }, f.myEnt, f.ents, f.things) : null;
+    const def = near?.kind === 'thing' ? THINGS[near.type] : null;
+    const kind = ch ? `${ch.kind}|${def?.nameZh ?? ''}|${f.lang}` : '';
     if (kind !== this.kind) {
       this.kind = kind;
       setClass(this.el, 'off', !ch);
-      if (ch) setText(this.label, t(`hud.channel.${ch.kind}` as I18nKey));
+      if (ch) setText(this.label, def ? tx(def.useZh ?? '', def.useEn ?? '') : t(`hud.channel.${ch.kind}` as I18nKey));
     }
     if (ch) this.fill.style.transform = `scaleX(${Math.max(0, Math.min(1, ch.progress)).toFixed(3)})`;
   }

@@ -79,6 +79,9 @@ export type ThingType =
   | 'dam'
   | 'chain'; // between two linked boats; made by addThings from `links` (a map never places one)
 
+/** settings.mapSeed of 演武场·水战 (sim/map/riverBattle.ts): host and clients agree on the ground through it alone */
+export const PLAYGROUND_SEED = 0xb0a75;
+
 /** Something that reacts, breaks or answers F. Same frame as MapProp (boat / dock / bridge: y = deck top). */
 export interface MapThing {
   /** unique on the map */
@@ -140,6 +143,8 @@ export interface MapData {
   crateSpots: { pos: Vec3; tier: 1 | 2 | 3 }[];
   camps: NpcCamp[];
   regions: MapRegion[];
+  /** 明阵营 (MatchSettings.open): where the lord's side and the rebels stand at the start and come back to */
+  sides?: { lord: Vec3[]; rebel: Vec3[] };
   /** ground that burns, hides or rustles (absent: bare) */
   ground?: GroundGrid;
   things?: MapThing[];

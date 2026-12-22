@@ -163,6 +163,7 @@ import {
 } from './status';
 import type { ControlState } from './status';
 import { spawnSquad, updateTroops, updateTurrets } from './troops';
+import { checkOpenWin, openSpawn, tickOpen } from './openBattle';
 import { Zone, ZONE_DAMAGE_PERIOD } from './zone';
 
 export interface CreateMatchOptions {
@@ -219,6 +220,8 @@ export interface HeroRuntime {
   appliedHpBonus: number;
   markId?: EntityId;
   deathAt?: number;
+  /** 明阵营: this death is in the score */
+  fallCounted?: boolean;
   lastMoveMods?: PredictionMoveMods;
   lastArmor: string | null;
   lastMount: string | null;
@@ -389,6 +392,8 @@ export class World implements SimExt, SimHost {
   readonly lootDiscards = new Map<EntityId, EntityId>();
   private resultValue: GameResult | null = null;
   private winCheckRequested = true;
+  /** 明阵营 (openBattle.ts): knock-outs of the lord's side / of the rebels */
+  readonly openFalls = { lord: 0, rebel: 0 };
   private readonly troopBrain: TroopBrain;
   private readonly npcBrain: NpcBrain;
   private readonly botFactory: BotBrainFactory;
@@ -416,6 +421,7 @@ export class World implements SimExt, SimHost {
     if (opts.onWarn) setWarnSink(opts.onWarn);
     this.settings = init.settings;
     this.map = opts.map ?? generateMap(init.settings.mapSeed);
+    if (init.settings.open) this.opts = { ...opts, zone: false, airdrops: false };
     this.cw = buildCollisionWorld(this.map);
     this.rng = new Rng(init.seed);
     this.grid = new EntityGrid(this.map.size, 8);
@@ -484,15 +490,17 @@ export class World implements SimExt, SimHost {
       const def = heroDef(seat.heroId);
       const isLordLike = seat.role === 'lord' || seat.role === 'double';
       let base: Vec3;
-      if (seat.role === 'lord') base = this.map.lordSpawn;
+      const side = this.settings.open ? openSpawn(this, seat.role, heroes) : null;
+      if (side) base = side;
+      else if (seat.role === 'lord') base = this.map.lordSpawn;
       else if (order.length > 0) base = order[spawnIdx++ % order.length];
       else base = { x: 0, y: 0, z: 0 };
-      if (seat.role !== 'lord' && order.length > 0 && spawnIdx > order.length) {
+      if (!side && seat.role !== 'lord' && order.length > 0 && spawnIdx > order.length) {
         const a = this.rng.next() * Math.PI * 2;
         base = { x: base.x + Math.cos(a) * 4, y: base.y, z: base.z + Math.sin(a) * 4 };
       }
       const pos = findFreeSpot(this.cw, base, CHAR_RADIUS, CHAR_HEIGHT, 16);
-      const maxHp = def.maxHp + (isLordLike ? 100 : 0);
+      const maxHp = def.maxHp + (isLordLike && !this.settings.open ? 100 : 0);
       const yaw = Math.atan2(pos.x, pos.z); // face the map center
       const e = this.createEntity('hero', pos, { radius: CHAR_RADIUS, height: CHAR_HEIGHT, hp: maxHp, kingdom: def.kingdom, yaw });
       const abilities: AbilityEntry[] = def.abilities
@@ -511,7 +519,7 @@ export class World implements SimExt, SimHost {
         isBot: seat.isBot,
         seat: seat.seat,
         role: seat.role,
-        roleRevealed: false,
+        roleRevealed: this.settings.open === true,
         claim: null,
         weapons: [this.newWeapon(def.signatureWeapon), def.signatureWeapon === 'pistol' ? null : this.newWeapon('pistol')],
         activeSlot: 0,
@@ -586,7 +594,7 @@ export class World implements SimExt, SimHost {
     for (const e of heroes) {
       const seat = seats.find((s) => s.seat === e.hero!.seat)!;
       const def = this.heroRts.get(e.id)!.def;
-      if (this.opts.squads !== false) spawnSquad(this, e, def.troopType, this.squadCap(e.id));
+      if (this.opts.squads !== false && !(this.settings.passive && seat.isBot)) spawnSquad(this, e, def.troopType, this.squadCap(e.id));
       if (seat.role === 'bounty') this.assignInitialBounty(e, seat, heroes);
     }
   }
@@ -802,13 +810,14 @@ export class World implements SimExt, SimHost {
     // 9. airdrops
     this.updateAirdrops(dt);
     // 10. rules
+    if (this.settings.open) tickOpen(this, heroes);
     tickDowned(this, heroes, dt);
     this.processTimers();
     // homing locks that began / ended this tick → lock events (the target's warning, the shooter's tone)
     emitLockChanges(this);
     if (this.winCheckRequested || this.tick % 15 === 0) {
       this.winCheckRequested = false;
-      const res = checkWin(this);
+      const res = this.settings.open ? checkOpenWin(this) : checkWin(this);
       if (res) this.finish(res);
     }
     // 11. sanity + history for lag compensation
@@ -940,6 +949,12 @@ export class World implements SimExt, SimHost {
       let actions: InputAction[];
       if (slot.isBot) {
         if (!slot.brain) slot.brain = this.makeBot(slot.seat);
+        if (this.settings.passive) {
+          // free practice: he stands where he stands
+          rt.input = { ...EMPTY_INPUT, yaw: e.yaw };
+          rt.actions = [];
+          continue;
+        }
         if (e.hero.dead) {
           frame = { ...EMPTY_INPUT, yaw: e.yaw, actions: this.botLastWords(slot, e, rt) };
         } else {
@@ -2417,8 +2432,8 @@ export class World implements SimExt, SimHost {
   }
 
   /** SimExt.matchInfo (AI-2): the public match facts. */
-  matchInfo(): { playerCount: number; mode: GameMode } {
-    return { playerCount: this.slots.length, mode: this.settings.mode };
+  matchInfo(): { playerCount: number; mode: GameMode; open?: boolean } {
+    return { playerCount: this.slots.length, mode: this.settings.mode, open: this.settings.open };
   }
 
   announce(zh: string, en: string, kind?: 'info' | 'warn' | 'big'): void {
@@ -2479,7 +2494,7 @@ export class World implements SimExt, SimHost {
     const rt = this.heroRts.get(heroId);
     if (!e?.hero || !rt) return 0;
     // 影武者 also gets the lord's +2 so the disguise holds (its tell is the missing lord skill)
-    const lordBonus = e.hero.role === 'lord' || e.hero.role === 'double' ? LORD_SQUAD_BONUS[this.settings.playerCount] : 0;
+    const lordBonus = (e.hero.role === 'lord' || e.hero.role === 'double') && !this.settings.open ? LORD_SQUAD_BONUS[this.settings.playerCount] : 0;
     return Math.max(0, Math.round(this.settings.troopsPerHero + rt.def.troopBonus + lordBonus + rt.mods.squadBonus));
   }
 

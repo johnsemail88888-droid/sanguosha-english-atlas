@@ -111,7 +111,7 @@ function spareSide(w: World, ca: Entity, bRoot: Entity): boolean {
 
 /** Opening minute: `ca`'s soldiers leave hero `bRoot`'s side alone unless one of them attacked the other by hand. */
 function openingCalm(w: World, ca: Entity, bRoot: Entity): boolean {
-  if (w.time >= OPENING_CALM || !bRoot.hero || bRoot === ca) return false;
+  if (w.time >= OPENING_CALM || w.settings.open || !bRoot.hero || bRoot === ca) return false;
   return w.heroHarm(bRoot.id, ca.id) < OPENING_PROVOKE && w.heroHarm(ca.id, bRoot.id) < OPENING_PROVOKE;
 }
 

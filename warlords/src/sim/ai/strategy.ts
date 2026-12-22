@@ -491,6 +491,8 @@ export class RoleStrategy {
   pushing(v: BotView): boolean {
     if (v.role !== 'rebel') return false;
     if (v.now < this.regroupUntil) return false;
+    // 明阵营: nothing to hide and nothing to wait for
+    if (ext(v.sim).matchInfo?.()?.open) return true;
     if (v.now >= this.pushAt) {
       if (this.pushSince >= 0) return true;
       // badly hurt, it does not walk into the lord's guns: it heals up first (up to PUSH_HEAL_WAIT late)

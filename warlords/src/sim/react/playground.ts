@@ -10,8 +10,7 @@ import { propColliders } from '../map/props';
 import { dsin } from '../map/noise';
 import { addThings, makeGround } from './things';
 
-/** generateMap(PLAYGROUND_SEED) is this ground: host and clients agree on it through settings.mapSeed alone */
-export const PLAYGROUND_SEED = 0xb0a75;
+export { PLAYGROUND_SEED } from '../../core/map';
 export const PLAY_SIZE = 120;
 export const PLAY_WATER = 0;
 export const RIVER_Z = 14;
@@ -55,7 +54,7 @@ export function playground(): MapData {
     return x > 22 ? 'grass' : 'dryGrass';
   });
   const t = (id: string, type: MapThing['type'], x: number, z: number, s: [number, number, number], o: Partial<MapThing> = {}): MapThing => ({ id, type, x, y: g(x, z), z, rot: 0, sx: s[0], sy: s[1], sz: s[2], ...o });
-  const boats = [-32, -19, -6, 7, 20].map((x, i) => t(`boat-${i + 1}`, 'boat', x, RIVER_Z, [12, 2.2, 5.2], { y: 1.15, links: i < 4 ? [`boat-${i + 2}`] : [] }));
+  const boats = [-32, -19, -6, 7, 20].map((x, i) => t(`boat-${i + 1}`, 'boat', x, RIVER_Z, [12, 2.2, 5.2], { y: 1.15, rot: i === 3 ? Math.PI : 0, links: i < 4 ? [`boat-${i + 2}`] : [] }));
   addThings(map, [
     ...boats,
     t('straw-boat', 'strawBoat', -46, RIVER_Z + 1, [10, 2.2, 4.4], { y: 1.05 }),

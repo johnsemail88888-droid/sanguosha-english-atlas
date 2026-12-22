@@ -356,7 +356,7 @@ export interface SimExt extends SimApi {
   /** 密诏: `who` reads `target`'s role card (public that he did, private what it says) */
   readEdict(who: Entity, target: Entity): void;
   /** public match facts (the role table depends on them) */
-  matchInfo(): { playerCount: number; mode: GameMode };
+  matchInfo(): { playerCount: number; mode: GameMode; open?: boolean };
 }
 
 export const ext = (sim: SimApi): SimExt => sim as SimExt;

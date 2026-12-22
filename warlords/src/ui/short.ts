@@ -202,7 +202,7 @@ export function touchLabel(key: TouchKey, lang: Lang): string {
 }
 
 /** What the touch interact button does right now (the HUD's F prompt), null: nothing in reach. */
-export type InteractKind = 'revive' | 'recall' | 'airdrop' | 'crate' | 'pickup' | 'full' | 'selfRevive';
+export type InteractKind = 'revive' | 'recall' | 'airdrop' | 'crate' | 'pickup' | 'full' | 'selfRevive' | 'pull' | 'drum' | 'gong' | 'play' | 'gate';
 
 const INTERACT_LABEL: Readonly<Record<InteractKind, readonly [string, string]>> = {
   pickup: ['拾取', 'Take'],
@@ -213,7 +213,16 @@ const INTERACT_LABEL: Readonly<Record<InteractKind, readonly [string, string]>> 
   recall: ['招魂', 'Recall'],
   // downed: the button calls for a 桃 (「需要桃！」; the card slot drinks the Wine)
   selfRevive: ['呼救', 'Help'],
+  // the map's things (sim/react): 草船借箭, 借东风, 鸣金 …
+  pull: ['拔箭', 'Pull'],
+  drum: ['擂鼓', 'Drum'],
+  gong: ['敲锣', 'Gong'],
+  play: ['抚琴', 'Play'],
+  gate: ['开门', 'Gate'],
 };
+
+/** The button's word for a thing of the map. */
+export const thingInteract = (type: string): InteractKind => (type === 'altar' ? 'drum' : type === 'gong' ? 'gong' : type === 'qin' ? 'play' : type === 'gate' ? 'gate' : 'pull');
 
 /** The touch interact button's label: what a tap does now (拾取 / 打开 / 救援 …), else 「互动」. */
 export function interactLabel(kind: InteractKind | null | undefined, lang: Lang): string {

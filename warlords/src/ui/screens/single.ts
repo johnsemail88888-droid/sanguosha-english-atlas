@@ -1,9 +1,10 @@
 // Single-player setup: player count, mode, bot difficulty, free pick.
 import type { BotDifficulty, GameMode, MatchSettings, RoleId } from '../../core/types';
 import { ROLE_DISTRIBUTION } from '../../data';
+import { assetUrlSync } from '../../game/assets';
 import type { Screen, UiCtx } from '../ctx';
 import { Bag, h } from '../dom';
-import { roleName, t } from '../i18n';
+import { roleName, t, tx } from '../i18n';
 import { button, field, roleSeal, segmented, toggle } from '../widgets';
 
 export interface SinglePrefs {
@@ -58,6 +59,24 @@ export function rolePreview(mode: GameMode, count: 5 | 6 | 7 | 8): HTMLElement {
   return wrap;
 }
 
+/** 演武场·水战 above the ordinary match: one tap into it. */
+function riverCard(ctx: UiCtx): HTMLElement {
+  const art = h('div', { class: 'rv-art', aria: { hidden: 'true' } });
+  const url = assetUrlSync('assets/ui/loading_wu.webp');
+  if (url) art.style.setProperty('--rv', `url("${url}")`);
+  return h('div', { class: 'sg-sheet sg-panel sg-corners sg-river' },
+    art,
+    h('div', { class: 'rv-text' },
+      h('h2', { class: 'sg-h2' }, tx('演武场·水战', 'Proving Ground: River Battle')),
+      h('p', null, tx('不藏身份，吴打魏，四分钟。草会烧，船会连着烧，索桥打得断，擂鼓能把风转过来。', 'No hidden roles: Wu against Wei, four minutes. Grass burns, chained boats burn together, the rope bridge can be shot down, and the drum turns the wind.')),
+    ),
+    h('div', { class: 'rv-actions' },
+      button(tx('自由练习', 'Free practice'), () => ctx.startRiver?.(true), { cls: 'dark', sfx: 'confirm' }),
+      button(tx('开战', 'Fight'), () => ctx.startRiver?.(), { cls: 'gold big', sfx: 'confirm' }),
+    ),
+  );
+}
+
 export function createSingleScreen(ctx: UiCtx): Screen {
   const bag = new Bag();
   const prefs = loadSinglePrefs();
@@ -81,6 +100,7 @@ export function createSingleScreen(ctx: UiCtx): Screen {
       }, 1500);
     }, { cls: 'big gold', sfx: 'confirm' });
 
+    const river = ctx.startRiver ? riverCard(ctx) : null;
     el.replaceChildren(
       button(`‹ ${t('common.back')}`, () => {
         if (ctx.sessionKind === 'single') ctx.leaveSession(true);
@@ -120,6 +140,7 @@ export function createSingleScreen(ctx: UiCtx): Screen {
         ),
         h('div', { class: 'sg-sheet-actions' }, start),
       ),
+      ...(river ? [river] : []),
     );
   };
   render();

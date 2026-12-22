@@ -85,6 +85,20 @@ export class KillFeed {
     while (this.entries.length > this.max) this.entries.shift()?.el.remove();
   }
 
+  /** 「关羽 葬身火海」 / 「夏侯惇 死于自己的箭」: a fall the feed says in words. `lit`: you lit that fire (only you are told). */
+  pushFate(victim: FeedParty, glyph: string, text: string, opts: { aboutMe?: boolean; downed?: boolean; lit?: boolean; now: number }): void {
+    const el = h('div', { class: `kf fate${opts.aboutMe ? ' me' : ''}${opts.downed ? ' downed' : ''}${opts.lit ? ' mine' : ''}` },
+      this.party(victim, 'v'),
+      h('span', { class: 'verb fate' }, glyph),
+      h('span', { class: 'fate-tx' }, text),
+      opts.lit ? h('small', { class: 'fate-lit' }, tx('你点的火', 'your fire')) : null,
+    );
+    this.el.appendChild(el);
+    fitFeedRow(el);
+    this.entries.push({ el, until: opts.now + (opts.aboutMe || opts.lit ? 10 : 7) });
+    while (this.entries.length > this.max) this.entries.shift()?.el.remove();
+  }
+
   /** A public claim (跳身份) toast in the feed. */
   pushClaim(who: FeedParty, role: RoleId, now: number): void {
     const el = h('div', { class: 'kf claim' },

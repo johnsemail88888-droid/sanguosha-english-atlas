@@ -8,7 +8,9 @@ import type {
   ViewEntity,
   ZoneView,
 } from '../../core/types';
-import { VF_AIRBORNE, VF_DEAD, VF_DOWNED, VF_OPENED, VF_SOUL } from '../../core/types';
+import type { MapThing, ThingType } from '../../core/map';
+import { THINGS } from '../../sim/react/materials';
+import { VF_AIRBORNE, VF_BURNING, VF_DEAD, VF_DOWNED, VF_OPENED, VF_SOUL } from '../../core/types';
 import type { AbilityDef, HeroDef, WeaponClass } from '../../data/types';
 import { ABILITY_BY_ID, ARMOR_BY_ID, HERO_BY_ID, ITEM_BY_ID, MOUNT_BY_ID, TROOP_BY_ID, WEAPON_BY_ID, isPassiveAbility } from '../../data';
 import { displayName } from '../../game/names';
@@ -216,7 +218,9 @@ export type InteractPrompt =
   | { kind: 'pickup'; targetId: EntityId; itemId: string; swap: boolean; ammo?: 'take' | 'full' }
   /** a card while the item bar is full: F swaps it for slot `swapSlot`'s card (`swapSlot` -1: nothing to swap, F does nothing) */
   | { kind: 'full'; targetId: EntityId; itemId: string; swapSlot: number; swapId: string }
-  | { kind: 'selfRevive'; slot: number };
+  | { kind: 'selfRevive'; slot: number }
+  /** a thing of the map (战鼓, 铜锣, 草船 …); `rounds`: arrows stuck in it */
+  | { kind: 'thing'; targetId: EntityId; type: ThingType; hold: boolean; rounds?: number };
 
 export const REVIVE_RANGE = 3;
 export const CRATE_RANGE = 3;
@@ -255,7 +259,12 @@ export const RECALL_FACING_BONUS = 1.2;
  * after a swap the old mount lands at your feet, and 大宛 in front of you is still
  * the one F picks up. `pos.yaw` is your facing (no yaw: plain distance).
  */
-export function deriveInteract(me: PrivateHeroView | null, pos: { x: number; y: number; z: number; yaw?: number } | undefined, ents: readonly ViewEntity[]): InteractPrompt | null {
+export function deriveInteract(
+  me: PrivateHeroView | null,
+  pos: { x: number; y: number; z: number; yaw?: number } | undefined,
+  ents: readonly ViewEntity[],
+  things?: ReadonlyMap<string, MapThing>,
+): InteractPrompt | null {
   if (!me || me.dead) return null;
   if (me.downed) {
     const slot = me.items.findIndex((it) => it?.id === 'jiu');
@@ -275,6 +284,11 @@ export function deriveInteract(me: PrivateHeroView | null, pos: { x: number; y: 
   };
   for (const e of ents) {
     if (e.id === me.entityId) continue;
+    if (e.kind === 'thing') {
+      const t = e.name !== undefined ? things?.get(e.name) : undefined;
+      if (t) considerThing(e, t, pos, fx, fz, facing, consider);
+      continue;
+    }
     const dy = Math.abs(e.y - pos.y);
     if (dy > 2.5) continue;
     const dx = e.x - pos.x;
@@ -328,6 +342,28 @@ export function deriveInteract(me: PrivateHeroView | null, pos: { x: number; y: 
   }
   const pick = (best ?? full) as { p: InteractPrompt } | null;
   return pick?.p ?? null;
+}
+
+/** Mirrors sim/react/thingRules.ts usable(): distance to its edge, people and loot first at the same distance. */
+export const THING_RANGE = 1.8;
+const THING_LAST = 0.8;
+function considerThing(e: ViewEntity, t: MapThing, pos: { x: number; y: number; z: number }, fx: number, fz: number, facing: boolean, consider: (p: InteractPrompt, score: number) => void): void {
+  const def = THINGS[t.type];
+  if (def.use === undefined || e.flags & (VF_DEAD | VF_BURNING)) return;
+  const dx = t.x - pos.x;
+  const dz = t.z - pos.z;
+  if (Math.abs(dx) + Math.abs(dz) > 40 || pos.y < t.y - 1.6 || pos.y > t.y + t.sy + 1) return;
+  if ((t.type === 'altar' || t.type === 'qin') && e.flags & VF_OPENED) return;
+  const rounds = def.keeps ? (e.shield ?? 0) : undefined;
+  if (rounds === 0) return;
+  const c = Math.cos(t.rot);
+  const s = Math.sin(t.rot);
+  const d = Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - t.sx / 2), Math.max(0, Math.abs(dx * s + dz * c) - t.sz / 2));
+  if (d > THING_RANGE) return;
+  const l = Math.hypot(dx, dz);
+  const cos = facing && d >= 0.05 ? (dx * fx + dz * fz) / (l || 1) : 1;
+  if (cos < 0) return;
+  consider({ kind: 'thing', targetId: e.id, type: t.type, hold: def.use > 0, ...(rounds ? { rounds } : null) }, d + (1 - cos) * INTERACT_FACING_WEIGHT + THING_LAST);
 }
 
 // ── names ────────────────────────────────────────────────────────────────────

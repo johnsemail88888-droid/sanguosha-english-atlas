@@ -13,7 +13,7 @@ import type { UiCtx } from '../ctx';
 import { Bag, h, isTextInput, onTap, setClass, setText } from '../dom';
 import { getLang, heroName, roleName, t, tx } from '../i18n';
 import { CLAIM_TEXT, quickChatText, roleColor } from '../theme';
-import { touchLabel, type TouchKey } from '../short';
+import { thingInteract, touchLabel, type TouchKey } from '../short';
 import { mountTouchControls, shouldUseTouch, type TouchControls } from '../touch';
 import { fillScreenOnTouch } from '../mobileScreen';
 import { nearbyLoot } from './nearbyLoot';
@@ -40,6 +40,17 @@ import type { HudFrame } from './types';
 import { trackViewport, viewport } from './viewport';
 import { gpuWarnDismissed, gpuWarning, isMac, perfLines } from '../perfcheck';
 import type { AbilityDef } from '../../data/types';
+import type { MapThing } from '../../core/map';
+import { VF_BURNING, VF_DEAD } from '../../core/types';
+import type { ElementCause } from '../../core/types';
+import { OPEN_RESPAWN } from '../../sim/openTimes';
+import { featherColor } from '../../data/feathers';
+import { arrowText, elementText } from './elementCause';
+import { EarMarks } from './earMarks';
+import { OpenScore, deckUnder, openLeft, openObjective } from './openBattle';
+import type { Objective } from './objective';
+
+const CAUSE_GLYPH: Record<ElementCause, string> = { fire: '火', shock: '雷', fall: '坠', smoke: '烟' };
 import type { SkillAimInfo } from '../../game/input';
 import { SelfCcBanner, SkillAimHint, SkillCastFeed, SkillCastTracker, SkillReadyTips, SkillTooltip, heldDef } from './skills';
 
@@ -94,6 +105,10 @@ export class Hud {
   /** stats of a weapon on the ground against yours, under its F prompt */
   private readonly lootCmp = new LootCompare();
   private readonly interact: InteractPromptView;
+  /** 战鼓、绳响、雷 with a direction, for phones on mute */
+  private readonly ears = new EarMarks();
+  private readonly lentEl = h('div', { class: 'hud-lent' });
+  private readonly things: ReadonlyMap<string, MapThing>;
   private readonly channel = new ChannelBar();
   /** 倒地: desaturated world, bleed-out bar, who is reviving you, how to get up (fallen.ts) */
   private readonly downed = new DownedPanel();
@@ -270,6 +285,7 @@ export class Hud {
       chat: this.chat,
       announcer: this.announcer,
     });
+    this.things = new Map((this.view.map.things ?? []).map((x) => [x.id, x]));
     this.bigmap = new BigMap(this.view.map, () => this.closeOverlay('map'));
     this.wheel = new Wheel(
       (c) => this.pickWheel(c),
@@ -338,6 +354,8 @@ export class Hud {
       this.marks.el,
       this.hitMark.el,
       this.words.el,
+      this.ears.el,
+      this.lentEl,
       this.skillAim.el,
       this.skillFeed.el,
       this.selfCc.el,
@@ -598,7 +616,9 @@ export class Hud {
     this.channel.update(f);
     this.updateFallen(f, now);
     this.story.update(f);
-    this.top.setObjective(this.story.objective);
+    this.top.setObjective(f.open ? this.openNow(f) : this.story.objective);
+    this.ears.update(f);
+    this.updateLent(f);
     this.zoneWarn.update(f);
     this.focusWarn.update(f, now, (id) => {
       const c = id !== undefined ? this.view.get(id) : undefined;
@@ -613,7 +633,7 @@ export class Hud {
     this.touch?.update(f.me);
     // downed: the touch interact button calls for help (F)
     if (this.touch) {
-      this.touch.setInteract?.(f.me?.downed && !f.me.dead ? 'selfRevive' : prompt?.kind ?? null);
+      this.touch.setInteract?.(f.me?.downed && !f.me.dead ? 'selfRevive' : prompt ? (prompt.kind === 'thing' ? thingInteract(prompt.type) : prompt.kind) : null);
       this.touch.setLoot?.(nearbyLoot(f.me, f.myEnt, f.ents, viewport().w <= 760 ? 2 : viewport().h <= 500 ? 3 : 4));
     }
     // touch: the guide is fitted once the HUD is on screen (it is built during loading), and again
@@ -661,7 +681,8 @@ export class Hud {
     this.sosMarks = marks.filter((m) => !m.finish);
     const dying = !!f.me?.dead && (now < this.deathCamUntil || this.pendingSpectate !== undefined);
     this.spectate.update(f, this.deathCard.isOpen, this.deathCard.hasRecap, dying);
-    this.deathCard.updateSoul(f.me?.dead ? f.me.soul : undefined);
+    if (f.open?.back != null) this.deathCard.updateBack(f.open.back);
+    else this.deathCard.updateSoul(f.me?.dead ? f.me.soul : undefined);
     // 遗言 / 押宝: on the death card while it is open, else in the spectate panel
     const slot = this.deathCard.isOpen ? this.deathCard.slot : this.spectate.slot;
     if (this.story.will.el.parentElement !== slot) slot.appendChild(this.story.will.el);
@@ -723,8 +744,52 @@ export class Hud {
       players: this.view.players(),
       lang: getLang(),
       touch: this.isTouch(),
+      things: this.things,
+      open: this.readOpen(me?.dead === true, now),
     };
   }
+
+  // ── 明阵营 (hud/openBattle.ts) ─────────────────────────────────────────────
+  private readonly openScore = new OpenScore();
+  private diedAt = -1;
+
+  private isOpen(): boolean {
+    return this.session.lobby?.settings.open === true;
+  }
+
+  private readOpen(dead: boolean, now: number): HudFrame['open'] {
+    const st = this.session.lobby?.settings;
+    if (!st?.open) return undefined;
+    this.openScore.prime(this.view.players());
+    if (!dead) this.diedAt = -1;
+    else if (this.diedAt < 0) this.diedAt = now;
+    return { left: st.passive ? null : openLeft(this.view.elapsed()), wu: this.openScore.n.wu, wei: this.openScore.n.wei, back: dead ? Math.max(0, OPEN_RESPAWN - (now - this.diedAt)) : null };
+  }
+
+  private openNow(f: HudFrame): Objective | null {
+    if (!f.me || f.me.dead || f.me.downed || !f.myEnt) return null;
+    const deck = deckUnder(this.view.map.things ?? [], f.myEnt);
+    let on: 'boat' | 'bridge' | null = null;
+    if (deck) {
+      const e = f.ents.find((x) => x.kind === 'thing' && x.name === deck.id);
+      if (e && !(e.flags & VF_DEAD)) on = deck.type === 'ropeBridge' ? (e.hp <= e.maxHp * 0.66 ? 'bridge' : null) : e.flags & VF_BURNING ? 'boat' : null;
+    }
+    return openObjective({ elapsed: f.elapsed, hp: f.me.hp / Math.max(1, f.me.maxHp), burning: f.me.statuses.some((s) => s.id === 'burn'), deck: on, passive: this.session.lobby?.settings.passive === true });
+  }
+
+  /** 还你的箭: whose rounds are in your gun, and how many are left */
+  private updateLent(f: HudFrame): void {
+    const l = f.me && !f.me.dead ? (f.me as { lent?: { id: EntityId; n: number } | null }).lent : null;
+    const k = l && l.n > 0 ? `${l.id}|${l.n}|${f.lang}` : '';
+    if (k === this.lentKey) return;
+    this.lentKey = k;
+    setClass(this.lentEl, 'on', !!k);
+    if (!l || !k) return;
+    const own = l.id === f.me?.entityId;
+    this.lentEl.style.setProperty('--fc', featherColor(entityLabel(this.view, l.id, f.lang)?.heroId));
+    this.lentEl.replaceChildren(h('i', null), h('span', null, own ? tx('自己的箭', 'Your own arrows') : tx('{n}的箭', '{n}’s arrows', { n: this.shortName(l.id) ?? '?' })), h('b', null, `×${l.n}`));
+  }
+  private lentKey = '';
 
   private markerInput(f: HudFrame): MarkerInput {
     for (const [id, d] of this.airdrops) if (d.until < f.now) this.airdrops.delete(id);
@@ -801,8 +866,12 @@ export class Hud {
       try {
         // the crosshair marker, damage numbers, arcs, words and the kill stamp
         this.feel.onEvent(ev, myId, now);
-        // 指认 / 密诏 / 遗言: who says what about whom
-        if (this.story.onEvent(ev, now)) continue;
+        this.ears.onEvent(ev, this.view.get(myId ?? -1), now);
+        if (this.isOpen()) {
+          // nobody has a secret: no accusations, no claims
+          this.openScore.onEvent(ev);
+          if (ev.t === 'claim' || (ev.t === 'quickchat' && ev.target !== undefined)) continue;
+        } else if (this.story.onEvent(ev, now)) continue; // 指认 / 密诏 / 遗言: who says what about whom
         switch (ev.t) {
           case 'hit': {
             // the death recap: what hit you, with what, how hard
@@ -834,7 +903,9 @@ export class Hud {
             const aboutMe = ev.target === myId;
             const mine = ev.src !== undefined && ev.src === myId;
             const victim = entityLabel(this.view, ev.target, lang);
-            if ((aboutMe || mine) && victim?.kind === 'hero') {
+            if (ev.cause !== undefined && victim?.kind === 'hero') {
+              if (aboutMe || mine) this.feed.pushFate(this.toParty(victim), CAUSE_GLYPH[ev.cause], elementText(ev.cause, true), { aboutMe, downed: true, lit: mine && !aboutMe, now });
+            } else if ((aboutMe || mine) && victim?.kind === 'hero') {
               this.feed.push(this.party(ev.src, lang), this.toParty(victim), { downed: true, mine, aboutMe, now, cause: this.causes.causeOf(ev.target, ev.src, now) });
             }
             // 击倒 (amber) — not the 斩 kill stamp: he can still be revived
@@ -859,7 +930,8 @@ export class Hud {
               this.myDownedAt = undefined;
               const by = ev.by !== undefined && ev.by !== myId ? this.nameOf(ev.by) : null;
               let msg: string;
-              if (ev.recall) msg = by ? tx('{name} 为你招魂，你回来了！', '{name} called you back from the dead!', { name: by }) : tx('你被招魂归来！', 'You were called back!');
+              if (this.isOpen()) msg = tx('重新上阵！', 'Back in the fight!');
+              else if (ev.recall) msg = by ? tx('{name} 为你招魂，你回来了！', '{name} called you back from the dead!', { name: by }) : tx('你被招魂归来！', 'You were called back!');
               else if (ev.squad) msg = tx('部曲为你包扎，你重新站了起来！', 'Your soldier bandaged you: back on your feet!');
               else msg = by ? tx('{name} 把你救了起来！', '{name} got you back up!', { name: by }) : tx('你被救起了！', 'You were revived!');
               this.announcer.push(msg, 'info', undefined, now);
@@ -939,7 +1011,9 @@ export class Hud {
     const aboutMe = ev.target === myId;
     const cause = this.causes.causeOf(ev.target, ev.killer, now);
     this.causes.forget(ev.target);
-    this.feed.push(killer, victim, { mine, aboutMe, now, cause });
+    if (ev.cause !== undefined) this.feed.pushFate(victim, CAUSE_GLYPH[ev.cause], elementText(ev.cause, false), { aboutMe, lit: mine && !aboutMe, now });
+    else if (ev.arrow !== undefined) this.feed.pushFate(victim, '箭', arrowText(this.shortName(ev.arrow) ?? '?', ev.arrow === ev.target), { aboutMe, now });
+    else this.feed.push(killer, victim, { mine, aboutMe, now, cause });
     this.helpCalls.forget(ev.target);
     this.knockedByMe.delete(ev.target);
     // (his 斩 stamp is up — ./hitFeel.ts: the 击倒 one under it goes)
@@ -958,7 +1032,7 @@ export class Hud {
       this.setSpectate(cycleSpectate(this.view.players(), ev.target, 1, myId));
     }
     // role reveal banner for important deaths
-    if (ev.role === 'lord') this.announcer.push(tx('主公阵亡！', 'The Lord has fallen!'), 'big', undefined, now);
+    if (ev.role === 'lord' && !this.isOpen()) this.announcer.push(tx('主公阵亡！', 'The Lord has fallen!'), 'big', undefined, now);
   }
 
   /** A unit's short name: the hero's name (张飞), or a soldier's / summon's own. */
@@ -977,7 +1051,10 @@ export class Hud {
       this.deathCard.show({
         recap,
         bledOut: bledOut(recap, this.myDownedAt, now),
-        dropped: { ...this.carried },
+        element: ev.cause,
+        arrow: ev.arrow !== undefined ? { owner: this.shortName(ev.arrow) ?? '?', own: ev.arrow === myId } : undefined,
+        open: this.isOpen(),
+        dropped: this.isOpen() ? undefined : { ...this.carried },
         role: ev.role ?? this.view.local()?.role,
         killer: killerSnapshot(killerId, this.view.entities(), this.view.players(), myEnt),
         label: (id) => this.nameOf(id),
@@ -1022,7 +1099,8 @@ export class Hud {
       // (a death seen without its event — a rejoin: no death moment)
       if (this.spectateId === null && now >= this.deathCamUntil && this.pendingSpectate === undefined) this.setSpectate(cycleSpectate(f.players, null, 1, myId));
       try {
-        if (document.pointerLockElement) document.exitPointerLock();
+        // (明阵营: back in six seconds, the mouse stays where it is)
+        if (document.pointerLockElement && !this.isOpen()) document.exitPointerLock();
       } catch {
         /* ignore */
       }

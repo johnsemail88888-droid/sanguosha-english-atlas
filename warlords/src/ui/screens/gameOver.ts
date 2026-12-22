@@ -104,7 +104,7 @@ export function createGameOverScreen(ctx: UiCtx, session: GameSession, view: Vie
       h('div', { class: 'ob-text' },
         h('div', { class: 'ob-title' }, t(outcome === 'victory' ? 'over.victory' : outcome === 'defeat' ? 'over.defeat' : 'over.draw')),
         h('div', { class: 'ob-reason' }, tx(result.reasonZh, result.reasonEn)),
-        h('div', { class: 'ob-meta sg-mute' }, t('over.winners', { faction: factionLabel(result.winner) }), ' · ', t('over.duration', { t: fmtTime(result.durationSec) })),
+        h('div', { class: 'ob-meta sg-mute' }, session.lobby?.settings.open ? tx('演武场·水战', 'River Battle') : t('over.winners', { faction: factionLabel(result.winner) }), ' · ', t('over.duration', { t: fmtTime(result.durationSec) })),
         betLine,
       ),
     );
@@ -163,7 +163,7 @@ export function createGameOverScreen(ctx: UiCtx, session: GameSession, view: Vie
       else actions.append(h('span', { class: 'sg-mute wait' }, h('span', { class: 'sg-spinner' }), ' ', t('over.waitHost')));
     }
 
-    if (hasStory(result)) {
+    if (hasStory(result) && !session.lobby?.settings.open) {
       if (statBox) big.append(statBox);
       el.replaceChildren(h('div', { class: 'over-sheet story sg-panel sg-corners' }, big, renderStory(result, rows, players, me, ctx.portraits), actions));
       return;
